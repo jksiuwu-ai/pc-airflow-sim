@@ -1,0 +1,314 @@
+# PC Airflow & Thermal Simulator · MVP 1.0
+
+純前端、資料驅動的互動式「PC 機箱風道與溫度模擬器」。零後端、純靜態打包，可直接部署到 Cloudflare Pages / Vercel。
+
+- **技術棧**：Vite 8 + React 19 + TypeScript 7 + Tailwind CSS 4 + HTML5 Canvas（60 fps）
+- **語系**：English / 繁體中文（`zh-HK`）
+- **資料**：`src/data/cases.json`、`coolers.json`、`cpus.json`、`gpus.json`（每個檔案 20 款硬件：原有 10 款 + 新增 10 款，schema `1.0.0`）
+
+> 原始資料檔名為 `gemini-code-*.json`，已按內容重新命名為上述四個檔案（原有 10 款數值不變；`antec_c5_argb` 的顯示名稱已更新為官方全名「Antec Constellation Series C5 ARGB ATX」）。之後再為四個類別各追加了 10 款硬件（詳見下方「硬件陣容」）。
+
+## 硬件陣容（每類 20 款；介面選單按名稱 A→Z 排序）
+
+- **機箱（20）**：Lian Li O11 Vision Compact、Antec Constellation Series C5 ARGB ATX、HYTE Y70、NZXT H6 Flow、Fractal Design North / North XL、Lian Li Lancool 217 / Lancool 216 / O11 Dynamic EVO XL、Corsair 3500X / 6500X / 4000D Airflow、Phanteks XT Pro Ultra / NV7、Montech King 95 Pro / AIR 903 MAX、Lian Li A3-mATX、NZXT H7 Flow (2024)、Cooler Master MasterBox TD500 Mesh V2、ASUS Prime AP201
+- **散熱器（20：10 風冷 + 10 一體式水冷）**：Thermalright Phantom Spirit 120 SE / 120 EVO、Peerless Assassin 120 SE、Noctua NH-D15 G2 / NH-D15、be quiet! Dark Rock Pro 5 / Dark Rock Elite、DeepCool AK400、Scythe Fuma 3、ID-COOLING SE-214-XT；Arctic Liquid Freezer III 360 / 240 / 420、NZXT Kraken Elite 360、Lian Li HydroShift LCD 360、Corsair iCUE LINK TITAN 360 RX / Nautilus 360 RS、Cooler Master MasterLiquid 360 Atmos、Thermaltake TH360 V2 ARGB、be quiet! Pure Loop 2 280
+- **CPU（20）**：AMD Ryzen 7 9800X3D / 7800X3D / 9700X、Ryzen 5 9600X、Ryzen 9 9950X3D / 9950X / 7950X3D / 7950X / 7900X、Ryzen 7 7700X / 8700G、Ryzen 5 7600X；Intel Core Ultra 9 285K、Ultra 7 265K、Ultra 5 245K、Core i9-14900K / 13900K、Core i7-14700K、Core i5-13600K / 14600K
+- **顯示卡（20）**：NVIDIA RTX 5090 / 5080 / 5070 Ti / 5070 / 5060 Ti 16GB、RTX 4090 / 4080 SUPER / 4070 Ti SUPER / 4070 Super / 4070、RTX 4060 Ti 8GB、RTX 3080；AMD RX 9070 XT / 9070 / 9060 XT 16GB、RX 7900 XTX / 7800 XT / 7600；Intel Arc B580 / A770 16GB
+
+## 快速開始
+
+```bash
+npm install
+npm run dev        # 開發伺服器 http://localhost:5173
+npm run build      # tsc -b && vite build → dist/
+npm run preview    # 預覽 dist/
+npm run typecheck  # 只跑 TypeScript 檢查
+npm run verify     # 引擎＋上線包驗證腳本（255 項 assertion，無需瀏覽器）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（114 項檢查；使用系統 Chrome/Edge，指向 preview 或 dev）
+```
+
+## 目錄結構
+
+```
+src/
+  data/                 # 4 個硬件 JSON + index.ts（載入、驗證、查表）
+  types/hardware.ts     # JSON schema、模擬狀態（SimConfig）、模擬結果型別
+  config/site.ts        # 上線設定：SITE_URL、CONTACT_EMAIL、OG 路徑、可選 analytics token／endpoint
+  content/infoPages.ts  # 關於／私隱政策／免責聲明／聯絡 雙語內容 + ?page= 解析
+  engine/
+    compatibility.ts    # 尺寸／冷排安裝位／厚度衝突檢查
+    thermalCalc.ts      # 分區熱力平衡、氣壓、氣流折減、規則診斷
+    cfd/                # 2D CFD（Tier 2）：D2Q9 LBM 流場 + D2Q5 溫度場
+      lattice.ts        #   D2Q9 / D2Q5 晶格常數
+      cfdTypes.ts       #   mask／參數／snapshot 型別與熱尺度常數
+      lbmSolver.ts      #   CPU LBM solver（pure TS，Node 可測，worker 內使用）
+      maskBuilder.ts    #   由幾何＋ThermalResult＋SimConfig 產生邊界、障礙、熱源 mask
+      webgpuSolver.ts   #   WebGPU compute（WGSL）後端
+      cfdWorker.ts      #   CPU Web Worker 封裝（自適應批次）
+      cfdClient.ts      #   主執行緒控制器：WebGPU → CPU Worker → heuristic
+    airflowSim.ts       # heuristic 向量場（44 行網格，後備）＋ 250 粒子（可被外部 CFD 場驅動）
+    geometry.ts         # 共享幾何（真實比例、點擊命中測試）
+    advisor.ts          # 風扇配置建議引擎（候選配置模擬 + 評分排序）
+    build.ts            # 預設設定、切換機箱／散熱器、狀態清洗
+  i18n/translations.ts  # en / zh-HK 字典（含診斷訊息與參數本地化）
+  utils/
+    shareState.ts       # URL hash 狀態編解碼（分享配置連結）
+    exportImage.ts      # 1600×1000 PNG 診斷卡合成
+    analytics.ts        # 無 cookie 事件追蹤（dataLayer／Plausible／Umami／CF beacon／自訂 endpoint）
+    seo.ts              # 動態 title／description／OG／canonical（跟語言與 ?page=）
+  components/
+    Header.tsx / ConfigPanel.tsx / CaseCanvas.tsx / ResultPanel.tsx
+    InfoPage.tsx        # 關於／私隱／免責／聯絡 對話框（Esc、focus trap、?page= deep link）
+    ErrorBoundary.tsx   # 雙語錯誤復原畫面（重新載入／重設預設）
+    canvas/renderer.ts  # Canvas 場景繪製（機箱、硬件、風扇、熱力圖、箭頭、粒子、標籤）
+public/
+  favicon.svg / icons/  # favicon 與 PWA icons（192、512、maskable 512、apple-touch 180）
+  manifest.webmanifest  # PWA manifest（standalone）
+  og-image.png          # 1200×630 社交分享預覽圖
+  404.html              # 雙語 404 頁（Cloudflare Pages／Vercel 自動使用）
+  _headers              # Cloudflare Pages 安全標頭＋快取（Vercel 用 vercel.json）
+scripts/
+  verify.ts             # 引擎＋上線包驗證（npm run verify）
+  e2e.mjs               # 瀏覽器端到端測試（npm run e2e）
+vite.config.ts          # %SITE_URL% 注入 index.html；build 時生成 dist/robots.txt + sitemap.xml
+vercel.json             # Vercel 版安全標頭與快取規則
+```
+
+## 模型說明（`thermalCalc.ts`）
+
+**單扇有效風量**
+
+```
+CFM_eff = max_cfm × (rpm_pct / 100) × (1 − panel_impedance)
+          [× (1 − fin_impedance)  若該槽位與水冷排聯動]
+```
+
+- 水冷槽位會自動與冷排聯動（入／出風與轉速跟隨冷排）；每扇 `max_cfm = cooler.max_cfm_total / 綁定槽位數`，**只計一次、不重複疊加**。
+- 玻璃頂模式：所有 `top` 槽位停用、頂部冷排安裝位不可用；水冷會自動改掛到最佳合法位置。
+- 水冷「無對應安裝位」：若機箱完全沒有支援該冷排尺寸的安裝位（例如 420 mm 冷排裝喺 360 mm 上限機箱、或 280 mm 冷排裝入 NZXT H6 Flow），所有位置會灰化並顯示紅色 `compat.aio_no_mount` 相容性卡 + `diag.aio_not_mounted` 診斷；此時 `aioZone = null`，畫布只繪製冷頭、不綁定任何槽位，CPU 溫度僅屬粗略估算。420 mm 冷排只對應 EVO XL / NV7 的頂部；280 mm 冷排除 H6 Flow 外全部機箱可裝。
+
+**氣壓**：`ratio = (總入風 − 總出風) / max(入風, 出風)`；`|ratio| ≤ 8%` 為平衡，否則為正壓／負壓。
+
+**氣流折減因子** `derate = clamp(1 − P_short − P_rear − P_side − P_top, 0.3, 1)`
+
+| 項目 | 觸發條件 | 罰分 |
+| --- | --- | --- |
+| 相鄰短路 | 同區相鄰槽位一入一出 | `0.5 × min(CFM_a, CFM_b)`，再除以最大側總風量（上限 0.35） |
+| 機尾對沖 | 風冷右→左，機尾有入風 | 每把 `0.12 × rpm`（上限 0.24） |
+| 側／前對沖 | 風冷左→右，側置或水平前置入風 | `0.15 × 對沖入風 / 總入風`（上限 0.15） |
+| 頂部抽風 | 風冷右→左，CPU 插座前方的頂部出風 | `0.18 × 被抽走風量 / 總入風`（上限 0.18） |
+
+**分區熱平衡（4 區：底部 → GPU → CPU → 頂部）**
+
+- 機箱空氣分為 4 個上下堆疊空氣區（`bottom` → `gpu` → `cpu` → `top`）；每個風扇槽位按位置映射到對應區（top→頂部、bottom→底部、rear→CPU 區、side／front 而 `pos.y ≥ 0.62`→GPU 區，其餘→CPU 區），水冷排風扇同樣跟隨所在槽位。
+- 熱源：GPU 廢熱 `P_GPU × (1 − rear_bracket_exhaust_ratio)` 按 `flow_through_ratio` 分兩份 —— 吹透部分入 GPU 上方嘅 CPU 區，其餘加熱 GPU 區；風冷 CPU 廢熱全部入 CPU 區；水冷排「入風」按各冷排風扇風量比例把 CPU 廢熱排入佢哋吹向嘅區（例：O11 側置 3 扇 = 2/3 CPU 區 + 1/3 GPU 區）；水冷排「出風」直接把 CPU 廢熱帶離機箱（唔入任何區）。
+- 每個區邊界有：由質流守恆推導嘅有符號向上對流 `f_i`（正＝向上、負＝向下；最頂 `f_3`＝多餘入風由縫隙漏出，負數＝環境空氣由頂部縫隙滲入再向下流）、相鄰區對稱混合 `K = 20 + 0.11 × E_eff` CFM、以及每區 3 CFM 被動漏風。解 4×4 穩態能量方程 `Σ_j A_ij τ_j = Q_i / 0.569` 得出 `τ_top / τ_cpu / τ_gpu / τ_bottom`；所有風扇流量先乘 `derate`。
+- 結果：`ΔT_bulk = (τ_top + τ_cpu + τ_gpu + τ_bottom) / 4`；`機箱平均氣溫 = T_amb + ΔT_bulk`；進氣溫升直接取自對應區（AIO 出風冷排＝佢所掛嗰區；AIO 入風冷排 ≈ 0.02 × 平均；風冷右→左＝`τ_cpu`；風冷左→右＝0.25–0.38 × `τ_cpu`；GPU＝`τ_gpu`）。
+- 咁樣「熱空氣升到頂部積聚」「頂置冷排吸到被 GPU 吹透加熱咗嘅頂部空氣」「底部入風幫 GPU 區降溫」「負壓時環境空氣由頂部向下流經各區」等效果會由方程自然得出，而唔係固定係數。GPU 吹透對 CPU 進氣嘅影響（`gpu_plume_to_cpu_c`）同水冷排入風令 GPU 進氣升溫（`cpu_dump_to_gpu_c`）係用「移除該熱源再解一次 4×4 方程」嘅差值計出，用於診斷門檻（≥ 2.0°C／≥ 0.6°C）同訊息顯示。
+
+**熱滯留／循環率 ρ（閉環加熱增益）**
+
+```
+topDownShare = 頂部入風風量 / 總入風
+r_top         = 0.8 × topDownShare                      // 頂部風扇做入風，把上升熱空氣壓返落去
+r_stag        = 0.08 × clamp(1 − E_eff / 110, 0, 1)     // 有效換氣偏低，熱空氣留喺機內
+ρ = min(0.35, r_top + r_stag)
+gain = 1 / (1 − ρ)                                      // 進氣溫升閉環增益
+dT_cpu_intake = raw_cpu × gain + cpuNegFactor × dT_neg_recirc   // 負壓回流 dT_neg_recirc = min(3, negRatio × 4)
+dT_gpu_intake = raw_gpu × gain + dT_neg_recirc
+```
+
+- `retention_extra_c = max(raw_cpu, raw_gpu) × (gain − 1)` 會顯示成「進氣 +X°C」。
+- 例：Antec C5 + NH-D15 G2 + 兩把頂部入風 80%（約佔總入風 25%）→ `ρ ≈ 20%`，進氣額外 +0.5°C；改做頂部出風／關閉後 `ρ = 0`、GPU 即刻降溫，顧問會主動建議。
+- `r_top ≥ 0.05` 觸發 `diag.heat_retention_top`（頂部入風壓回熱空氣）；否則 `ρ ≥ 0.06` 觸發 `diag.heat_retention`（換氣不足、熱空氣滯留）。
+
+**預估 RAM 溫度（`ram_temp_c` / `ram_rise_c`）**
+
+```
+ramAirRise     = (0.82 × τ_cpu + 0.18 × τ_top) × gain
+ramExhaustHeat = 風冷左→右 ? min(7, P_CPU / (0.569 × 0.8 × cooler.max_cfm_total) × 1.6) : 0
+ramSelfRise    = {待機 1.5, 打機 3.5, 滿載 5.5} × (0.55 + 0.55 × clamp(1 − E_eff / 140, 0, 1))
+ram_temp       = min(95, T_amb + ramAirRise + ramExhaustHeat + ramSelfRise)
+```
+
+- RAM 位於 CPU 右側（CPU 區）：呼吸 CPU 區空氣（少量頂部區空氣），風冷左→右排風會直接吹向 DIMM；自身發熱隨負載上升、換氣弱時更難散走。
+- ≥ 60°C 顯示「偏高」並發黃色 `diag.ram_hot`；≥ 72°C 轉紅色 danger；估算封頂 95°C。
+- 實測：預設 O11 打機 28.2°C；NH-D15 右→左 29.0°C／左→右 30.3°C；14900K 滿載左→右 37.0°C（右→左 32.0°C）；無風扇極端情況封頂 95°C 並發紅色警示。
+- 結果面板溫度格改為 2×2（CPU／GPU／記憶體預估／機箱平均）；匯出 PNG 卡同樣加入「記憶體（預估）」格；顧問建議卡顯示 CPU／GPU／RAM／入塵量 4 項預測。
+- 最終溫度（與規格一致）：
+
+```
+T_GPU = min(tj_max, T_amb + dT_gpu_intake + base_temp_offset_c + P_GPU × cooler_resistance_c_per_w)
+T_CPU = min(tj_max, T_amb + dT_cpu_intake + base_hotspot_offset_c
+            + P_CPU × (die_to_ihs_resistance_c_per_w + cooler.thermal_resistance_c_per_w))
+機箱內平均氣溫 = T_amb + ΔT_bulk
+```
+
+**入塵量估算（0–100）**
+
+```
+gap_leak_cfm = max(0, 總出風 − 總入風)                // 由縫隙吸入的未過濾風量
+negRatio     = gap_leak_cfm / max(總入風, 總出風)      // 0..1
+dust_index   = 8 + negRatio^0.85 × 80 × (0.35 + 0.65 × min(1, gap_leak_cfm / 60))
+               [+6 若完全沒有入風但正在排風]；全部風扇關閉時 = 15
+```
+
+- `< 30` 低（正壓／接近平衡）、`30–59` 中等（輕微負壓）、`≥ 60` 高（明顯負壓、大量未過濾空氣由縫隙吸入）。
+- 結果面板「風道與氣壓」會顯示入塵量等級、分數、進度條與解釋；匯出 PNG 摘要亦會包含；負壓診斷與 advisor 亦以此作為評分因素。
+
+**風扇配置建議（`advisor.ts`）**
+
+- 由現時配置自動產生候選方案：逐把風扇改方向／開關／調轉速、反轉風冷方向、切換水冷排入／出風或轉速、改掛其他可用冷排位置、整區反轉、關閉所有頂部入風／將整排頂部改出風、關閉或反轉頂部抽風、開啟所有空槽位、全體 +20% RPM 等。
+- 每個候選都用同一 `computeThermal` 重新模擬，以目標函數評分（越高越好）：
+
+```
+score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust_index − 0.0025 × Σ(運作中風扇 rpm_pct)
+```
+
+- 只保留改善 ≥ 0.2 分、且對 CPU／GPU 溫度（≥ 0.3°C）或入塵量（≥ 6 分）有實際影響嘅方案；去除重複配置與被更優複合方案包含嘅單項改動，最多列出 **6 個**（原本 3 個 + 額外 3 個選擇；預設／O11+NH-D15／Antec+NH-D15 等常見配置至少 3 個選擇），當中包括「**散熱全開**」preset（所有運作中風扇與冷排轉速調至 100%）。
+- 每張建議卡顯示具體改動、套用後預測 CPU／GPU／RAM 溫度與入塵量（含 ▲▼ 變化），按「套用」即時寫入配置並可分享；若現有配置已最佳則顯示「已經最佳」。總風扇 RPM 只作噪音近似，並無聲學模型。
+
+**氣流視覺化與熱場（`airflowSim.ts`／`renderer.ts`）**
+
+- **排風捕捉按形狀**：條形扇（top／bottom／front／rear）只會喺粒子真正到達扇葉面（垂直流向 ±扇寬、沿流向由扇葉前沿到外側少少）先捕捉；只有圓形扇（side／angled）用細圓（`0.88 × r`）。唔會再喺頂部風扇下面形成大圓形隱形「死亡區」。
+- **排風吸力錐**：每把排風扇另加一個向機箱內延伸 0.13–0.22 u、跟扇面闊度、越近扇越強嘅吸力錐（`addExhaustSuction`），粒子會明顯流向風扇面先消失。
+- **熱場軟化＋擴散**：GPU 熱源改為較柔嘅核心（內部 0.36+0.26×ftr）＋更闊更高嘅上升熱羽流（`0.56w`／`exp(-dy/0.4)`）＋卡底暖裙＋左右暖暈；風冷 CPU 熱源加塔身四周預熱暈＋隨距離擴散嘅排風羽流（`span(t)=span0×(1+0.95t)`）；AIO 入風羽流同樣加闊。全部熱源加完後做 **2 次 3×3 加權擴散**（中心 0.52、四鄰各 0.12），令熱量向上下左右滲透。
+- **粒子換熱**：組件精確範圍外加 0.075 u 過渡帶（`exp(-d/0.03)` falloff）加熱；grid 吸熱 1.15→1.7、冷卻 0.55→0.27/s，令熱粒子離開 CPU／GPU 後仍然橙紅一段距離、周圍形成熱雲。
+- **熱力圖**：alpha 曲線下調（`22 + h^0.82 × 156`、全域 0.68）＋顏色乘 1.18，核心唔會遮蓋硬件，四周暖色過渡更明顯。
+- 實測（Antec C5 + 9800X3D + NH-D15 G2 L→R + RTX 5090 滿載 + 上左／上中排風 100% + 後／側／底入風 100%）：`top_2` 正下方探測帶平均 **13.3** 粒粒子（最多 21）、扇面附近有粒子進入；GPU 熱場：下方 0.22／左 0.17／右 0.25／上方 0.77；cooler 下方 0.85、下游遠處 0.51；組件外仍然溫熱（heat > 0.35）粒子充分存在。
+- 以上 heuristic 場（`buildFlowField`）而家係**後備方案**：當 2D CFD 後端成功啟動，畫布上的熱力圖、向量箭頭與粒子全部改由 CFD 場驅動（見下一節）；CFD 初始化期間或失敗時會即時沿用 heuristic 場，畫面唔會空白。
+
+**2D CFD 流場與溫度場（Tier 2，`src/engine/cfd/`）**
+
+- **定位**：真正嘅數值 PDE 求解器（Lattice Boltzmann Method）取代 heuristic 場，驅動熱力圖、氣流向量、粒子對流／加熱；`thermalCalc.ts` 嘅 CPU／GPU／RAM 溫度與所有診斷**不變**，仍然係數值預測嘅唯一來源。CFD 係「相對冷暖、流向、羽流、熱滯留」嘅即時定性視覺化。
+- **後端鏈**：`CfdClient` 每次硬件／風扇／環境設定改動（90 ms debounce）都會重建 mask 並重啟：
+  1. **WebGPU compute**（首選）：144 rows 網格（`cols = round(rows × 機箱 aspect)`）、每 frame 8 個 LBM step、每 frame 讀回宏觀場（`ux, uy, θ, ρ`）；WGSL shader 與 CPU solver 同一套更新式。
+  2. **CPU Web Worker**（自動後備）：88 rows，自適應每批 2–9 step（約 10–16 ms budget），以 transferable typed array 回傳 snapshot；唔會阻塞主執行緒。
+  3. **Heuristic 場**（最後後備）：worker 建立失敗或 runtime error 時沿用 `buildFlowField`。
+  - 畫布下方工具列左側有狀態徽章：`CFD 2D · WebGPU · 144×144`（綠）、`CFD 2D · CPU Worker · 88×88`（黃）、初始化中（青）或 `heuristic fallback`（灰），tooltip 註明方法與 2D 限制。
+- **流場（D2Q9 BGK LBM + 外力）**
+  - 分佈函數 `f_k`，密度 `ρ = Σ f_k`、速度 `u = Σ e_k f_k / ρ`；碰撞 `f_k ← f_k + (f_k^eq − f_k)/τ_F`，`τ_F = 0.62`（ν = 0.04 lu²/step）。
+  - 外力：風扇區 `k_F (u_target − u)`（top 出風向上、bottom 入風向上、side 入風向左、rear 出風向左；方向直接由 `fanFlowDirection` 換算，注意 solver 晶格 +y 向上）、Boussinesq 浮力 `F_y = +g β θ`（`buoyancy = 1.6e-4 × θ`，熱空氣上升）、多孔阻力 `−d_x u_x, −d_y u_y`（GPU 內原始 `d_x = 0.11、d_y = 0.02`，bracket 側 `d_x = 0.03`；所有流體格另加 `0.02` 背景阻力代表 2D 切片忽略嘅前後平面 3D 阻力 → GPU 中心實際 0.13／0.04、bracket 側 0.05）。合力上限 0.035、速度上限 `u_max = 0.16` lu。
+  - 固體（外殼 ring、AIO 冷頭、PSU shroud）用 bounce-back；`ρ` 限制於 [0.25, 3] 防止發散。
+- **溫度場（D2Q5 被動純量）**
+  - `g_k`，`θ = Σ g_k`；`g_k^eq = w_k θ (1 + 3 e_k·u)`，`τ_T = 0.68`；固體零通量、開放邊界入流 `θ = 0`（環境溫度）。
+  - 熱源（每 step 加入 `θ`）：GPU 加 `P_GPU × (1 − rear_bracket_exhaust_ratio)` 於 GPU 多孔格；風冷 CPU 全功率加於風冷塔；已綁定 AIO 加於冷排 rect；未綁定 AIO 加於冷頭外圍空氣環；全部按格數平均。
+  - 單位換算：`CFD_HEAT_PER_WATT = 0.08`（@144 rows/step），實際 `× rows/144` 線性縮放（總加熱量 ∝ rows），令 144 rows WebGPU 同 88 rows CPU worker 得出同一溫度尺度；`CFD_HEAT_REF = 15.5` 將 θ 映射到 0..1 熱力圖（預設 O11 打機峰值 θ ≈ 10.4 → 約 0.67；14900K + RTX 5090 滿載峰值 ≈ 17.5 → 飽和）。
+- **邊界與場景編碼（`buildCfdMask`）**
+  - 外殼一周為固體 ring；每個風扇槽位對應牆壁位置嘅 ring cells 設為「開放水庫」（環境壓力、環境溫度、可入可出）；**玻璃頂模式**略過所有 `top` 槽位 → 頂部 ring 全固體（0 個開放格）。
+  - 活躍風扇（`thermal.fans` 有效風量 > 0）在扇葉區加動量強制；入風扇區另加新鮮空氣冷卻（`cool[]`，降低局部 θ 並令入流保持清涼）；風扇停用／0 RPM 唔會加任何強制。
+  - 風冷塔：熱源 + 沿 `airDirection` 嘅風扇噴流（R→L 為 −x、L→R 為 +x）；AIO：冷頭固體、已綁定冷排有熱源（冷排氣流由聯動風扇槽位嘅強制區提供）。
+  - 開放通風口同時係自然對流出口：所有風扇關閉時 `fanK ≡ 0`，只剩 Boussinesq 浮力 → 加熱空氣上升、由頂部／後部開放格排走，形成自然對流羽流（無風扇狀態唔會變成靜止死場）。
+- **粒子（`AirflowSimulation` + CFD `FlowField`）**
+  - CFD snapshot 直接包成 `FlowField`（`vx, vy, heat, solid`；`vy` 已由晶格「向上為正」轉成 simulation space「向下為正」，`heat = clamp(θ / CFD_HEAT_REF, 0, 1)`）。
+  - 粒子速度跟隨 `sampleFlow`（`k = 1 − e^(−4.2 dt)`）、熱量與 `sampleHeat` 交換（`p.heat += heat × 2.6 dt − 0.24 × p.heat dt`）；唔再直接套用 heuristic 加熱公式。
+  - CFD 模式下粒子撞到固體格或外邊界即 respawn（唔會卡死喺角落或冷頭入面）；若生成點落在固體格，會自動移到最近嘅空氣格；`setExternalField(null)` 可還原 heuristic 場。
+- **2D 切片限制（重要）**
+  - 呢個係**側視 2D 切片**，唔係 3D CFD：前／側風扇只投影到切片邊界，機箱前後深度、風道、冷排厚度／翅片、水冷管、GPU 背板排風等都以等效參數（阻力、開放格、熱源比例）表示。
+  - 溫度場只代表切片上嘅相對冷暖與流向（0..1 視覺尺度），**唔係** 實驗室量測或 3D 模擬精度；CPU／GPU／RAM 溫度、降頻與診斷一律以 `thermalCalc.ts` 嘅 4 區模型為準，CFD 暫時未回饋進氣溫度去 `thermalCalc`。
+  - 數值上有 f32、速度／力上限與 `ρ`／`θ` 下限保護；低解像度（CPU worker 88 rows）擴散較大、羽流較柔，高解像度（WebGPU 144 rows）較銳利——兩者已用同一熱尺度校準（見下）。
+  - 冇聲學、塵埃或濕度模擬；加熱／冷卻係穩態視覺尺度，唔代表實時溫度響應。
+- **實測（verify 第 21 節 + E2E 第 13 節）**
+  - 封閉空腔（24×24、無開放格）：|Δm|/m ≈ 8.3×10⁻⁶；浮力令熱源上方 `uy ≈ +0.0022`、腔頂平均 θ 0.140（純擴散對照組 0.114、速度 0）；質量、能量方向與自然對流全部正確。
+  - 真實場景（64 rows、1500 steps）：開風扇 meanθ 2.67、max|u| 0.063、top 通風口熱通量 0.44、net 0.88；無風扇 meanθ 3.75（**+40%**）、max|u| 0.036（純浮力）、top 通量 0.21；風扇方向（top ↑、bottom ↑、side ←、rear ←）全部符合 `fanFlowDirection`。
+  - 粒子：250 粒全部存活、0 粒入固體、126 粒 heat > 0.25、247/250 幀間有位移；`setExternalField(null)` 還原 heuristic 場無誤。
+  - Mask：72 rows 預設 O11 開放格 top/bottom/left/right = 51/51/34/54；玻璃頂 top = 0（其他仍有 139 格）；AIO 冷頭中心為固體、冷排中心有熱源；GPU 中心流體、dragX 0.13 > dragY 0.04；`heat` 總量 72/144 rows 比例 = 0.50000；20 個機箱全部成功建 mask 並穩定跑 12 step。
+  - 瀏覽器：headless Chrome（WebGPU 啟用）徽章顯示 `CFD 2D · WebGPU · 144×144`；E2E（`--disable-gpu`）顯示 `CPU Worker · 88×88`，切換機箱後自動重啟並更新為 `103×88`；隱藏 `navigator.gpu` 後仍自動落到 CPU worker 並持續繪畫，無 console error。
+
+**相容性規則**
+
+- 風冷限高：`height_z > max_cooler_height` → 黃色警示；超出 > 10 mm 升級為紅色。
+- 顯卡限長：`length > max_gpu_length` → 紅色；距上限 < 10 mm → 黃色「緊湊」。
+- 水冷排：位置不存在／玻璃頂／尺寸不支援／厚度超上限 +8 mm 以上 → 灰化不可選。
+  厚度超出上限但 ≤ 8 mm → 可安裝但標記「衝突 +X mm」（> 4 mm 紅色、否則黃色）；
+  未超出但餘量 < 5 mm → 黃色「緊湊 · 僅餘 X mm」。
+- 預設安裝位：優先在冷排偏好順序中選不超厚的可用位置；否則選超出最少者。
+
+## 互動一覽
+
+- **左鍵點風扇槽位**：無風扇 → 入風 → 出風 → 無風扇（水冷聯動槽位只選取、不循環）。
+- **右鍵點風扇**／**點下方風扇晶片**：選取後以滑桿微調 0–100% 轉速（水冷聯動槽位改為同步調整冷排轉速）。
+- **點風冷塔**：即時反轉吹風方向（右→左／左→右）。
+- **畫布工具**：熱力圖覆蓋層、氣流向量箭頭、重設為機箱預設風扇；左側 **CFD 2D 狀態徽章** 顯示目前求解器後端（WebGPU／CPU Worker／heuristic fallback）與網格尺寸。
+- **Header**：English／繁體中文、分享配置連結（配置同步寫入 URL hash，開啟連結即還原）、匯出風道診斷圖 PNG。
+- **入塵量估算**：右側「風道與氣壓」會按氣壓與縫隙漏風量顯示 0–100 入塵指數、等級（低／中等／高）與說明。
+- **熱滯留／循環率 + 分區氣溫**：右側顯示 ρ（%、進氣額外升溫、頂部入風／換氣不足拆分）、說明文字，以及頂部／CPU 區／GPU 區／底部 4 區較室溫升幅。
+- **風扇配置建議**：右側「風扇配置建議」列出最多 6 個一鍵套用方案，每項附套用後嘅 CPU／GPU 溫度、入塵量預測與變化。
+- **頁尾資訊頁**：頁尾「關於／私隱政策／免責聲明／聯絡」以對話框開啟，支援 `?page=about|privacy|terms|contact` 深層連結（唔會影響 `#` 分享配置）；Esc／點背景／× 可關閉，開啟時鎖定背景滾動。
+
+## 已驗證的邊界案例（`npm run verify` 及 E2E）
+
+| 案例 | 結果 |
+| --- | --- |
+| Antec Constellation Series C5 ARGB ATX + Noctua NH-D15 G2 | 168 mm > 160 mm（超 8 mm）→ 黃色限高警示卡 |
+| ASUS Prime AP201 + RTX 5090 / 4090 / 5080 | 355 / 350 / 340 mm 全部超出 338 mm 限長 → 紅色 GPU 限長卡（5090 超 17 mm） |
+| ASUS Prime AP201 + RTX 4080 SUPER（336 mm） | 距 338 mm 僅餘 2 mm → 黃色緊湊警示 |
+| Corsair 4000D Airflow + RTX 5090（355 mm） | 距 360 mm 僅餘 5 mm → 黃色緊湊警示 |
+| Fractal Design North XL + LF3 360 | 頂部 63 > 60 mm 衝突（+3 mm 黃色），前置 63 ≤ 65 mm → 預設自動改掛前置 |
+| Cooler Master TD500 Mesh V2 + Dark Rock Elite | 168 > 165 mm（超 3 mm）→ 黃色限高警示 |
+| Arctic LF3 420 | 只有 EVO XL / NV7 支援頂部 420 mm 安裝位（EVO XL 綁定 top_1..3）；其他 18 個機箱 → 全部灰化 + 紅色「無可用安裝位」 |
+| NZXT H6 Flow + be quiet! Pure Loop 2 280 | H6 Flow 只支援 240 / 360 mm → 無可用安裝位；其餘 19 個機箱皆可安裝 |
+| Fractal North + Arctic LF3 360 | 頂部僅支援 240 mm → 灰化「尺寸不支援」；自動改掛前置（63/65 mm，餘 2 mm 緊湊警示）；前置 3 槽與冷排聯動 |
+| O11 Vision Compact 玻璃頂 | 頂部 3 槽停用、頂部冷排灰化；LF3 360 自動改掛側面（63 ≤ 75 mm）；氣壓由正壓變平衡 |
+| LF3 360（63 mm）裝 Antec C5 底部（上限 55 mm） | 超出 8 mm → 可選但紅色「衝突 +8 mm」警示 |
+| LF3 360 裝 O11 底部（上限 60 mm）／H6 Flow 頂部（上限 60 mm） | 超出 3 mm → 黃色衝突警示 |
+| HYTE Y70 | 豎裝 GPU 繪製與「豎裝」標示；bounded 幾何檢查通過 |
+| 風冷診斷 | 頂部抽風、相鄰短路、機尾對沖、側／前對沖、左→右吸機尾冷風均按預期觸發 |
+| 水冷熱耦合 | 頂置出風冷排被 RTX 5090 吹透熱流加熱（約 +3.1°C）；側置入風冷排令 GPU 進氣升溫（約 +1.9°C）而 CPU 進氣接近室溫 |
+| 無風扇／負壓／平衡 | 無風扇 → 壓力 none + 嚴重換氣不足 + CPU/GPU 觸頂降頻；全出風 → 負壓 100% 警示；相稱入出風 → 平衡 |
+| 20 機箱 × 20 散熱器 × 3 負載（1,200 組） | 全部有限值、無 NaN；可安裝的 AIO 全部正確綁定；無安裝位的 AIO（57 組）全部標記 no-mount 卡與診斷 |
+| 排序 | 4 個類別全部按名稱 A→Z（機箱首項 Antec Constellation…、CPU 首項 Ryzen 5 7600X、GPU 首項 RX 7600、風冷／水冷分組各自排序）；預設組裝仍為 O11 Vision Compact + 9800X3D + LF3 360 + RTX 5080 |
+| 入塵量估算 | 正壓預設 8/100（低）· 無風扇 15/100（低）· 部分負壓 53/100（中等）· 全出風 94/100（高） |
+| 風扇配置建議 | 預設 O11 提供 4 個選擇（冷排改入風 CPU −2.2°C、散熱全開 CPU −0.7°C／GPU −0.5°C、全體 +20% RPM、後排改入風）；全出風建議改底部入風（入塵 −36）；無風扇建議開啟全部風扇（CPU −39°C）；套用後預測與重算完全一致 |
+| 預估 RAM 溫度 | 預設 28.2°C（+4.2°C）；NH-D15 右→左 29.0°C vs 左→右 30.3°C；14900K 滿載 左→右 37.0°C vs 右→左 32.0°C；無風扇 95°C 封頂 + `diag.ram_hot` danger；環境 +6°C → RAM +6°C |
+| 排風粒子與熱擴散 | 上中排風扇正下方探測帶平均 13.3 粒（max 21）＋扇面有粒子進入；吸力錐喺扇下 0.09 u 有向上流速；GPU 四周（下／左／右／上）熱場 0.22／0.17／0.25／0.77、cooler 四周 0.85／0.51；組件外溫熱粒子 ≥ 25；field build 仍 < 10 ms |
+| 分區熱平衡（4 區） | 預設 O11 各區升溫：頂部 +2.3°C、CPU 區 +2.3°C、GPU 區 +1.8°C、底部 +0.5°C；均值等於 `dT_bulk`；頂置排風冷排 CPU 進氣＝頂部區升溫；5090 滿載 GPU 吹透令頂部區明顯升溫 |
+| 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
+| 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.036、頂部熱通量 0.21）令無風扇平均 θ 比開風扇高 40%；風扇方向、玻璃頂封閉頂部通風口、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、熱量按 rows 線性縮放全部通過；20 機箱 mask 全數有效 |
+| CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、126 粒升溫（> 0.25）、247/250 有位移；headless Chrome：WebGPU `144×144` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `88×88` 自動後備，切換機箱自動重啟，無 console error |
+| 上線包（Launch package） | verify 255 項 assertion（+22：4 個雙語資訊頁結構對稱、私隱／免責關鍵內容、`?page=` 解析、i18n keys、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全）；E2E 114 項（+23：語言切換即時更新 `<html lang>`／title／OG、頁尾四頁對話框、`?page=privacy` 開啟＋Esc 關閉＋hash 保留、`?page=terms` 深層連結、analytics 事件緩衝、robots／sitemap／og-image／icons／manifest／404／`_headers` 經 HTTP 全部 200、ErrorBoundary 復原卡＋`app_error` 事件）；`npm run build` 無警告 |
+
+## 上線與部署（Launch checklist）
+
+### 1. 上線前只需改一個檔案：`src/config/site.ts`
+
+| 常數 | 用途 | 現時設定 |
+| --- | --- | --- |
+| `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代 `index.html` 內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim.pages.dev`（免費 `*.pages.dev` 子網域，對應 Cloudflare Pages project 名 `pc-airflow-sim`） |
+| `CONTACT_EMAIL` | 私隱政策、免責聲明、聯絡頁同 mailto 按鈕顯示嘅電郵 | `jksiuwu@gmail.com` |
+| `INFO_UPDATED_ISO` | 法律頁「最後更新」日期；改內容時同步更新 | `2026-12-25` |
+| `CF_BEACON_TOKEN` | 可選：Cloudflare Web Analytics site token（cookieless beacon，留空即唔載入任何第三方 script） | `''` |
+| `ANALYTICS_ENDPOINT` | 可選：自訂事件收集端點（`sendBeacon` POST JSON `{ event, props, path, ts }`） | `''` |
+
+改完 `SITE_URL`／`CONTACT_EMAIL` 之後要重新 `npm run build` 再部署（canonical、OG image URL、robots、sitemap 都係 build 時寫入）。`npm run verify` 會檢查 `SITE_URL` 格式，喺 `CONTACT_EMAIL` 仲係 `*.pages.dev` placeholder 時提示你。
+
+### 2. `npm run build` 出嘅 `dist/`
+
+- `index.html`：雙語靜態 title／description、canonical、Open Graph＋Twitter Card（1200×630 圖）、JSON-LD `WebApplication`、manifest／icons link、雙語 `<noscript>` fallback；`%SITE_URL%` 已全部替換；`lang="zh-HK"`。
+- `assets/*`：Vite 指紋檔（Cloudflare 用 `_headers`、Vercel 用 `vercel.json` 設一年 immutable 快取）。
+- `robots.txt`、`sitemap.xml`：由 Vite plugin 按 `SITE_URL` 生成（`sitemap.xml` 會自動更新 `lastmod`）。
+- `404.html`：自帶樣式嘅雙語 404 頁（noindex，連返 `/`）；`og-image.png`；`icons/`（192、512、maskable 512、apple-touch 180）；`manifest.webmanifest`；`favicon.svg`；`_headers`。
+
+### 3. 部署
+
+- **Cloudflare Pages（推薦）**
+  - Git 整合：push 上 GitHub → Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git → Build command `npm run build`、Output directory `dist`、環境變數 `NODE_VERSION=22`（Vite 8 要 Node ≥ 20.19／22.12）；之後每次 push 自動部署。
+  - 直接上傳：`npm run build` → Pages → Upload assets → 拖整個 `dist` 資料夾。
+  - CLI（可選）：`npx wrangler pages deploy dist --project-name=pc-airflow-sim`（**project 名必須係 `pc-airflow-sim`**，網址先會係 `https://pc-airflow-sim.pages.dev`）。
+  - 自訂域名：Pages → Custom domains → 加 domain（同一個 Cloudflare 帳戶會自動設 DNS；否則喺域名商加 CNAME 指去 `pc-airflow-sim.pages.dev`）→ 改 `src/config/site.ts` 嘅 `SITE_URL` → 重新 build + 部署。
+- **Vercel**：Import Git repo → Framework preset「Vite」→ Build `npm run build`、Output `dist`；`vercel.json` 已鏡像安全標頭與快取規則。自訂域名後同樣更新 `SITE_URL` 再部署。
+- **部署後檢查**：Google Search Console／Bing Webmaster 驗證網域並提交 `https://pc-airflow-sim.pages.dev/sitemap.xml`；用 Facebook Sharing Debugger／X Card Validator 預覽 `og-image.png`；跑一次 Lighthouse；用手機開一次分享連結。Cloudflare Pages／Vercel 會自動用 `404.html` 處理未知路徑（`vite preview` 會 fallback 去 index.html，所以 E2E 直接 fetch `/404.html` 驗證）。
+
+### 4. 上線包已包含
+
+- **SEO／社交**：靜態雙語 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical）；JSON-LD；`robots.txt` + `sitemap.xml`；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 雙語內容。
+- **法務與信任頁**（雙語，`src/content/infoPages.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
+- **流量分析**（預設零第三方請求）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`app_error`。啟用方法（任選）：
+  - Cloudflare Web Analytics：Pages 後台一鍵開啟（免改 code），或將 token 填入 `CF_BEACON_TOKEN`；
+  - GTM／GA4（`window.dataLayer`）、Plausible（`window.plausible`）、Umami（`window.umami`）；
+  - 自架收集端：設定 `ANALYTICS_ENDPOINT`，事件會以 `navigator.sendBeacon` POST JSON。
+  - 最近 100 個事件亦存喺 `window.__pcAirflowEvents`（E2E 用）；analytics 任何錯誤都唔會影響模擬器。
+- **韌性與安全**：`ErrorBoundary` 雙語錯誤復原畫面（重新載入／重設為預設配置，記錄 `app_error`）；`_headers`（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`COOP`、資產快取；**刻意未加 CSP**，因為 WebGPU／WGSL 與日後可選嘅分析／廣告 script 需再調整，日後可另加 report-only CSP 測試）。
+- **注意**：法務頁內容屬一般範本，唔構成法律意見；上線或商業化前（尤其加入廣告／聯盟連結後）請按你實際營運方式更新私隱政策、免責聲明同 `INFO_UPDATED_ISO`，並喺 EEA／英國等需要同意嘅地區加 cookie consent（AdSense 要求 Google 認證 CMP）。
+
+> 數值為模型估算，僅供硬件配置比較與教學用途，並非實驗室測量結果。

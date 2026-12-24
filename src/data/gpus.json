@@ -1,0 +1,305 @@
+{
+  "schema_version": "1.0.0",
+  "gpus": [
+    {
+      "id": "rtx_5090",
+      "name": "NVIDIA GeForce RTX 5090",
+      "brand": "NVIDIA",
+      "architecture": "Blackwell",
+      "dimensions_mm": { "length": 355, "thickness_mm": 72, "slots": 3.6 },
+      "power_w": { "idle": 25, "gaming": 510, "stress": 575 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.072,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.60,
+        "rear_bracket_exhaust_ratio": 0.15,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_5080",
+      "name": "NVIDIA GeForce RTX 5080",
+      "brand": "NVIDIA",
+      "architecture": "Blackwell",
+      "dimensions_mm": { "length": 340, "thickness_mm": 68, "slots": 3.4 },
+      "power_w": { "idle": 18, "gaming": 325, "stress": 360 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.098,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.52,
+        "rear_bracket_exhaust_ratio": 0.14,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_5070_ti",
+      "name": "NVIDIA GeForce RTX 5070 Ti",
+      "brand": "NVIDIA",
+      "architecture": "Blackwell",
+      "dimensions_mm": { "length": 325, "thickness_mm": 60, "slots": 3.0 },
+      "power_w": { "idle": 15, "gaming": 270, "stress": 300 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.115,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.48,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_5070",
+      "name": "NVIDIA GeForce RTX 5070",
+      "brand": "NVIDIA",
+      "architecture": "Blackwell",
+      "dimensions_mm": { "length": 300, "thickness_mm": 50, "slots": 2.5 },
+      "power_w": { "idle": 14, "gaming": 220, "stress": 250 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.132,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.45,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_5060_ti_16g",
+      "name": "NVIDIA GeForce RTX 5060 Ti (16GB)",
+      "brand": "NVIDIA",
+      "architecture": "Blackwell",
+      "dimensions_mm": { "length": 250, "thickness_mm": 42, "slots": 2.1 },
+      "power_w": { "idle": 12, "gaming": 160, "stress": 180 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.175,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.35,
+        "rear_bracket_exhaust_ratio": 0.10,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_4090",
+      "name": "NVIDIA GeForce RTX 4090",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 350, "thickness_mm": 72, "slots": 3.6 },
+      "power_w": { "idle": 22, "gaming": 400, "stress": 450 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.082,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.50,
+        "rear_bracket_exhaust_ratio": 0.14,
+        "tj_max_c": 84
+      }
+    },
+    {
+      "id": "rtx_4070_super",
+      "name": "NVIDIA GeForce RTX 4070 Super",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 285, "thickness_mm": 48, "slots": 2.4 },
+      "power_w": { "idle": 12, "gaming": 195, "stress": 220 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.148,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.40,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 84
+      }
+    },
+    {
+      "id": "rx_9070_xt",
+      "name": "AMD Radeon RX 9070 XT",
+      "brand": "AMD",
+      "architecture": "RDNA 4",
+      "dimensions_mm": { "length": 320, "thickness_mm": 58, "slots": 2.9 },
+      "power_w": { "idle": 15, "gaming": 285, "stress": 304 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.112,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.42,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "rx_9070",
+      "name": "AMD Radeon RX 9070",
+      "brand": "AMD",
+      "architecture": "RDNA 4",
+      "dimensions_mm": { "length": 290, "thickness_mm": 50, "slots": 2.5 },
+      "power_w": { "idle": 13, "gaming": 205, "stress": 220 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.142,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.38,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "rx_9060_xt_16g",
+      "name": "AMD Radeon RX 9060 XT (16GB)",
+      "brand": "AMD",
+      "architecture": "RDNA 4",
+      "dimensions_mm": { "length": 267, "thickness_mm": 42, "slots": 2.1 },
+      "power_w": { "idle": 11, "gaming": 148, "stress": 160 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.185,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.32,
+        "rear_bracket_exhaust_ratio": 0.10,
+        "tj_max_c": 95
+      }
+    },
+{
+      "id": "rtx_4080_super",
+      "name": "NVIDIA GeForce RTX 4080 SUPER",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 336, "thickness_mm": 62, "slots": 3.0 },
+      "power_w": { "idle": 20, "gaming": 290, "stress": 320 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.105,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.50,
+        "rear_bracket_exhaust_ratio": 0.14,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_4070_ti_super",
+      "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 305, "thickness_mm": 61, "slots": 3.0 },
+      "power_w": { "idle": 16, "gaming": 255, "stress": 285 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.115,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.46,
+        "rear_bracket_exhaust_ratio": 0.13,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_4070",
+      "name": "NVIDIA GeForce RTX 4070",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 244, "thickness_mm": 40, "slots": 2.0 },
+      "power_w": { "idle": 12, "gaming": 185, "stress": 200 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.155,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.38,
+        "rear_bracket_exhaust_ratio": 0.11,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_4060_ti_8g",
+      "name": "NVIDIA GeForce RTX 4060 Ti (8GB)",
+      "brand": "NVIDIA",
+      "architecture": "Ada Lovelace",
+      "dimensions_mm": { "length": 240, "thickness_mm": 40, "slots": 2.0 },
+      "power_w": { "idle": 10, "gaming": 140, "stress": 160 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.185,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.32,
+        "rear_bracket_exhaust_ratio": 0.10,
+        "tj_max_c": 88
+      }
+    },
+    {
+      "id": "rtx_3080",
+      "name": "NVIDIA GeForce RTX 3080",
+      "brand": "NVIDIA",
+      "architecture": "Ampere",
+      "dimensions_mm": { "length": 285, "thickness_mm": 51, "slots": 2.5 },
+      "power_w": { "idle": 22, "gaming": 320, "stress": 350 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.110,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.40,
+        "rear_bracket_exhaust_ratio": 0.14,
+        "tj_max_c": 93
+      }
+    },
+    {
+      "id": "rx_7900_xtx",
+      "name": "AMD Radeon RX 7900 XTX",
+      "brand": "AMD",
+      "architecture": "RDNA 3",
+      "dimensions_mm": { "length": 287, "thickness_mm": 51, "slots": 2.5 },
+      "power_w": { "idle": 22, "gaming": 340, "stress": 370 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.100,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.44,
+        "rear_bracket_exhaust_ratio": 0.13,
+        "tj_max_c": 110
+      }
+    },
+    {
+      "id": "rx_7800_xt",
+      "name": "AMD Radeon RX 7800 XT",
+      "brand": "AMD",
+      "architecture": "RDNA 3",
+      "dimensions_mm": { "length": 267, "thickness_mm": 50, "slots": 2.5 },
+      "power_w": { "idle": 15, "gaming": 240, "stress": 263 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.135,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.38,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 110
+      }
+    },
+    {
+      "id": "rx_7600",
+      "name": "AMD Radeon RX 7600",
+      "brand": "AMD",
+      "architecture": "RDNA 3",
+      "dimensions_mm": { "length": 204, "thickness_mm": 40, "slots": 2.0 },
+      "power_w": { "idle": 10, "gaming": 150, "stress": 165 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.190,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.30,
+        "rear_bracket_exhaust_ratio": 0.10,
+        "tj_max_c": 110
+      }
+    },
+    {
+      "id": "intel_arc_b580",
+      "name": "Intel Arc B580",
+      "brand": "Intel",
+      "architecture": "Battlemage",
+      "dimensions_mm": { "length": 272, "thickness_mm": 45, "slots": 2.2 },
+      "power_w": { "idle": 12, "gaming": 180, "stress": 195 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.165,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.38,
+        "rear_bracket_exhaust_ratio": 0.12,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "intel_arc_a770",
+      "name": "Intel Arc A770 (16GB)",
+      "brand": "Intel",
+      "architecture": "Alchemist",
+      "dimensions_mm": { "length": 280, "thickness_mm": 50, "slots": 2.5 },
+      "power_w": { "idle": 18, "gaming": 225, "stress": 250 },
+      "thermal_spec": {
+        "cooler_resistance_c_per_w": 0.150,
+        "base_temp_offset_c": 4,
+        "flow_through_ratio": 0.40,
+        "rear_bracket_exhaust_ratio": 0.13,
+        "tj_max_c": 95
+      }
+    }
+  ]
+}

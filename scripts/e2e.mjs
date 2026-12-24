@@ -1,0 +1,873 @@
+﻿// E2E: desktop + mobile visual checks, interactions, export PNG, edge-case builds.
+// Uses the system Chrome via puppeteer-core (no bundled browser download).
+import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const CHROME_CANDIDATES = [
+  process.env.E2E_CHROME,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+].filter(Boolean);
+const CHROME = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+if (!CHROME) {
+  console.error('No Chrome/Edge binary found — set E2E_CHROME to a Chromium executable.');
+  process.exit(2);
+}
+const OUT = process.env.E2E_OUT || path.join(os.tmpdir(), 'pc-airflow-shots');
+const DL = path.join(OUT, 'downloads');
+const BASE = process.env.E2E_URL || 'http://127.0.0.1:5173/';
+fs.mkdirSync(OUT, { recursive: true });
+fs.rmSync(DL, { recursive: true, force: true });
+fs.mkdirSync(DL, { recursive: true });
+
+const results = [];
+const check = (name, cond, extra = '') => {
+  results.push({ name, ok: !!cond, extra });
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  → ' + extra : ''}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  args: ['--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu'],
+  defaultViewport: { width: 1600, height: 1000, deviceScaleFactor: 1 },
+});
+
+const errors = [];
+async function newPage(viewport) {
+  const page = await browser.newPage();
+  await page.setViewport(viewport);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  const client = await page.createCDPSession();
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL, eventsEnabled: true });
+  // Capture the export blob produced by the app (headless CDP blob downloads are unreliable).
+  await page.evaluateOnNewDocument(() => {
+    const origCreate = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      window.__lastExportBlob = blob;
+      return origCreate(blob);
+    };
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) (window.__exportNames = window.__exportNames || []).push(this.download);
+      return origClick.call(this);
+    };
+  });
+  return page;
+}
+const page = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+
+// helpers -------------------------------------------------------------------
+const bodyText = () => page.evaluate(() => document.body.innerText);
+const hash = () => page.evaluate(() => window.location.hash);
+const getHashParam = (key) => page.evaluate((k) => new URLSearchParams(window.location.hash.slice(1)).get(k), key);
+async function clickButtonByText(text, exact = false) {
+  const ok = await page.evaluate(
+    (t, ex) => {
+      const btn = [...document.querySelectorAll('button')].find((b) => {
+        const s = (b.textContent || '').replace(/\s+/g, ' ').trim();
+        return ex ? s === t : s.includes(t);
+      });
+      if (btn) {
+        btn.click();
+        return true;
+      }
+      return false;
+    },
+    text,
+    exact,
+  );
+  await sleep(360);
+  return ok;
+}
+async function canvasPoint(sx, sy, aspect) {
+  // sim-space (sx ∈ [0,aspect], sy ∈ [0,1]) → client px
+  return page.evaluate(
+    (x, y, asp) => {
+      const c = document.querySelector('canvas');
+      const r = c.getBoundingClientRect();
+      const pad = 10;
+      const caseW = r.width - pad * 2;
+      const scale = caseW / asp;
+      return { x: r.left + pad + x * scale, y: r.top + pad + y * scale };
+    },
+    sx,
+    sy,
+    aspect,
+  );
+}
+async function clickCanvas(sx, sy, aspect, button = 'left') {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(120);
+  const p = await canvasPoint(sx, sy, aspect);
+  await page.mouse.click(p.x, p.y, { button });
+  await sleep(360);
+}
+// ===========================================================================
+console.log('\n=== 1. Default desktop (zh-HK) ===');
+await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+await page.waitForSelector('canvas');
+await sleep(1400);
+const initialHash = await hash();
+check('initial URL hash populated with default build', initialHash.includes('case=lian_li_o11_vision_compact') && initialHash.includes('cooler=arctic_lf3_360'));
+let text = await bodyText();
+check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬器'));
+check('default telemetry shows CPU 55°C / GPU 62°C / 26°C air', text.includes('55°C') && text.includes('62°C') && text.includes('26°C'));
+await page.screenshot({ path: path.join(OUT, 'desktop-default.png') });
+
+console.log('\n=== 2. Language switch ===');
+check('click English', await clickButtonByText('English', true));
+text = await bodyText();
+check('EN title shown', text.includes('PC Airflow & Thermal Simulator') && text.includes('Hardware & Environment'));
+check('EN html lang', (await page.evaluate(() => document.documentElement.lang)) === 'en');
+await page.screenshot({ path: path.join(OUT, 'desktop-en.png') });
+check('click 繁體中文', await clickButtonByText('繁體中文', true));
+text = await bodyText();
+check('zh-HK restored', text.includes('硬件與環境設定') && text.includes('即時數據與診斷'));
+
+console.log('\n=== 3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 ===');
+await page.select('#sel-case', 'antec_c5_argb');
+await sleep(320);
+await page.select('#sel-cooler', 'noctua_nh_d15_g2');
+await sleep(500);
+text = await bodyText();
+check('cooler height warning card shown', /Noctua NH-D15 G2.*高度 168 mm.*Antec Constellation Series C5 ARGB ATX.*160 mm.*8 mm/.test(text.replace(/\n/g, ' ')));
+check('air-cooler direction section appears (not AIO mount)', text.includes('風冷風向控制') && !text.includes('水冷安裝控制'));
+check('compat card styled as warning (amber border class)', await page.evaluate(() => !!document.querySelector('[role="alert"].border-amber-400\\/30')));
+await page.screenshot({ path: path.join(OUT, 'desktop-antec-nh-d15.png') });
+
+console.log('\n=== 4. Edge case: Fractal North + Arctic LF3 360 ===');
+await page.select('#sel-case', 'fractal_design_north');
+await sleep(350);
+await page.select('#sel-cooler', 'arctic_lf3_360');
+await sleep(500);
+text = await bodyText();
+const hashNorth = await hash();
+check('AIO auto-mounted at front (hash aio=front)', hashNorth.includes('aio=front.x.70'));
+check('top mount greyed-out with size reason', await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('頂部') && (b.textContent || '').includes('僅支援 240 mm'));
+  return !!btn && btn.disabled === true;
+}));
+check('front mount selected with tight-fit badge', await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('前置'));
+  return !!btn && btn.getAttribute('aria-pressed') === 'true' && (btn.textContent || '').includes('緊湊 · 僅餘 2 mm');
+}));
+check('bound hint lists front slots', /槽位 前上、前中、前下 會自動跟隨冷排聯動/.test(text));
+check('tight-fit compatibility warning card shown', /冷排總厚 63 mm，「前置」上限 65 mm，僅餘 2 mm/.test(text));
+await page.screenshot({ path: path.join(OUT, 'desktop-north-lf3.png') });
+
+console.log('\n=== 5. Edge case: O11 Vision Compact glass-top mode ===');
+await page.select('#sel-case', 'lian_li_o11_vision_compact');
+await sleep(500);
+check('returning to O11 remounts AIO to top', (await hash()).includes('aio=top.x.70'));
+check('click 玻璃頂', await clickButtonByText('玻璃頂', true));
+const hashGlass = await hash();
+check('glass mode → hash glass=1 and AIO remounted to side', hashGlass.includes('glass=1') && hashGlass.includes('aio=side.x.70'));
+text = await bodyText();
+check('top mount disabled with glass reason', await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('頂部') && (b.textContent || '').includes('玻璃頂模式已停用'));
+  return !!btn && btn.disabled === true;
+}));
+check('glass-top diagnostic shown', text.includes('玻璃頂模式已啟用：頂部風扇槽位停用'));
+check('top chips disabled (玻璃頂面板)', text.includes('上左') && text.includes('玻璃頂面板'));
+await page.screenshot({ path: path.join(OUT, 'desktop-o11-glass.png') });
+await sleep(200);
+
+console.log('\n=== 6. Canvas interactions on default build ===');
+await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+await sleep(900);
+// O11 aspect
+const ASPECT_O11 = 447.5 / 446.4;
+// 6a. left-click rear_2 (0.04, 0.50): none → intake 60%
+await clickCanvas(0.04 * ASPECT_O11, 0.5, ASPECT_O11, 'left');
+check('left-click rear_2 cycles none → intake 60%', (await getHashParam('fans')).includes('rear_2:i60'));
+check('selected fan panel shows 後下 / 入風 / 60%', await page.evaluate(() => {
+  const inputs = [...document.querySelectorAll('input[type=range]')];
+  const sel = document.querySelector('#selected-fan-rpm');
+  return !!sel && sel.value === '60' && /後下/.test(document.body.innerText);
+}));
+// left-click again → exhaust 60%
+await clickCanvas(0.04 * ASPECT_O11, 0.5, ASPECT_O11, 'left');
+check('left-click again → exhaust 60%', (await getHashParam('fans')).includes('rear_2:e60'));
+// right-click rear_1 (0.04, 0.27): select only, state stays exhaust 70%
+await clickCanvas(0.04 * ASPECT_O11, 0.27, ASPECT_O11, 'right');
+check('right-click rear_1 selects without cycling (stays e70)', (await getHashParam('fans')).includes('rear_1:e70'));
+text = await bodyText();
+check('selected panel shows 後1 with speed slider', await page.evaluate(() => {
+  const sel = document.querySelector('#selected-fan-rpm');
+  return !!sel && sel.value === '70';
+}));
+// slider: 5 × ArrowLeft → 65%
+await page.focus('#selected-fan-rpm');
+for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+await sleep(360);
+check('slider ArrowLeft ×5 lowers rear_1 to 65%', (await getHashParam('fans')).includes('rear_1:e65'));
+// 6b. click bound AIO slot top_2 (0.49, 0.04): select only, then tweak linked RPM
+await clickCanvas(0.49 * ASPECT_O11, 0.04, ASPECT_O11, 'left');
+check('clicking AIO-bound top_2 does not cycle its state', (await getHashParam('fans')).includes('top_2:e65') && (await getHashParam('aio')) === 'top.x.70');
+text = await bodyText();
+check('selected panel shows 跟隨水冷排 linked note', text.includes('跟隨水冷排') && text.includes('冷排聯動轉速'));
+await page.focus('#selected-fan-rpm');
+for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+await sleep(360);
+check('linked slider ArrowRight ×2 → AIO 72%', (await getHashParam('aio')) === 'top.x.72');
+// 6c. air cooler click flips direction (North + NH-D15 G2)
+await page.select('#sel-case', 'fractal_design_north');
+await sleep(350);
+await page.select('#sel-cooler', 'noctua_nh_d15_g2');
+await sleep(450);
+check('air cooler default direction r2l', (await getHashParam('dir')) === 'r2l');
+const ASPECT_NORTH = 447 / 469;
+// cooler rect center: x = socket.x = 0.35 (fraction of depth) → sim sx = 0.35 * aspect; y ≈ 0.38 - h*0.56 + h/2 where h = 168/469
+const hN = 168 / 469;
+const cyN = 0.32 - hN * 0.56 + hN / 2;
+await clickCanvas(0.35 * ASPECT_NORTH, cyN, ASPECT_NORTH, 'left');
+check('clicking cooler tower flips direction → l2r', (await getHashParam('dir')) === 'l2r');
+text = await bodyText();
+check('L→R fresh-rear diagnostic + front-intake collision warning visible', text.includes('吸機尾冷風，CPU 進氣接近室溫') && text.includes('與風冷「左→右」排風正面對沖'));
+await page.screenshot({ path: path.join(OUT, 'desktop-north-air-l2r.png') });
+
+console.log('\n=== 7. Vector overlay + heatmap toggles ===');
+check('click 氣流向量', await clickButtonByText('氣流向量', true));
+check('click 熱力圖 (toggle off)', await clickButtonByText('熱力圖', true));
+await sleep(300);
+const canvasEl = await page.$('canvas');
+await canvasEl.screenshot({ path: path.join(OUT, 'canvas-north-vectors-noheat.png') });
+check('toggle heatmap back on', await clickButtonByText('熱力圖', true));
+check('reset fans button', await clickButtonByText('重設為機箱預設風扇', true));
+text = await bodyText();
+check('reset toast shown & air direction kept', text.includes('已重設為此機箱的預設風扇'));
+
+console.log('\n=== 8. Share URL restore & reload persistence ===');
+const customHash = 'v=1&case=antec_c5_argb&cpu=intel_i9_14900k&gpu=rtx_5090&cooler=noctua_nh_d15_g2&amb=30&load=stress&glass=0&dir=l2r&fans=side_1%3Ai80%2Cside_2%3Ai80%2Cside_3%3Ai0%2Cbot_1%3Ai80%2Cbot_2%3Ai80%2Cbot_3%3Ai80%2Crear_1%3Ae90%2Crear_2%3An0%2Ctop_1%3An0%2Ctop_2%3An0%2Ctop_3%3An0';
+await page.goto(`${BASE}#${customHash}`, { waitUntil: 'domcontentloaded' });
+await sleep(1000);
+text = await bodyText();
+check('share URL restores hardware & environment', await page.evaluate(() => document.querySelector('#sel-case').value === 'antec_c5_argb' && document.querySelector('#sel-cpu').value === 'intel_i9_14900k' && document.querySelector('#sel-gpu').value === 'rtx_5090' && document.querySelector('#sel-cooler').value === 'noctua_nh_d15_g2'));
+check('share URL restores ambient 30°C & stress load', text.includes('30°C') && text.includes('雙烤滿載'));
+check('share URL restores air direction l2r', (await getHashParam('dir')) === 'l2r');
+const fanChips = await page.evaluate(() => [...document.querySelectorAll('button')].map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()).filter((t) => /%|—|玻璃/.test(t) && t.length < 30));
+check(
+  'fan chips reflect 80% intakes / 90% rear exhaust / 0% zero-rpm intake / no-fan —',
+  fanChips.some((t) => t.includes('右中') && t.includes('80%')) &&
+    fanChips.some((t) => t.includes('後1') && t.includes('90%')) &&
+    fanChips.some((t) => t.includes('右下') && t.includes('0%')) &&
+    fanChips.some((t) => t.includes('上左') && t.includes('—')),
+  fanChips.join(' | '),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-antec-share.png') });
+await page.reload({ waitUntil: 'domcontentloaded' });
+await sleep(900);
+check('reload keeps shared config', (await page.evaluate(() => document.querySelector('#sel-case').value)) === 'antec_c5_argb' && (await getHashParam('amb')) === '30');
+// tampered URL should still boot
+await page.goto(`${BASE}#v=1&case=bad&cooler=bad&amb=999&load=warp&fans=ghost:e50,rear_1:i400`, { waitUntil: 'domcontentloaded' });
+await sleep(800);
+text = await bodyText();
+check('tampered share URL boots sanitized build (no crash)', text.includes('PC 機箱風道與溫度模擬器') && (await page.evaluate(() => document.querySelector('#sel-case').value)) === 'lian_li_o11_vision_compact');
+
+console.log('\n=== 9. Export diagnostic PNG ===');
+async function grabExportBlob() {
+  return await page.evaluate(async () => {
+    const b = window.__lastExportBlob;
+    if (!b) return null;
+    const buf = new Uint8Array(await b.arrayBuffer());
+    let s = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < buf.length; i += chunk) s += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
+    return { b64: btoa(s), type: b.type, size: b.size, names: window.__exportNames || [] };
+  });
+}
+async function waitForExport(timeoutPolls = 80) {
+  let blob = null;
+  for (let i = 0; i < timeoutPolls && !blob; i++) {
+    await sleep(250);
+    blob = await grabExportBlob();
+  }
+  return blob;
+}
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.click('header button.btn-primary');
+const tExport = Date.now();
+const blob1 = await waitForExport();
+check(
+  'export produced PNG blob via toBlob',
+  !!blob1 && blob1.type === 'image/png' && blob1.size > 50000,
+  blob1 ? `${(blob1.size / 1024).toFixed(0)} KB in ${((Date.now() - tExport) / 1000).toFixed(1)}s` : 'timeout',
+);
+if (blob1) {
+  const buf = Buffer.from(blob1.b64, 'base64');
+  fs.writeFileSync(path.join(OUT, 'export-card-default.png'), buf);
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  const sig = buf.subarray(0, 8).toString('hex');
+  check('exported PNG signature valid & 1600×1000', sig === '89504e470d0a1a0a' && w === 1600 && h === 1000, `${w}×${h}, sig=${sig}`);
+  check(
+    'download anchor click uses meaningful filename',
+    blob1.names.includes('pc-airflow-diagnostic-lian_li_o11_vision_compact.png'),
+    JSON.stringify(blob1.names),
+  );
+}
+text = await bodyText();
+check('export toast visible after completion', text.includes('已匯出風道診斷圖'));
+
+// Export card for a warning-heavy build (North + 5090 + air cooler R→L)
+await page.goto(`${BASE}#v=1&case=fractal_design_north&cpu=intel_i9_14900k&gpu=rtx_5090&cooler=noctua_nh_d15_g2&amb=24&load=stress&glass=0&dir=r2l`, { waitUntil: 'domcontentloaded' });
+await page.reload({ waitUntil: 'domcontentloaded' });
+await sleep(1100);
+check('warning build loaded from shared hash', (await page.evaluate(() => document.querySelector('#sel-case').value)) === 'fractal_design_north' && (await getHashParam('load')) === 'stress');
+await page.evaluate(() => {
+  window.scrollTo(0, 0);
+  window.__lastExportBlob = null;
+  window.__exportNames = [];
+});
+await page.click('header button.btn-primary');
+const blob2 = await waitForExport();
+check('warning-build card exported', !!blob2 && blob2.size > 50000, blob2 ? `${(blob2.size / 1024).toFixed(0)} KB` : 'timeout');
+if (blob2) {
+  fs.writeFileSync(path.join(OUT, 'export-card-warnings.png'), Buffer.from(blob2.b64, 'base64'));
+  check('warning-build filename references Fractal North case id', blob2.names.includes('pc-airflow-diagnostic-fractal_design_north.png'), JSON.stringify(blob2.names));
+}
+
+console.log('\n=== 9b. New hardware options (20 per category) & no-mount AIO flow ===');
+await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+await page.reload({ waitUntil: 'domcontentloaded' });
+await sleep(900);
+const optionCounts = await page.evaluate(() => ({
+  cases: document.querySelectorAll('#sel-case option').length,
+  cpus: document.querySelectorAll('#sel-cpu option').length,
+  gpus: document.querySelectorAll('#sel-gpu option').length,
+  coolers: document.querySelectorAll('#sel-cooler option').length,
+  groups: [...document.querySelectorAll('#sel-cooler optgroup')].map((g) => g.querySelectorAll('option').length),
+}));
+check(
+  'dropdowns offer 20 options per category (cooler groups: 10 air + 10 AIO)',
+  optionCounts.cases === 20 && optionCounts.cpus === 20 && optionCounts.gpus === 20 && optionCounts.coolers === 20 && JSON.stringify(optionCounts.groups) === JSON.stringify([10, 10]),
+  JSON.stringify(optionCounts),
+);
+// ASUS Prime AP201 + RTX 5090 → red GPU length danger
+await page.select('#sel-case', 'asus_prime_ap201');
+await sleep(350);
+await page.select('#sel-gpu', 'rtx_5090');
+await sleep(500);
+text = await bodyText();
+check(
+  'AP201 + RTX 5090 → red GPU length danger card (355 > 338, +17 mm)',
+  /RTX 5090.*長度 355 mm.*ASUS Prime AP201.*338 mm.*17 mm/.test(text.replace(/\n/g, ' ')) &&
+    (await page.evaluate(() => !!document.querySelector('[role="alert"].border-red-400\\/35'))),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-ap201-5090.png') });
+// LF3 420 on AP201 → no compatible mount anywhere → greyed + red card + diagnostic
+await page.select('#sel-cooler', 'arctic_lf3_420');
+await sleep(550);
+text = await bodyText();
+check(
+  'LF3 420 on AP201 → greyed mounts + no-mount note + red compat card',
+  text.includes('此機箱沒有支援此冷排尺寸的安裝位') &&
+    /Arctic Liquid Freezer III 420 的 420 mm 冷排尺寸超出 ASUS Prime AP201 所有冷排安裝位的支援範圍/.test(text.replace(/\n/g, ' ')),
+);
+check(
+  'LF3 420 no-mount: hash has no aio zone and every mount button is disabled',
+  (await getHashParam('aio')) === null &&
+    (await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('button')].filter((b) => (b.textContent || '').includes('尺寸不支援'));
+      return btns.length > 0 && btns.every((b) => b.disabled);
+    })),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-no-mount.png') });
+// EVO XL + LF3 420 → top mount exists and binds top_1..3
+await page.select('#sel-case', 'lian_li_o11_dynamic_evo_xl');
+await sleep(550);
+text = await bodyText();
+check(
+  'EVO XL + LF3 420 → top mount available, bound & no-mount card gone',
+  (await getHashParam('aio')) === 'top.x.70' && text.includes('槽位 上左、上中、上右 會自動跟隨冷排聯動') && !text.includes('所有冷排安裝位的支援範圍'),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-evo-xl.png') });
+
+console.log('\n=== 9c. Alphabetical sorting, dust estimate & fan advisor UI ===');
+await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+await page.reload({ waitUntil: 'domcontentloaded' });
+await sleep(1000);
+const firstOptions = await page.evaluate(() => {
+  const groups = [...document.querySelectorAll('#sel-cooler optgroup')];
+  return {
+    case: document.querySelector('#sel-case option')?.textContent || '',
+    cpu: document.querySelector('#sel-cpu option')?.textContent || '',
+    gpu: document.querySelector('#sel-gpu option')?.textContent || '',
+    air: groups[0]?.querySelector('option')?.textContent || '',
+    aioLast: groups[1]?.querySelector('option:last-child')?.textContent || '',
+  };
+});
+check(
+  'dropdowns sorted A→Z (first entries per category & AIO group tail)',
+  firstOptions.case.startsWith('Antec Constellation Series C5') &&
+    firstOptions.cpu.startsWith('AMD Ryzen 5 7600X') &&
+    firstOptions.gpu.startsWith('AMD Radeon RX 7600') &&
+    firstOptions.air.startsWith('be quiet! Dark Rock Elite') &&
+    firstOptions.aioLast.startsWith('Thermaltake TH360'),
+  JSON.stringify(firstOptions),
+);
+text = await bodyText();
+check('dust estimate shown for default positive-pressure build (低 · 8/100)', text.includes('入塵量估算') && text.includes('低 · 8/100'));
+check('RAM temperature tile shown with estimate (28°C)', text.includes('記憶體（預估）') && text.includes('28°C'));
+const advisorButtons = await page.evaluate(() => [...document.querySelectorAll('section button')].filter((b) => (b.textContent || '').trim() === '套用').length);
+check('advisor offers at least 3 recommended configurations to choose from', advisorButtons >= 3 && advisorButtons <= 6, `${advisorButtons} apply buttons`);
+check('zone air temperatures & heat retention (0%, cleared) shown for default build', text.includes('分區氣溫升幅') && text.includes('CPU 區') && text.includes('GPU 區') && text.includes('熱滯留／循環率') && text.includes('熱空氣正常排出'));
+check('fan setup advisor shows suggestions with predicted deltas & apply buttons', text.includes('風扇配置建議') && text.includes('套用') && /▼\d/.test(text));
+const appliedAdvice = await page.evaluate(() => {
+  const sec = [...document.querySelectorAll('section')].find((s) => (s.textContent || '').includes('風扇配置建議'));
+  if (!sec) return false;
+  const btn = [...sec.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '套用');
+  if (!btn) return false;
+  btn.click();
+  return true;
+});
+await sleep(500);
+check(
+  'apply suggestion → AIO flips to intake, hash updates & toast shown',
+  appliedAdvice && (await getHashParam('aio')) === 'top.i.70' && (await bodyText()).includes('已套用建議風扇配置'),
+  `aio=${await getHashParam('aio')}`,
+);
+await sleep(300);
+text = await bodyText();
+check(
+  'after top-intake: heat retention ≈ 20% with top-down chip, warning & zone temps visible',
+  text.includes('頂部入風 +20%') && text.includes('頂部入風扇將上升嘅熱空氣壓返落機箱') && text.includes('分區氣溫升幅'),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-advisor.png') });
+
+console.log('\n=== 10. Visual gallery of special case layouts (canvas only) ===');
+const gallery = [
+  { name: 'hyte-y70-vertical', caseId: 'hyte_y70', cooler: 'noctua_nh_d15_g2', gpu: 'rtx_5090', cpu: 'amd_9800x3d', hash: '' },
+  { name: 'a3-matx', caseId: 'lian_li_a3_matx', cooler: 'arctic_lf3_240', gpu: 'rtx_5070', cpu: 'amd_9700x', hash: '' },
+  { name: 'nzxt-h6-flow', caseId: 'nzxt_h6_flow', cooler: 'nzxt_kraken_elite_360', gpu: 'rx_9070_xt', cpu: 'amd_9800x3d', hash: '' },
+  { name: 'lancool-217', caseId: 'lian_li_lancool_217', cooler: 'thermalright_ps120_se', gpu: 'rtx_5070_ti', cpu: 'amd_7800x3d', hash: '' },
+  { name: 'corsair-3500x', caseId: 'corsair_3500x', cooler: 'lian_li_hydroshift_360', gpu: 'rtx_5080', cpu: 'intel_ultra9_285k', hash: '' },
+  { name: 'phanteks-xt-pro', caseId: 'phanteks_xt_pro_ultra', cooler: 'bequiet_dark_rock_pro_5', gpu: 'rtx_5060_ti_16g', cpu: 'amd_9600x', hash: '' },
+  { name: 'montech-king-95', caseId: 'montech_king_95_pro', cooler: 'corsair_titan_360_rx', gpu: 'rx_9070', cpu: 'intel_i9_14900k', hash: '' },
+  { name: 'o11-evo-xl-lf420', caseId: 'lian_li_o11_dynamic_evo_xl', cooler: 'arctic_lf3_420', gpu: 'rtx_5080', cpu: 'amd_9950x', hash: '' },
+  { name: 'ap201-nhd15', caseId: 'asus_prime_ap201', cooler: 'noctua_nh_d15', gpu: 'rtx_5070', cpu: 'amd_7600x', hash: '' },
+  { name: 'corsair-6500x', caseId: 'corsair_6500x', cooler: 'corsair_nautilus_360_rs', gpu: 'rx_7800_xt', cpu: 'amd_7950x3d', hash: '' },
+  { name: 'lancool-216', caseId: 'lian_li_lancool_216', cooler: 'thermalright_ps120_evo', gpu: 'rtx_4070_ti_super', cpu: 'intel_i5_14600k', hash: '' },
+  { name: 'td500-elite', caseId: 'coolermaster_td500_mesh_v2', cooler: 'bequiet_dark_rock_elite', gpu: 'rtx_4070', cpu: 'intel_i7_14700k', hash: '' },
+];
+for (const g of gallery) {
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await sleep(600);
+  await page.select('#sel-case', g.caseId);
+  await sleep(320);
+  await page.select('#sel-cpu', g.cpu);
+  await page.select('#sel-cooler', g.cooler);
+  await page.select('#sel-gpu', g.gpu);
+  await sleep(650);
+  const el = await page.$('canvas');
+  await el.screenshot({ path: path.join(OUT, `canvas-${g.name}.png`) });
+  const dims = await el.evaluate((c) => ({ w: c.width, h: c.height }));
+  check(`gallery ${g.name} rendered`, dims.w > 300 && dims.h > 200, `${dims.w}×${dims.h}px backing`);
+  const errNow = errors.length;
+  if (errNow) console.log('   errors so far:', errors);
+}
+
+console.log('\n=== 11. Laptop viewport 1366×768 ===');
+const page1366 = await newPage({ width: 1366, height: 768, deviceScaleFactor: 1 });
+await page1366.goto(BASE, { waitUntil: 'domcontentloaded' });
+await page1366.waitForSelector('canvas');
+await sleep(1300);
+const gridCols = await page1366.evaluate(() => {
+  const grid = document.querySelector('main > div.grid');
+  return grid ? getComputedStyle(grid).gridTemplateColumns : 'none';
+});
+check('1366×768 uses three-column desktop layout', gridCols.split(' ').length === 3, gridCols);
+const overflow1366 = await page1366.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check('no horizontal overflow at 1366×768', overflow1366 <= 0, `overflow=${overflow1366}px`);
+await page1366.screenshot({ path: path.join(OUT, 'desktop-1366.png') });
+await page1366.close();
+
+console.log('\n=== 12. Mobile 390×844 (canvas + tabbed panels) ===');
+const mobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await mobile.goto(BASE, { waitUntil: 'domcontentloaded' });
+await mobile.waitForSelector('canvas');
+await sleep(1200);
+const mMetrics = await mobile.evaluate(() => ({ innerW: innerWidth, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, tabs: [...document.querySelectorAll('button[role="tab"]')].map((b) => b.textContent.trim()) }));
+check('mobile: no horizontal overflow', mMetrics.scrollW <= mMetrics.innerW, JSON.stringify(mMetrics));
+check('mobile: tabbed panels present (2 tabs)', mMetrics.tabs.length === 2);
+const canvasBox = await mobile.evaluate(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top }; });
+check('mobile: canvas fits width & is reasonably tall', canvasBox.w > 300 && canvasBox.w <= 390 && canvasBox.h > 250, JSON.stringify(canvasBox));
+await mobile.screenshot({ path: path.join(OUT, 'mobile-top.png') });
+await mobile.evaluate(() => window.scrollTo(0, document.querySelector('canvas').getBoundingClientRect().height + 40));
+await sleep(300);
+await mobile.screenshot({ path: path.join(OUT, 'mobile-controls.png') });
+// switch to results tab
+await mobile.evaluate(() => {
+  const tabs = [...document.querySelectorAll('button[role="tab"]')];
+  tabs[1].click();
+});
+await sleep(500);
+const mText = await mobile.evaluate(() => document.body.innerText);
+check('mobile: results tab shows telemetry', mText.includes('即時數據與診斷') && mText.includes('CPU 封裝溫度'));
+await mobile.evaluate(() => document.querySelector('button[role="tab"][aria-selected="true"]').scrollIntoView({ block: 'start' }));
+await sleep(350);
+await mobile.screenshot({ path: path.join(OUT, 'mobile-results.png') });
+// mobile config tab: change case
+await mobile.evaluate(() => { const tabs = [...document.querySelectorAll('button[role="tab"]')]; tabs[0].click(); });
+await sleep(400);
+const mobileConfigOk = await mobile.evaluate(() => !!document.querySelector('#sel-case'));
+check('mobile: config tab shows hardware selects', mobileConfigOk);
+await mobile.close();
+
+console.log('\n=== 13. 2D CFD solver badge, lifecycle & CPU worker fallback ===');
+async function waitForCfd(p, timeoutMs = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const s = await p.evaluate(() => {
+      const el = document.querySelector('[data-cfd-backend]');
+      return el ? { backend: el.getAttribute('data-cfd-backend'), text: (el.textContent || '').replace(/\s+/g, ' ').trim(), title: el.getAttribute('title') || '' } : null;
+    });
+    if (s && (s.backend === 'webgpu' || s.backend === 'cpu')) return s;
+    await sleep(250);
+  }
+  return await p.evaluate(() => {
+    const el = document.querySelector('[data-cfd-backend]');
+    return el ? { backend: el.getAttribute('data-cfd-backend'), text: (el.textContent || '').replace(/\s+/g, ' ').trim(), title: el.getAttribute('title') || '' } : null;
+  });
+}
+const cfdPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+await cfdPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await cfdPage.waitForSelector('canvas');
+const st1 = await waitForCfd(cfdPage);
+check('CFD badge resolves to a real solver backend (WebGPU or CPU worker) with a grid size', !!st1 && (st1.backend === 'webgpu' || st1.backend === 'cpu') && /CFD 2D.*\d+×\d+/.test(st1.text), JSON.stringify(st1));
+const dims = st1 ? st1.text.match(/(\d+)×(\d+)/) : null;
+check('solver grid matches backend (144 rows on WebGPU / 88 rows on CPU worker)', !!dims && Number(dims[2]) === (st1 && st1.backend === 'webgpu' ? 144 : 88), dims ? dims[0] : 'n/a');
+check('badge tooltip explains 2D Lattice-Boltzmann CFD & automatic fallback', !!st1 && /Lattice-Boltzmann/.test(st1.title) && /2D/.test(st1.title));
+await sleep(2500);
+await cfdPage.screenshot({ path: path.join(OUT, 'cfd-active.png') });
+await cfdPage.select('#sel-case', 'antec_c5_argb');
+await sleep(350);
+const st2 = await waitForCfd(cfdPage);
+const dims2 = st2 ? st2.text.match(/(\d+)×(\d+)/) : null;
+check('changing the case restarts the CFD scene (badge settles on a landscape grid for Antec C5)', !!st2 && (st2.backend === 'webgpu' || st2.backend === 'cpu') && !!dims2 && Number(dims2[1]) > Number(dims2[2]), JSON.stringify(st2));
+await cfdPage.close();
+
+const cpuPage = await newPage({ width: 1400, height: 900, deviceScaleFactor: 1 });
+await cpuPage.evaluateOnNewDocument(() => {
+  try {
+    Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+  } catch {
+    /* ignore */
+  }
+});
+await cpuPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await cpuPage.waitForSelector('canvas');
+const stCpu = await waitForCfd(cpuPage);
+check('without WebGPU, badge falls back to the CPU LBM Web Worker (88 rows)', !!stCpu && stCpu.backend === 'cpu' && stCpu.text.includes('CPU Worker') && /×88\b/.test(stCpu.text), JSON.stringify(stCpu));
+await sleep(2500);
+const cpuCanvas = await cpuPage.evaluate(() => {
+  const c = document.querySelector('canvas');
+  return { w: c.width, h: c.height };
+});
+check('CPU fallback keeps rendering the canvas', cpuCanvas.w > 300 && cpuCanvas.h > 300, JSON.stringify(cpuCanvas));
+await cpuPage.screenshot({ path: path.join(OUT, 'cfd-cpu-fallback.png') });
+await cpuPage.close();
+
+console.log('\n=== 14. Launch package: SEO metadata, info pages, analytics & static files ===');
+const seoPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+await seoPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await seoPage.waitForSelector('canvas');
+await sleep(1000);
+const readHead = () =>
+  seoPage.evaluate(() => {
+    const meta = (sel) => document.querySelector(sel)?.getAttribute('content') ?? null;
+    const link = (sel) => document.querySelector(sel)?.getAttribute('href') ?? null;
+    return {
+      title: document.title,
+      lang: document.documentElement.lang,
+      desc: meta('meta[name="description"]'),
+      canonical: link('link[rel="canonical"]'),
+      ogTitle: meta('meta[property="og:title"]'),
+      ogImage: meta('meta[property="og:image"]'),
+      ogUrl: meta('meta[property="og:url"]'),
+      ogLocale: meta('meta[property="og:locale"]'),
+      twCard: meta('meta[name="twitter:card"]'),
+      manifest: link('link[rel="manifest"]'),
+      appleIcon: link('link[rel="apple-touch-icon"]'),
+      icon192: link('link[rel="icon"][sizes="192x192"]'),
+      jsonLd: !!document.querySelector('script[type="application/ld+json"]'),
+    };
+  });
+const headZh = await readHead();
+check(
+  'zh-HK metadata: title, description, canonical, OG/Twitter image, icons & manifest present',
+  headZh.lang === 'zh-HK' &&
+    headZh.title.includes('PC 機箱風道與溫度模擬器') &&
+    headZh.title.includes('2D CFD') &&
+    !!headZh.desc &&
+    headZh.desc.includes('2D CFD') &&
+    headZh.desc.length >= 40 &&
+    headZh.desc.length <= 170 &&
+    /^https:\/\/.+\/$/.test(headZh.canonical || '') &&
+    /^https:\/\/.+\/og-image\.png$/.test(headZh.ogImage || '') &&
+    headZh.ogUrl === headZh.canonical &&
+    headZh.ogLocale === 'zh_HK' &&
+    headZh.twCard === 'summary_large_image' &&
+    headZh.manifest === './manifest.webmanifest' &&
+    !!headZh.appleIcon &&
+    !!headZh.icon192 &&
+    headZh.jsonLd,
+  JSON.stringify({ title: headZh.title, canonical: headZh.canonical, ogImage: headZh.ogImage }),
+);
+await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'English')?.click());
+await sleep(320);
+const headEn = await readHead();
+check(
+  'switching to English live-updates <html lang>, title, description, og:locale & og:title',
+  headEn.lang === 'en' &&
+    headEn.title.includes('PC Airflow') &&
+    headEn.title.includes('CFD') &&
+    headEn.title === headEn.ogTitle &&
+    headEn.desc !== headZh.desc &&
+    headEn.ogLocale === 'en_US' &&
+    headEn.canonical === headZh.canonical,
+  headEn.title,
+);
+await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '繁體中文')?.click());
+await sleep(320);
+check('switching back restores zh-HK html lang & title', (await readHead()).lang === 'zh-HK' && (await readHead()).title === headZh.title);
+
+const footerLabels = await seoPage.evaluate(() =>
+  [...document.querySelectorAll('nav [data-info-page]')].map((b) => ({ id: b.getAttribute('data-info-page'), label: (b.textContent || '').trim() })),
+);
+check(
+  'footer nav exposes About / Privacy / Disclaimer / Contact in zh-HK',
+  footerLabels.length === 4 && footerLabels.every((x) => ['關於', '私隱政策', '免責聲明', '聯絡'].includes(x.label)),
+  JSON.stringify(footerLabels),
+);
+const openInfo = async (id) => {
+  await seoPage.evaluate((pid) => document.querySelector(`[data-info-page="${pid}"]`).click(), id);
+  await sleep(340);
+};
+const readModal = () =>
+  seoPage.evaluate(() => {
+    const d = document.querySelector('[role="dialog"]');
+    return d
+      ? {
+          page: d.getAttribute('data-info-page-panel'),
+          title: d.querySelector('#info-page-title')?.textContent || '',
+          text: d.textContent || '',
+          docTitle: document.title,
+          search: location.search,
+          hash: location.hash,
+          modal: d.getAttribute('aria-modal'),
+          scrollLocked: document.body.style.overflow === 'hidden',
+          email: d.querySelector('[data-info-email]')?.getAttribute('href') || null,
+        }
+      : null;
+  });
+
+await openInfo('privacy');
+const mPrivacy = await readModal();
+check(
+  'privacy dialog opens over the simulator, deep-linkable via ?page=privacy (share hash preserved)',
+  !!mPrivacy &&
+    mPrivacy.page === 'privacy' &&
+    mPrivacy.title === '私隱政策' &&
+    mPrivacy.modal === 'true' &&
+    mPrivacy.search === '?page=privacy' &&
+    mPrivacy.hash.includes('case=') &&
+    mPrivacy.scrollLocked &&
+    mPrivacy.docTitle.startsWith('私隱政策 · ') &&
+    /cookie/.test(mPrivacy.text) &&
+    /伺服器日誌/.test(mPrivacy.text),
+  mPrivacy ? `${mPrivacy.docTitle} · ${mPrivacy.search}` : 'missing',
+);
+await seoPage.screenshot({ path: path.join(OUT, 'info-privacy.png') });
+await seoPage.keyboard.press('Escape');
+await sleep(280);
+const afterEsc = await seoPage.evaluate(() => ({
+  dialog: !!document.querySelector('[role="dialog"]'),
+  search: location.search,
+  hash: location.hash,
+  overflow: document.body.style.overflow,
+  title: document.title,
+}));
+check(
+  'Escape closes the dialog, cleans ?page=, restores body scroll & title while keeping the share hash',
+  !afterEsc.dialog && afterEsc.search === '' && afterEsc.hash.includes('case=') && afterEsc.overflow !== 'hidden' && afterEsc.title === headZh.title,
+  JSON.stringify({ search: afterEsc.search, overflow: afterEsc.overflow }),
+);
+
+await openInfo('contact');
+const mContact = await readModal();
+check(
+  'contact dialog shows a mailto link to the configured contact e-mail',
+  !!mContact && mContact.title === '聯絡與意見' && /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mContact.email || ''),
+  mContact?.email || 'missing',
+);
+await seoPage.screenshot({ path: path.join(OUT, 'info-contact.png') });
+await seoPage.evaluate(() => document.querySelector('[data-info-close]').click());
+await sleep(280);
+check('close (×) button dismisses the dialog', await seoPage.evaluate(() => !document.querySelector('[role="dialog"]') && location.search === ''));
+
+await openInfo('about');
+const mAbout = await readModal();
+check(
+  'about dialog explains the 2D CFD / WebGPU fallback & 80 hardware entries',
+  !!mAbout && mAbout.title.includes('關於') && /D2Q9/.test(mAbout.text) && /WebGPU/.test(mAbout.text) && /80/.test(mAbout.text),
+);
+await seoPage.evaluate(() => document.querySelector('[data-info-back]').click());
+await sleep(280);
+check('back-to-simulator button dismisses the dialog', await seoPage.evaluate(() => !document.querySelector('[role="dialog"]') && !new URLSearchParams(location.search).has('page')));
+
+const evBuf = await seoPage.evaluate(() => (window.__pcAirflowEvents || []).map((e) => ({ event: e.event, props: e.props })));
+const evNames = evBuf.map((e) => e.event);
+check(
+  'anonymous analytics buffer records language_switch, info_open/close, cfd_backend (no network requests by default)',
+  ['language_switch', 'info_open', 'info_close', 'cfd_backend'].every((n) => evNames.includes(n)) &&
+    evBuf.some((e) => e.event === 'language_switch' && e.props.from === 'zh-HK' && e.props.to === 'en') &&
+    evBuf.some((e) => e.event === 'info_open' && e.props.page === 'privacy') &&
+    evBuf.some((e) => e.event === 'info_close' && e.props.page === 'privacy') &&
+    evBuf.some((e) => e.event === 'cfd_backend' && ['webgpu', 'cpu', 'heuristic'].includes(e.props.backend)),
+  evNames.join(' → '),
+);
+
+await seoPage.goto(`${BASE}?page=terms#v=1&case=lian_li_o11_vision_compact`, { waitUntil: 'domcontentloaded' });
+await seoPage.waitForSelector('canvas');
+await sleep(900);
+const mTerms = await readModal();
+check(
+  '?page=terms deep link opens the disclaimer dialog on load (with updated date & terms title)',
+  !!mTerms &&
+    mTerms.page === 'terms' &&
+    mTerms.title === '免責聲明與使用條款' &&
+    mTerms.docTitle.startsWith('免責聲明與使用條款 · ') &&
+    /估算/.test(mTerms.text) &&
+    /2D CFD/.test(mTerms.text) &&
+    /2026/.test(mTerms.text) &&
+    mTerms.hash.includes('case=lian_li_o11_vision_compact'),
+  mTerms ? `${mTerms.docTitle} · ${mTerms.hash.slice(0, 24)}…` : 'missing',
+);
+await seoPage.evaluate(() => document.querySelector('[data-info-back]').click());
+await sleep(280);
+const afterDeep = await seoPage.evaluate(() => ({
+  dialog: !!document.querySelector('[role="dialog"]'),
+  search: location.search,
+  hash: location.hash,
+  caseId: document.querySelector('#sel-case')?.value,
+}));
+check(
+  'closing a deep-linked dialog keeps the decoded build (hash + selected case intact)',
+  !afterDeep.dialog && afterDeep.search === '' && afterDeep.hash.includes('case=lian_li_o11_vision_compact') && afterDeep.caseId === 'lian_li_o11_vision_compact',
+  JSON.stringify({ search: afterDeep.search, caseId: afterDeep.caseId }),
+);
+await seoPage.close();
+
+// ---- Static files served from dist/ (robots, sitemap, OG image, icons, 404, headers) ----
+const rawIndex = await fetch(BASE).then((r) => r.text());
+const canonicalMatch = rawIndex.match(/rel="canonical" href="(https:\/\/[^"]+)\/?"/);
+const originMatch = rawIndex.match(/property="og:url" content="(https:\/\/[^/"]+)/);
+const siteOrigin = originMatch ? originMatch[1] : '';
+check(
+  'served index.html has %SITE_URL% expanded (canonical + absolute og:image, no literal placeholder)',
+  rawIndex.includes('rel="canonical" href="https://') &&
+    /property="og:image" content="https:\/\/[^"]+\/og-image\.png"/.test(rawIndex) &&
+    !rawIndex.includes('%SITE_URL%') &&
+    !!originMatch &&
+    rawIndex.includes('<script type="application/ld+json">'),
+  `origin=${siteOrigin}${canonicalMatch ? ' · canonical=' + canonicalMatch[1] : ''}`,
+);
+const robotsRes = await fetch(new URL('/robots.txt', BASE));
+const robotsTxt = await robotsRes.text();
+check('robots.txt served: allows crawling & points at sitemap.xml on the site origin', robotsRes.status === 200 && robotsTxt.includes('User-agent: *') && robotsTxt.includes('Allow: /') && robotsTxt.includes(`Sitemap: ${siteOrigin}/sitemap.xml`), robotsTxt.replace(/\n/g, ' | '));
+const sitemapRes = await fetch(new URL('/sitemap.xml', BASE));
+const sitemapXml = await sitemapRes.text();
+check('sitemap.xml served: valid urlset listing the site root with lastmod', sitemapRes.status === 200 && sitemapXml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">') && sitemapXml.includes(`<loc>${siteOrigin}/</loc>`) && /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(sitemapXml));
+
+const fetchPng = async (p) => {
+  const r = await fetch(new URL(p, BASE));
+  const buf = Buffer.from(await r.arrayBuffer());
+  const isPng = buf.length > 24 && buf.toString('ascii', 1, 4) === 'PNG' && buf.toString('ascii', 12, 16) === 'IHDR';
+  return { status: r.status, type: r.headers.get('content-type') || '', size: buf.length, w: isPng ? buf.readUInt32BE(16) : 0, h: isPng ? buf.readUInt32BE(20) : 0 };
+};
+const ogPng = await fetchPng('/og-image.png');
+check('og-image.png served: 1200×630 PNG (social preview card)', ogPng.status === 200 && ogPng.type.includes('image/png') && ogPng.w === 1200 && ogPng.h === 630 && ogPng.size > 50000, JSON.stringify(ogPng));
+const icon192 = await fetchPng('/icons/icon-192.png');
+const icon512 = await fetchPng('/icons/icon-512.png');
+const iconMask = await fetchPng('/icons/icon-maskable-512.png');
+const iconApple = await fetchPng('/icons/apple-touch-icon.png');
+check(
+  'PWA icons served at the right sizes (192, 512, maskable 512, apple-touch 180)',
+  icon192.w === 192 && icon192.h === 192 && icon512.w === 512 && icon512.h === 512 && iconMask.w === 512 && iconMask.h === 512 && iconApple.w === 180 && iconApple.h === 180,
+  [icon192, icon512, iconMask, iconApple].map((i) => `${i.w}×${i.h}`).join(' '),
+);
+const manifestRes = await fetch(new URL('/manifest.webmanifest', BASE));
+const manifestJson = await manifestRes.json().catch(() => null);
+check(
+  'manifest.webmanifest served: standalone, theme colour & 3 icons',
+  manifestRes.status === 200 && !!manifestJson && manifestJson.display === 'standalone' && manifestJson.theme_color === '#050912' && Array.isArray(manifestJson.icons) && manifestJson.icons.length === 3,
+);
+const notFoundRes = await fetch(new URL('/404.html', BASE));
+const notFoundHtml = await notFoundRes.text();
+check('404.html served: bilingual not-found page linking back to /', notFoundRes.status === 200 && notFoundHtml.includes('搵唔到呢一頁') && notFoundHtml.includes('Page not found') && notFoundHtml.includes('href="/"'));
+const headersRes = await fetch(new URL('/_headers', BASE));
+const headersTxt = await headersRes.text();
+check('_headers served for Cloudflare Pages: security headers + immutable asset cache', headersRes.status === 200 && headersTxt.includes('X-Content-Type-Options: nosniff') && headersTxt.includes('/assets/*') && headersTxt.includes('max-age=31536000'), `${headersTxt.length} bytes`);
+const faviconRes = await fetch(new URL('/favicon.svg', BASE));
+check('favicon.svg served', faviconRes.status === 200 && (faviconRes.headers.get('content-type') || '').includes('svg'));
+
+// ---- Error boundary recovery card (dedicated raw page: the deliberate crash must not pollute `errors`) ----
+const crashPage = await browser.newPage();
+await crashPage.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+await crashPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await crashPage.waitForSelector('canvas');
+await sleep(700);
+await crashPage.evaluate(() => {
+  const head = document.head;
+  const orig = head.querySelector.bind(head);
+  head.querySelector = (sel) => {
+    if (String(sel).includes('name="description"')) throw new Error('simulated meta failure');
+    return orig(sel);
+  };
+});
+await crashPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'English')?.click());
+await sleep(650);
+const crash = await crashPage.evaluate(() => {
+  const el = document.querySelector('[data-error-boundary]');
+  return el
+    ? {
+        text: el.innerText,
+        buttons: [...el.querySelectorAll('button')].map((b) => (b.textContent || '').trim()),
+        hasEvent: (window.__pcAirflowEvents || []).some((e) => e.event === 'app_error'),
+      }
+    : null;
+});
+check(
+  'ErrorBoundary catches a runtime crash, shows the bilingual recovery card (reload / reset) & records app_error',
+  !!crash &&
+    /Something went wrong/.test(crash.text) &&
+    /simulated meta failure/.test(crash.text) &&
+    crash.buttons.includes('Reload page') &&
+    crash.buttons.includes('Reset to default build') &&
+    crash.hasEvent,
+  crash ? crash.buttons.join(' | ') : 'missing',
+);
+await crashPage.screenshot({ path: path.join(OUT, 'error-boundary.png') });
+await crashPage.close();
+
+console.log('\n=== Errors collected ===');
+console.log(errors.length ? errors.join('\n') : 'none');
+check('no console / page errors during E2E', errors.length === 0);
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\nE2E summary: ${results.length - failed.length}/${results.length} passed`);
+if (failed.length) {
+  console.log('FAILED:', failed.map((f) => f.name).join(' | '));
+}
+await browser.close();
+process.exit(failed.length ? 1 : 0);

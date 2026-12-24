@@ -1,0 +1,1442 @@
+import type {
+  Cooler,
+  Cpu,
+  FanCalc,
+  Gpu,
+  Locale,
+  PcCase,
+  SimConfig,
+  ThermalResult,
+} from '../../types/hardware';
+import type { FanVisual, Geometry, HitTarget, Rect as SimRect } from '../../engine/geometry';
+import type { AirflowSimulation, FlowField } from '../../engine/airflowSim';
+import { fanFlowDirection, heatColor, sampleFlow } from '../../engine/airflowSim';
+import { fanLabel, shortName, translate } from '../../i18n/translations';
+
+/** Layout of the canvas in CSS pixels. Sim-space → px: px = caseX + sx * scale. */
+export interface CanvasLayout {
+  cssW: number;
+  cssH: number;
+  caseX: number;
+  caseY: number;
+  caseW: number;
+  caseH: number;
+  scale: number;
+}
+
+export const CANVAS_PAD = 10;
+
+export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout {
+  const width = Math.max(120, cssW);
+  const caseW = width - CANVAS_PAD * 2;
+  const caseH = caseW / aspect;
+  return {
+    cssW: width,
+    cssH: caseH + CANVAS_PAD * 2,
+    caseX: CANVAS_PAD,
+    caseY: CANVAS_PAD,
+    caseW,
+    caseH,
+    scale: caseH,
+  };
+}
+
+export interface RenderScene {
+  geo: Geometry;
+  thermal: ThermalResult;
+  pcCase: PcCase;
+  cpu: Cpu;
+  gpu: Gpu;
+  cooler: Cooler;
+  config: SimConfig;
+  locale: Locale;
+  selectedFanId: string | null;
+  hovered: HitTarget;
+  showHeatmap: boolean;
+  showVectors: boolean;
+}
+
+const FONT_SANS = 'Inter, "Segoe UI", system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif';
+const FONT_MONO = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+
+const COL = {
+  intake: '#22d3ee',
+  exhaust: '#fb923c',
+  none: '#64748b',
+  aio: '#a78bfa',
+  warn: '#fbbf24',
+  danger: '#f87171',
+};
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rad = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function pxRect(l: CanvasLayout, r: SimRect): { x: number; y: number; w: number; h: number } {
+  return { x: l.caseX + r.x * l.scale, y: l.caseY + r.y * l.scale, w: r.w * l.scale, h: r.h * l.scale };
+}
+
+function hashString(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+function stateColor(state: FanCalc['state']): string {
+  if (state === 'intake') return COL.intake;
+  if (state === 'exhaust') return COL.exhaust;
+  return COL.none;
+}
+
+function tempAccent(tempC: number, tjMax: number): string {
+  const ratio = tempC / tjMax;
+  if (tempC >= tjMax || ratio >= 0.995) return COL.danger;
+  if (ratio >= 0.88) return COL.warn;
+  return '#e2e8f0';
+}
+
+function drawChevron(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  size: number,
+  color: string,
+  alpha: number,
+): void {
+  const px = -dy;
+  const py = dx;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - dx * size * 0.5 + px * size * 0.55, y - dy * size * 0.5 + py * size * 0.55);
+  ctx.lineTo(x + dx * size * 0.5, y + dy * size * 0.5);
+  ctx.lineTo(x - dx * size * 0.5 - px * size * 0.55, y - dy * size * 0.5 - py * size * 0.55);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  text: string,
+  opts: { bg?: string; border?: string; color?: string; font?: string; padX?: number; h?: number; align?: 'left' | 'right' | 'center' },
+): { x: number; y: number; w: number; h: number } {
+  const padX = opts.padX ?? 7;
+  const h = opts.h ?? 21;
+  ctx.save();
+  ctx.font = opts.font ?? `600 11px ${FONT_SANS}`;
+  const tw = ctx.measureText(text).width;
+  const w = tw + padX * 2;
+  let left = x;
+  if (opts.align === 'right') left = x - w;
+  else if (opts.align === 'center') left = x - w / 2;
+  ctx.fillStyle = opts.bg ?? 'rgba(4,9,20,0.84)';
+  rr(ctx, left, y, w, h, h / 2);
+  ctx.fill();
+  if (opts.border) {
+    ctx.strokeStyle = opts.border;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.fillStyle = opts.color ?? '#e2e8f0';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(text, left + padX, y + h / 2 + 0.5);
+  ctx.restore();
+  return { x: left, y, w, h };
+}
+
+// ---------------------------------------------------------------------------
+// Heatmap helper (cached per flow field)
+// ---------------------------------------------------------------------------
+
+const heatCanvasCache = new WeakMap<FlowField, HTMLCanvasElement>();
+
+function getHeatCanvas(field: FlowField): HTMLCanvasElement | null {
+  const cached = heatCanvasCache.get(field);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = field.cols;
+  canvas.height = field.rows;
+  const hctx = canvas.getContext('2d');
+  if (!hctx) return null;
+  const img = hctx.createImageData(field.cols, field.rows);
+  for (let i = 0; i < field.heat.length; i++) {
+    const h = field.heat[i];
+    const [r, g, b] = heatColor(Math.min(1, h * 1.18));
+    const alpha = Math.round(22 + Math.pow(h, 0.82) * 156);
+    img.data[i * 4] = r;
+    img.data[i * 4 + 1] = g;
+    img.data[i * 4 + 2] = b;
+    img.data[i * 4 + 3] = alpha;
+  }
+  hctx.putImageData(img, 0, 0);
+  heatCanvasCache.set(field, canvas);
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Component painters
+// ---------------------------------------------------------------------------
+
+function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geometry): void {
+  if (!geo.psuShroud) return;
+  const r = pxRect(l, geo.psuShroud);
+  const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+  grad.addColorStop(0, '#0c172b');
+  grad.addColorStop(1, '#060c18');
+  ctx.save();
+  rr(ctx, r.x, r.y, r.w, r.h, 8);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(100,116,139,0.32)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // Vent slits
+  ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+  ctx.lineWidth = 2;
+  const cx = r.x + r.w * 0.62;
+  const cy = r.y + r.h * 0.5;
+  for (let i = -3; i <= 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx + i * 7 - 5, cy + 9);
+    ctx.lineTo(cx + i * 7 + 5, cy - 9);
+    ctx.stroke();
+  }
+  ctx.font = `700 9px ${FONT_MONO}`;
+  ctx.fillStyle = 'rgba(148,163,184,0.5)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PSU SHROUD', r.x + 12, r.y + Math.min(18, r.h * 0.42));
+  ctx.restore();
+}
+
+function drawMotherboard(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geometry): void {
+  const m = pxRect(l, geo.mobo);
+  ctx.save();
+  const grad = ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
+  grad.addColorStop(0, '#0b1a2e');
+  grad.addColorStop(1, '#091426');
+  rr(ctx, m.x, m.y, m.w, m.h, 9);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(56,189,248,0.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.save();
+  rr(ctx, m.x, m.y, m.w, m.h, 9);
+  ctx.clip();
+
+  // PCB trace hints
+  ctx.strokeStyle = 'rgba(56,189,248,0.1)';
+  ctx.lineWidth = 1;
+  const trace = (x1: number, y1: number, x2: number, y2: number): void => {
+    ctx.beginPath();
+    ctx.moveTo(m.x + x1 * m.w, m.y + y1 * m.h);
+    ctx.lineTo(m.x + x2 * m.w, m.y + y2 * m.h);
+    ctx.stroke();
+  };
+  trace(0.04, 0.2, 0.36, 0.2);
+  trace(0.04, 0.26, 0.30, 0.26);
+  trace(0.04, 0.72, 0.62, 0.72);
+  trace(0.04, 0.8, 0.5, 0.8);
+  trace(0.86, 0.06, 0.86, 0.6);
+  trace(0.93, 0.1, 0.93, 0.56);
+
+  // RAM sticks to the right of the CPU socket
+  const sockPx = { x: l.caseX + geo.socket.x * l.scale, y: l.caseY + geo.socket.y * l.scale };
+  const stickW = Math.max(5, 0.015 * l.scale);
+  const stickH = Math.min(m.h * 0.42, 0.25 * l.scale);
+  const startX = Math.min(m.x + m.w - stickW * 4.6, sockPx.x + 0.105 * l.scale);
+  const topY = Math.max(m.y + 10, sockPx.y - stickH * 0.42);
+  for (let i = 0; i < 4; i++) {
+    const sx = startX + i * stickW * 1.55;
+    const g = ctx.createLinearGradient(0, topY, 0, topY + stickH);
+    g.addColorStop(0, 'rgba(129,140,248,0.55)');
+    g.addColorStop(0.12, 'rgba(49,46,129,0.75)');
+    g.addColorStop(1, 'rgba(30,27,75,0.75)');
+    rr(ctx, sx, topY, stickW, stickH, 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(129,140,248,0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Chipset heatsink
+  const hs = Math.min(m.w, m.h) * 0.14;
+  const hx = m.x + m.w * 0.74;
+  const hy = m.y + m.h - hs - 14;
+  rr(ctx, hx, hy, hs * 1.35, hs, 4);
+  ctx.fillStyle = '#12203a';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(56,189,248,0.28)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(hx + 6, hy + hs - 6);
+  ctx.lineTo(hx + hs * 1.35 - 6, hy + 6);
+  ctx.strokeStyle = 'rgba(56,189,248,0.22)';
+  ctx.stroke();
+
+  // PCIe slots hint line near GPU
+  ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(m.x + m.w * 0.08, m.y + m.h * 0.9);
+  ctx.lineTo(m.x + m.w * 0.72, m.y + m.h * 0.9);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Board label + screws (keep the label clear of top-mounted fans)
+  const topFanBottom = geo.fans
+    .filter((f) => f.zone === 'top' && !f.disabled)
+    .reduce((max, f) => Math.max(max, (f.cy + f.ry) * l.scale), -Infinity);
+  ctx.font = `700 8.5px ${FONT_MONO}`;
+  ctx.fillStyle = 'rgba(148,163,184,0.42)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('MAINBOARD', m.x + 9, Math.max(m.y + 6, topFanBottom + 5));
+  ctx.fillStyle = 'rgba(148,163,184,0.5)';
+  for (const [fx, fy] of [
+    [0.04, 0.05],
+    [0.04, 0.95],
+    [0.96, 0.05],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(m.x + m.w * fx, m.y + m.h * fy, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawRadiatorPlate(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geometry): void {
+  if (!geo.radiator) return;
+  const r = pxRect(l, geo.radiator.rect);
+  ctx.save();
+  ctx.shadowColor = 'rgba(167,139,250,0.35)';
+  ctx.shadowBlur = 16;
+  rr(ctx, r.x, r.y, r.w, r.h, 8);
+  const g = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+  g.addColorStop(0, '#1a2946');
+  g.addColorStop(1, '#0b1424');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(167,139,250,0.5)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // Fin lines
+  ctx.save();
+  rr(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+  ctx.lineWidth = 1;
+  if (r.w >= r.h) {
+    for (let x = r.x + 3; x < r.x + r.w; x += 5) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, r.y);
+      ctx.lineTo(x + 0.5, r.y + r.h);
+      ctx.stroke();
+    }
+  } else {
+    for (let y = r.y + 3; y < r.y + r.h; y += 5) {
+      ctx.beginPath();
+      ctx.moveTo(r.x, y + 0.5);
+      ctx.lineTo(r.x + r.w, y + 0.5);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawGpu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, nowMs: number): void {
+  const { geo, gpu, config } = scene;
+  const g = geo.gpu;
+  const r = pxRect(l, g.rect);
+  const powerNorm = Math.min(1.15, (gpu.power_w[config.load] ?? 0) / 575);
+  const time = nowMs / 1000;
+  const brandAccent = /nvidia/i.test(gpu.brand) ? '#84cc16' : '#ef4444';
+
+  ctx.save();
+  if (!g.vertical) {
+    // rear bracket
+    const bg = ctx.createLinearGradient(r.x - 3, 0, r.x + 5, 0);
+    bg.addColorStop(0, '#cbd5e1');
+    bg.addColorStop(1, '#475569');
+    rr(ctx, r.x - 3, r.y - 3, 7, r.h + 6, 2);
+    ctx.fillStyle = bg;
+    ctx.globalAlpha = 0.85;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // body
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    rr(ctx, r.x, r.y, r.w, r.h, 7);
+    const body = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    body.addColorStop(0, '#24344f');
+    body.addColorStop(0.45, '#142036');
+    body.addColorStop(1, '#0a1322');
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = 'rgba(148,163,184,0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // brand accent along the top edge
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 7);
+    ctx.clip();
+    const acc = ctx.createLinearGradient(r.x, 0, r.x + r.w * 0.6, 0);
+    acc.addColorStop(0, brandAccent);
+    acc.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = acc;
+    ctx.fillRect(r.x, r.y, r.w * 0.6, 2.5);
+    // backplate hatch
+    ctx.globalAlpha = 0.06;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    for (let x = r.x - r.h; x < r.x + r.w; x += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x, r.y + r.h);
+      ctx.lineTo(x + r.h, r.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // axial fans along the shroud side
+    const fr = Math.min(r.h * 0.37, (r.w / g.fanCount) * 0.33);
+    const cy = r.y + r.h * 0.54;
+    for (let i = 0; i < g.fanCount; i++) {
+      const cx = r.x + r.w * ((i + 0.5) / g.fanCount) * 0.86 + r.w * 0.07;
+      drawGpuFan(ctx, cx, cy, fr, time * (0.5 + powerNorm * 3.4) + i * 1.7, brandAccent, powerNorm);
+    }
+
+    // flow-through glow strip above the card
+    if (powerNorm > 0.05) {
+      const glow = ctx.createLinearGradient(0, r.y - 16, 0, r.y + 2);
+      glow.addColorStop(0, 'rgba(251,146,60,0)');
+      glow.addColorStop(1, `rgba(251,146,60,${0.16 + powerNorm * 0.16})`);
+      rr(ctx, r.x + r.w * 0.12, r.y - 16, r.w * 0.76, 18, 6);
+      ctx.fillStyle = glow;
+      ctx.fill();
+    }
+  } else {
+    // Riser cable from the motherboard towards the vertical GPU
+    const mobo = pxRect(l, geo.mobo);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mobo.x + mobo.w * 0.62, mobo.y + mobo.h * 0.86);
+    ctx.quadraticCurveTo(mobo.x + mobo.w * 0.95, r.y + r.h * 0.78, r.x + 2, r.y + r.h * 0.88);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.shadowColor = 'rgba(125,211,252,0.35)';
+    ctx.shadowBlur = 20;
+    rr(ctx, r.x, r.y, r.w, r.h, 13);
+    const body = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+    body.addColorStop(0, '#1a2944');
+    body.addColorStop(0.5, '#0f1b31');
+    body.addColorStop(1, '#0a1324');
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(125,211,252,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    rr(ctx, r.x + 4, r.y + 4, r.w - 8, r.h - 8, 10);
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // brand accent edge
+    const acc = ctx.createLinearGradient(0, r.y, 0, r.y + r.h * 0.5);
+    acc.addColorStop(0, brandAccent);
+    acc.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 13);
+    ctx.clip();
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = acc;
+    ctx.fillRect(r.x + 2, r.y, 2.5, r.h * 0.5);
+    ctx.restore();
+
+    // face-on fans stacked along the card length
+    const fr = Math.min(r.w * 0.4, (r.h / g.fanCount) * 0.39);
+    for (let i = 0; i < g.fanCount; i++) {
+      const cy = r.y + r.h * ((i + 0.5) / g.fanCount);
+      drawGpuFan(ctx, r.x + r.w * 0.5, cy, fr, time * (0.5 + powerNorm * 3.4) + i * 2.1, brandAccent, powerNorm);
+    }
+  }
+  ctx.restore();
+}
+
+function drawGpuFan(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  angle: number,
+  accent: string,
+  powerNorm: number,
+): void {
+  if (radius < 3) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(2,6,18,0.42)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148,163,184,0.42)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  const blades = 7;
+  ctx.fillStyle = 'rgba(148,163,184,0.22)';
+  ctx.strokeStyle = 'rgba(203,213,225,0.3)';
+  ctx.lineWidth = 0.8;
+  for (let b = 0; b < blades; b++) {
+    ctx.rotate((Math.PI * 2) / blades);
+    ctx.beginPath();
+    ctx.moveTo(radius * 0.3, 0);
+    ctx.quadraticCurveTo(radius * 0.66, -radius * 0.14, radius * 0.9, radius * 0.18);
+    ctx.quadraticCurveTo(radius * 0.62, radius * 0.3, radius * 0.3, radius * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.27, 0, Math.PI * 2);
+  ctx.fillStyle = '#0d1729';
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.globalAlpha = 0.55 + powerNorm * 0.3;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawAirCooler(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, nowMs: number): void {
+  if (geoIsAir(scene.geo)) {
+    const r = pxRect(l, scene.geo.cooler.rect);
+    const cooler = scene.cooler;
+    const dual = cooler.type === 'air' && cooler.style === 'dual_tower';
+    const dir = scene.config.airDirection === 'right_to_left' ? -1 : 1; // flow direction in x
+    const time = nowMs / 1000;
+
+    // s: 0 = intake edge, 1 = exhaust edge → screen x
+    const sxAt = (s: number): number => (dir < 0 ? r.x + (1 - s) * r.w : r.x + s * r.w);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+    rr(ctx, r.x, r.y, r.w, r.h, 7);
+    ctx.fillStyle = 'rgba(8,15,28,0.92)';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = 'rgba(125,211,252,0.32)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Clip to cooler rect for internal elements
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 7);
+    ctx.clip();
+
+    // Tower segments in flow order [s0, s1]
+    const towers: Array<[number, number]> = dual
+      ? [
+          [0.15, 0.45],
+          [0.56, 0.86],
+        ]
+      : [[0.27, 0.94]];
+    for (const [s0, s1] of towers) {
+      const xa = Math.min(sxAt(s0), sxAt(s1));
+      const xb = Math.max(sxAt(s0), sxAt(s1));
+      const tw = xb - xa;
+      const g = ctx.createLinearGradient(xa, r.y, xa + tw, r.y);
+      g.addColorStop(0, '#1c2c47');
+      g.addColorStop(0.5, '#243758');
+      g.addColorStop(1, '#16243c');
+      rr(ctx, xa + 1.5, r.y + 5, tw - 3, r.h - 10, 3);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Horizontal fins
+      ctx.strokeStyle = 'rgba(148,163,184,0.34)';
+      ctx.lineWidth = 1;
+      const fins = Math.max(8, Math.round(r.h / 7));
+      for (let i = 1; i < fins; i++) {
+        const fy = r.y + 6 + ((r.h - 12) * i) / fins;
+        ctx.beginPath();
+        ctx.moveTo(xa + 4, fy);
+        ctx.lineTo(xb - 4, fy);
+        ctx.stroke();
+      }
+      // Heatpipes
+      ctx.strokeStyle = 'rgba(217,119,6,0.5)';
+      ctx.lineWidth = 1.6;
+      for (const f of [0.3, 0.5, 0.7]) {
+        const px = xa + tw * f;
+        ctx.beginPath();
+        ctx.moveTo(px, r.y + 7);
+        ctx.lineTo(px, r.y + r.h - 7);
+        ctx.stroke();
+      }
+      // Exhaust-side warm glow
+      if (s1 > 0.8) {
+        const ex = dir < 0 ? xa : xb;
+        const glow = ctx.createLinearGradient(ex - 10, 0, ex + 10, 0);
+        glow.addColorStop(0, 'rgba(251,146,60,0)');
+        glow.addColorStop(0.5, 'rgba(251,146,60,0.3)');
+        glow.addColorStop(1, 'rgba(251,146,60,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(ex - 10, r.y + 4, 20, r.h - 8);
+      }
+    }
+
+    // Fan slices (edge-on): intake fan + middle fan for dual towers
+    const fanSlices: Array<[number, number]> = dual
+      ? [
+          [0.0, 0.13],
+          [0.46, 0.55],
+        ]
+      : [[0.02, 0.25]];
+    for (const [s0, s1] of fanSlices) {
+      const xa = Math.min(sxAt(s0), sxAt(s1));
+      const xb = Math.max(sxAt(s0), sxAt(s1));
+      rr(ctx, xa, r.y + 3, xb - xa, r.h - 6, 2.5);
+      ctx.fillStyle = 'rgba(4,10,22,0.72)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56,189,248,0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // motion streak lines
+      ctx.save();
+      rr(ctx, xa, r.y + 3, xb - xa, r.h - 6, 2.5);
+      ctx.clip();
+      const phase = (time * (0.35 + 0.5 * 0.7)) % 1;
+      for (let k = 0; k < 5; k++) {
+        const ly = r.y + 8 + ((r.h - 16) * ((k + phase) / 5));
+        ctx.strokeStyle = 'rgba(125,211,252,0.22)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(xa + 2, ly);
+        ctx.lineTo(xb - 2, ly);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Flow chevrons: cool (intake) → warm (exhaust)
+    const chevS = dual ? [0.065, 0.505, 0.935] : [0.12, 0.58, 0.915];
+    const chevColors = ['#22d3ee', '#fbbf24', '#fb923c'];
+    for (let i = 0; i < chevS.length; i++) {
+      const cx = sxAt(chevS[i]);
+      const pulse = 0.65 + 0.3 * Math.sin(time * 3 + i * 1.3);
+      drawChevron(ctx, cx, r.y + r.h / 2, dir, 0, Math.max(10, r.h * 0.085), chevColors[i], pulse);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
+function geoIsAir(geo: Geometry): geo is Geometry & { cooler: Extract<Geometry['cooler'], { kind: 'air' }> } {
+  return geo.cooler.kind === 'air';
+}
+
+function drawAioTubes(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  if (scene.geo.cooler.kind !== 'aio') return;
+  const pump = pxRect(l, scene.geo.cooler.pump.rect);
+  const pc = { x: pump.x + pump.w / 2, y: pump.y + pump.h / 2 };
+
+  // Silicone tubes from pump to radiator
+  if (scene.geo.radiator) {
+    const rad = pxRect(l, scene.geo.radiator.rect);
+    const rc = { x: rad.x + rad.w / 2, y: rad.y + rad.h / 2 };
+    const vx = rc.x - pc.x;
+    const vy = rc.y - pc.y;
+    const len = Math.hypot(vx, vy) || 1;
+    const ux = vx / len;
+    const uy = vy / len;
+    const perpX = -uy;
+    const perpY = ux;
+    const start = { x: pc.x + ux * pump.w * 0.34, y: pc.y + uy * pump.h * 0.34 };
+    // End points sit inside the radiator plate, offset along its long axis
+    const horizontalRad = rad.w >= rad.h;
+    const longOff = horizontalRad ? rad.w * 0.2 : rad.h * 0.2;
+    const endBase = {
+      x: rc.x - ux * (horizontalRad ? rad.h * 0.1 : rad.w * 0.1),
+      y: rc.y - uy * (horizontalRad ? rad.h * 0.1 : rad.w * 0.1),
+    };
+    for (const sgn of [-1, 1]) {
+      const off = sgn * Math.min(pump.w, pump.h) * 0.16;
+      const s = { x: start.x + perpX * off, y: start.y + perpY * off };
+      const e = horizontalRad
+        ? { x: endBase.x + longOff * sgn, y: endBase.y }
+        : { x: endBase.x, y: endBase.y + longOff * sgn };
+      const c1 = { x: s.x + ux * len * 0.42 + perpX * sgn * 16, y: s.y + uy * len * 0.42 + perpY * sgn * 16 };
+      const c2 = { x: e.x - ux * len * 0.25 + perpX * sgn * 10, y: e.y - uy * len * 0.25 + perpY * sgn * 10 };
+      ctx.save();
+      ctx.lineCap = 'round';
+      const strokeTube = (color: string, width: number): void => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y);
+        ctx.stroke();
+      };
+      strokeTube('#0f1b30', Math.max(5, pump.w * 0.085));
+      strokeTube('#33465f', Math.max(3, pump.w * 0.055));
+      strokeTube('rgba(203,213,225,0.3)', Math.max(1, pump.w * 0.014));
+      ctx.restore();
+    }
+  }
+}
+
+function drawAioPump(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  if (scene.geo.cooler.kind !== 'aio') return;
+  const pump = pxRect(l, scene.geo.cooler.pump.rect);
+  const pc = { x: pump.x + pump.w / 2, y: pump.y + pump.h / 2 };
+
+  // Pump block (drawn above the fans so it stays readable in compact cases)
+  ctx.save();
+  ctx.shadowColor = 'rgba(167,139,250,0.5)';
+  ctx.shadowBlur = 18;
+  rr(ctx, pump.x, pump.y, pump.w, pump.h, Math.min(14, pump.w * 0.26));
+  const g = ctx.createLinearGradient(pump.x, pump.y, pump.x + pump.w, pump.y + pump.h);
+  g.addColorStop(0, '#1b2c4b');
+  g.addColorStop(1, '#0a1324');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(167,139,250,0.75)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const ringR = Math.min(pump.w, pump.h) * 0.3;
+  ctx.beginPath();
+  ctx.arc(pc.x, pc.y, ringR, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(34,211,238,0.1)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  const arcs: Array<[string, number, number]> = [
+    ['#22d3ee', -0.4, 1.5],
+    ['#a78bfa', 1.6, 3.6],
+    ['#fb923c', 3.7, 5.6],
+  ];
+  for (const [c, a0, a1] of arcs) {
+    ctx.beginPath();
+    ctx.arc(pc.x, pc.y, ringR, a0, a1);
+    ctx.strokeStyle = c;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(pc.x, pc.y, Math.max(3, ringR * 0.26), 0, Math.PI * 2);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.globalAlpha = 0.85;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawFanShape(
+  ctx: CanvasRenderingContext2D,
+  l: CanvasLayout,
+  vis: FanVisual,
+  fc: FanCalc,
+  opts: { hovered: boolean; nowMs: number },
+): void {
+  const cx = l.caseX + vis.cx * l.scale;
+  const cy = l.caseY + vis.cy * l.scale;
+  const active = fc.state !== 'none';
+  const color = stateColor(fc.state);
+  const time = opts.nowMs / 1000;
+  const hovered = opts.hovered;
+
+  ctx.save();
+  if (vis.shape === 'circle') {
+    const r = vis.rx * l.scale;
+    // face-on rotor
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = active ? 'rgba(7,14,28,0.72)' : 'rgba(10,17,32,0.5)';
+    ctx.fill();
+    ctx.lineWidth = active ? 1.8 : 1.2;
+    ctx.strokeStyle = active ? color : 'rgba(100,116,139,0.6)';
+    if (!active) ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (active) {
+      const seed = (hashString(vis.id) % 628) / 100;
+      const angle = time * (0.5 + (fc.rpm_pct / 100) * 6.2) + seed;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      const blades = 5;
+      for (let b = 0; b < blades; b++) {
+        const a0 = (b * Math.PI * 2) / blades;
+        const hub = r * 0.27;
+        const p0x = Math.cos(a0) * hub;
+        const p0y = Math.sin(a0) * hub;
+        const p1x = Math.cos(a0 + 0.58) * r * 0.88;
+        const p1y = Math.sin(a0 + 0.58) * r * 0.88;
+        const c1x = Math.cos(a0 + 0.06) * r * 0.74;
+        const c1y = Math.sin(a0 + 0.06) * r * 0.74;
+        const c2x = Math.cos(a0 + 0.74) * r * 0.56;
+        const c2y = Math.sin(a0 + 0.74) * r * 0.56;
+        const p2x = Math.cos(a0 + 0.36) * hub;
+        const p2y = Math.sin(a0 + 0.36) * hub;
+        ctx.beginPath();
+        ctx.moveTo(p0x, p0y);
+        ctx.quadraticCurveTo(c1x, c1y, p1x, p1y);
+        ctx.quadraticCurveTo(c2x, c2y, p2x, p2y);
+        ctx.closePath();
+        ctx.fillStyle = color + '33';
+        ctx.fill();
+        ctx.strokeStyle = color + '66';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // hub
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.27, 0, Math.PI * 2);
+    ctx.fillStyle = '#0b1425';
+    ctx.fill();
+    ctx.strokeStyle = active ? color : 'rgba(100,116,139,0.5)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(1.5, r * 0.07), 0, Math.PI * 2);
+    ctx.fillStyle = active ? color : 'rgba(100,116,139,0.6)';
+    ctx.fill();
+
+    if (fc.is_radiator) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 3.2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(167,139,250,0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+    if (hovered) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 1.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  } else {
+    // Edge-on slab fan
+    const rx = vis.rx * l.scale;
+    const ry = vis.ry * l.scale;
+    const x = cx - rx;
+    const y = cy - ry;
+    const w = rx * 2;
+    const h = ry * 2;
+    const rad = Math.min(7, Math.min(w, h) * 0.32, 9);
+    ctx.shadowColor = active ? color + '55' : 'transparent';
+    ctx.shadowBlur = active ? 10 : 0;
+    rr(ctx, x, y, w, h, rad);
+    if (active) {
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, color + '30');
+      g.addColorStop(0.5, 'rgba(8,16,30,0.86)');
+      g.addColorStop(1, color + '22');
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = 'rgba(12,20,36,0.55)';
+    }
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = active ? color : 'rgba(100,116,139,0.55)';
+    ctx.lineWidth = active ? 1.5 : 1.1;
+    if (!active) ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (fc.is_radiator) {
+      rr(ctx, x - 2.5, y - 2.5, w + 5, h + 5, rad + 2);
+      ctx.strokeStyle = 'rgba(167,139,250,0.78)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    if (active) {
+      const d = fanFlowDirection(fc.slot.zone, fc.state, fc.slot.axis);
+      const dx = Math.abs(d.x) > 0.5 ? Math.sign(d.x) : 0;
+      const dy = Math.abs(d.x) > 0.5 ? 0 : Math.sign(d.y);
+      const speedPhase = time * (0.6 + (fc.rpm_pct / 100) * 2.4);
+      if (vis.shape === 'slab-y') {
+        // top / bottom: two chevrons near the edges keep the centre label readable
+        const chSize = Math.min(9, h * 0.3 + 2);
+        for (let k = 0; k < 2; k++) {
+          const px = x + w * (k === 0 ? 0.15 : 0.85);
+          const py = cy + dy * (2 + 2 * Math.sin(speedPhase + k * 0.8));
+          drawChevron(ctx, px, py, 0, dy, chSize, color, 0.55 + 0.35 * Math.sin(speedPhase + k * 1.1));
+        }
+      } else {
+        const chSize = Math.min(9, w * 0.3 + 2);
+        for (let k = 0; k < 2; k++) {
+          const py = y + h * (k === 0 ? 0.15 : 0.85);
+          const px = cx + dx * (2 + 2 * Math.sin(speedPhase + k * 0.8));
+          drawChevron(ctx, px, py, dx, 0, chSize, color, 0.55 + 0.35 * Math.sin(speedPhase + k * 1.1));
+        }
+      }
+    }
+    if (hovered) {
+      rr(ctx, x - 1.5, y - 1.5, w + 3, h + 3, rad + 1);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawGlassTop(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  if (!scene.config.topGlass || !scene.pcCase.layout.supports_top_glass_mode) return;
+  const x = l.caseX + 6;
+  const w = l.caseW - 12;
+  const h = Math.min(50, Math.max(30, (32 / scene.geo.heightMm) * l.scale));
+  const y = l.caseY + 5;
+  ctx.save();
+  rr(ctx, x, y, w, h, 9);
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, 'rgba(125,211,252,0.2)');
+  g.addColorStop(0.5, 'rgba(186,230,253,0.07)');
+  g.addColorStop(1, 'rgba(125,211,252,0.16)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(125,211,252,0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.save();
+  rr(ctx, x, y, w, h, 9);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 10;
+  for (let i = -1; i < 4; i++) {
+    const gx = x + w * (0.14 + i * 0.26);
+    ctx.beginPath();
+    ctx.moveTo(gx, y + h);
+    ctx.lineTo(gx + h * 0.8, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const label = translate(scene.locale, 'canvas.glassTop');
+  ctx.font = `700 10.5px ${FONT_SANS}`;
+  ctx.fillStyle = 'rgba(186,230,253,0.92)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Overlays: heatmap, vectors, particles
+// ---------------------------------------------------------------------------
+
+function drawHeatOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field: FlowField): void {
+  const heat = getHeatCanvas(field);
+  if (!heat) return;
+  ctx.save();
+  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 0.68;
+  ctx.drawImage(heat, l.caseX, l.caseY, l.caseW, l.caseH);
+  ctx.restore();
+}
+
+function drawVectorOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field: FlowField): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  const step = Math.max(3, Math.round(field.rows / 9));
+  for (let j = Math.floor(step / 2); j < field.rows; j += step) {
+    for (let i = Math.floor(step / 2); i < field.cols; i += step) {
+      const sx = ((i + 0.5) / field.cols) * field.aspect;
+      const sy = (j + 0.5) / field.rows;
+      const [vx, vy] = sampleFlow(field, sx, sy);
+      const speed = Math.hypot(vx, vy);
+      if (speed < 0.05) continue;
+      const x0 = l.caseX + sx * l.scale;
+      const y0 = l.caseY + sy * l.scale;
+      const len = Math.min(0.065, Math.max(0.016, speed * 0.04)) * l.scale;
+      const nx = vx / speed;
+      const ny = vy / speed;
+      const x1 = x0 + nx * len;
+      const y1 = y0 + ny * len;
+      const alpha = Math.min(0.82, 0.28 + speed * 0.45);
+      ctx.strokeStyle = `rgba(186,230,253,${alpha})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      const ang = Math.atan2(ny, nx);
+      const head = Math.min(6, len * 0.55);
+      ctx.moveTo(x1 - Math.cos(ang - 0.52) * head, y1 - Math.sin(ang - 0.52) * head);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x1 - Math.cos(ang + 0.52) * head, y1 - Math.sin(ang + 0.52) * head);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: AirflowSimulation): void {
+  ctx.save();
+  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const p of sim.particles) {
+    if (!p.alive) continue;
+    const x = l.caseX + p.x * l.scale;
+    const y = l.caseY + p.y * l.scale;
+    const px = l.caseX + p.px * l.scale;
+    const py = l.caseY + p.py * l.scale;
+    if (Math.hypot(x - px, y - py) > 42) continue;
+    const [r, g, b] = heatColor(p.heat);
+    // soft glow
+    ctx.strokeStyle = `rgba(${r},${g},${b},0.16)`;
+    ctx.lineWidth = p.size * 3.1;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    // core streak
+    ctx.strokeStyle = `rgba(${r},${g},${b},0.9)`;
+    ctx.lineWidth = p.size;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFanHighlights(
+  ctx: CanvasRenderingContext2D,
+  l: CanvasLayout,
+  geo: Geometry,
+  selectedFanId: string | null,
+  hovered: HitTarget,
+): void {
+  const draw = (id: string, strong: boolean): void => {
+    const vis = geo.fans.find((f) => f.id === id);
+    if (!vis || vis.disabled) return;
+    const cx = l.caseX + vis.cx * l.scale;
+    const cy = l.caseY + vis.cy * l.scale;
+    ctx.save();
+    ctx.strokeStyle = strong ? '#f8fafc' : 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = strong ? 2.2 : 1.4;
+    ctx.shadowColor = strong ? 'rgba(255,255,255,0.55)' : 'transparent';
+    ctx.shadowBlur = strong ? 10 : 0;
+    if (vis.shape === 'circle') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, vis.rx * l.scale + 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const rx = vis.rx * l.scale + 4.5;
+      const ry = vis.ry * l.scale + 4.5;
+      rr(ctx, cx - rx, cy - ry, rx * 2, ry * 2, 9);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  if (hovered && hovered.type === 'fan' && hovered.id !== selectedFanId) draw(hovered.id, false);
+  if (selectedFanId) draw(selectedFanId, true);
+}
+
+// ---------------------------------------------------------------------------
+// Labels & badges
+// ---------------------------------------------------------------------------
+
+function drawFanLabels(
+  ctx: CanvasRenderingContext2D,
+  l: CanvasLayout,
+  scene: RenderScene,
+  vis: FanVisual,
+  fc: FanCalc,
+): void {
+  if (fc.disabled) return;
+  const cx = l.caseX + vis.cx * l.scale;
+  const cy = l.caseY + vis.cy * l.scale;
+  const active = fc.state !== 'none';
+  const color = stateColor(fc.state);
+  const name = fanLabel(scene.locale, fc.slot);
+  const compact = l.scale < 390;
+  const nameFont = `600 ${compact ? 9 : 10}px ${FONT_SANS}`;
+  const statFont = `700 ${compact ? 8.5 : 9.5}px ${FONT_MONO}`;
+
+  let status = '';
+  if (active) {
+    const d = fanFlowDirection(fc.slot.zone, fc.state, fc.slot.axis);
+    const arrow = Math.abs(d.x) > 0.9 && d.y > 0.15 ? '↘' : Math.abs(d.x) > 0.9 && d.y < -0.15 ? '↗' : Math.abs(d.x) >= Math.abs(d.y) ? (d.x > 0 ? '→' : '←') : d.y > 0 ? '↓' : '↑';
+    status = `${arrow} ${Math.round(fc.rpm_pct)}%`;
+  }
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  if (vis.shape === 'circle') {
+    // Skip labels that would sit inside the AIO pump block (compact cases) to avoid clutter.
+    if (scene.geo.cooler.kind === 'aio') {
+      const pr = pxRect(l, scene.geo.cooler.pump.rect);
+      if (cx > pr.x && cx < pr.x + pr.w && cy > pr.y && cy < pr.y + pr.h) {
+        ctx.restore();
+        return;
+      }
+    }
+    const r = vis.rx * l.scale;
+    ctx.textAlign = 'center';
+    if (!active) {
+      ctx.font = nameFont;
+      ctx.fillStyle = 'rgba(148,163,184,0.85)';
+      ctx.fillText(name, cx, cy);
+    } else if (r < 27) {
+      ctx.font = statFont;
+      ctx.fillStyle = color;
+      ctx.fillText(`${Math.round(fc.rpm_pct)}%`, cx, cy);
+    } else {
+      ctx.font = nameFont;
+      ctx.fillStyle = 'rgba(226,232,240,0.95)';
+      ctx.fillText(name, cx, cy - 6);
+      ctx.font = statFont;
+      ctx.fillStyle = color;
+      ctx.fillText(status, cx, cy + 7);
+    }
+    if (fc.is_radiator) {
+      ctx.font = `700 7.5px ${FONT_MONO}`;
+      ctx.fillStyle = 'rgba(196,181,253,0.95)';
+      ctx.fillText(translate(scene.locale, 'canvas.aio'), cx, cy - r + 11);
+    }
+  } else if (vis.shape === 'slab-y') {
+    // top / bottom slab: label inside the pill
+    ctx.textAlign = 'center';
+    const w = vis.rx * l.scale * 2;
+    if (w < 44) {
+      ctx.font = statFont;
+      ctx.fillStyle = active ? color : 'rgba(148,163,184,0.75)';
+      ctx.fillText(active ? `${Math.round(fc.rpm_pct)}%` : '—', cx, cy);
+    } else if (!active) {
+      ctx.font = nameFont;
+      ctx.fillStyle = 'rgba(148,163,184,0.8)';
+      ctx.fillText(name, cx, cy);
+    } else {
+      ctx.font = nameFont;
+      ctx.fillStyle = 'rgba(241,245,249,0.96)';
+      ctx.fillText(name, cx, cy - (compact ? 5 : 6));
+      ctx.font = statFont;
+      ctx.fillStyle = color;
+      ctx.fillText(status, cx, cy + (compact ? 5.5 : 6.5));
+    }
+  } else {
+    // vertical slab (front / rear): one-line pill beside the fan
+    ctx.font = `600 ${compact ? 9 : 9.5}px ${FONT_SANS}`;
+    const arrow = active ? status.split(' ')[0] : '';
+    const pct = active ? `${Math.round(fc.rpm_pct)}%` : translate(scene.locale, 'fanState.none');
+    const text = `${name} ${arrow}${pct}`.replace('  ', ' ');
+    const textW = ctx.measureText(text).width;
+    const padX = 6;
+    const pillW = textW + padX * 2;
+    const pillH = 20;
+    const isFront = fc.slot.zone === 'front';
+    const px = isFront ? cx - vis.rx * l.scale - 6 - pillW : cx + vis.rx * l.scale + 6;
+    const py = cy - pillH / 2;
+    ctx.fillStyle = 'rgba(4,9,20,0.82)';
+    rr(ctx, px, py, pillW, pillH, 6);
+    ctx.fill();
+    ctx.strokeStyle = active ? color + '66' : 'rgba(100,116,139,0.4)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = active ? 'rgba(241,245,249,0.95)' : 'rgba(148,163,184,0.85)';
+    ctx.fillText(text, px + padX, cy + 0.5);
+  }
+  ctx.restore();
+}
+
+const BADGE_FONT = `700 11px ${FONT_SANS}`;
+const BADGE_CHROME = 28; // left 8 + dot 6 + gap 5 + right 9
+
+function badgeWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  ctx.save();
+  ctx.font = BADGE_FONT;
+  const w = ctx.measureText(text).width + BADGE_CHROME;
+  ctx.restore();
+  return w;
+}
+
+function drawTempBadge(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  text: string,
+  color: string,
+): { x: number; y: number; w: number; h: number } {
+  ctx.save();
+  ctx.font = BADGE_FONT;
+  const tw = ctx.measureText(text).width;
+  const w = tw + BADGE_CHROME;
+  const h = 21;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 8;
+  rr(ctx, left, top, w, h, h / 2);
+  ctx.fillStyle = 'rgba(4,9,20,0.88)';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = color + '99';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // status dot
+  ctx.beginPath();
+  ctx.arc(left + 11, top + h / 2, 3, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  // label
+  ctx.font = BADGE_FONT;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = color === '#e2e8f0' ? '#f8fafc' : color;
+  ctx.fillText(text, left + 19, top + h / 2 + 0.5);
+  ctx.restore();
+  return { x: left, y: top, w, h };
+}
+
+function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  const { geo, thermal, cpu, gpu, locale } = scene;
+  ctx.save();
+
+  const cpuColor = tempAccent(thermal.cpu_temp_c, cpu.thermal_spec.tj_max_c);
+  const gpuColor = tempAccent(thermal.gpu_temp_c, gpu.thermal_spec.tj_max_c);
+  const cpuText = `CPU ${Math.round(thermal.cpu_temp_c)}°C`;
+  const gpuText = `GPU ${Math.round(thermal.gpu_temp_c)}°C`;
+
+  // --- CPU badge (above the cooler / pump block when there is headroom) ---
+  const cpuBox =
+    geo.cooler.kind === 'aio'
+      ? pxRect(l, geo.cooler.pump.rect)
+      : {
+          x: l.caseX + geo.cooler.rect.x * l.scale,
+          y: l.caseY + geo.cooler.rect.y * l.scale,
+          w: geo.cooler.rect.w * l.scale,
+          h: geo.cooler.rect.h * l.scale,
+        };
+  const cpuPillW = badgeWidth(ctx, cpuText);
+  let cpuX = cpuBox.x + cpuBox.w / 2 - cpuPillW / 2;
+  let cpuY = cpuBox.y - 26;
+  // If top fans reach into the badge band (compact cases), tuck the badge inside the cooler.
+  const topFanBottom = geo.fans
+    .filter((f) => f.zone === 'top' && !f.disabled)
+    .reduce((max, f) => Math.max(max, l.caseY + (f.cy + f.ry) * l.scale), -Infinity);
+  if (cpuY < l.caseY + 4 || cpuY < topFanBottom + 2) cpuY = cpuBox.y + 6;
+  cpuX = Math.max(l.caseX + 4, Math.min(l.caseX + l.caseW - cpuPillW - 4, cpuX));
+  drawTempBadge(ctx, cpuX, cpuY, cpuText, cpuColor);
+
+  // --- GPU badge ---
+  const gRect = pxRect(l, geo.gpu.rect);
+  const gpuPillW = badgeWidth(ctx, gpuText);
+  let gx: number;
+  let gy: number;
+  if (!geo.gpu.vertical) {
+    gx = gRect.x + gRect.w - gpuPillW;
+    gy = gRect.y - 26;
+    if (gy < l.caseY + 4) gy = gRect.y + 6;
+  } else {
+    gx = gRect.x;
+    gy = gRect.y - 26;
+    if (gy < l.caseY + 4) gy = gRect.y + 6;
+  }
+  gx = Math.max(l.caseX + 4, Math.min(l.caseX + l.caseW - gpuPillW - 4, gx));
+  drawTempBadge(ctx, gx, gy, gpuText, gpuColor);
+
+  // Vertical GPU tag
+  if (geo.gpu.vertical) {
+    const tag = translate(locale, 'canvas.verticalGpu');
+    drawPill(ctx, gRect.x + gRect.w / 2, gRect.y + 8, tag, {
+      align: 'center',
+      border: 'rgba(167,139,250,0.6)',
+      color: 'rgba(221,214,254,0.95)',
+      font: `700 9.5px ${FONT_SANS}`,
+      h: 19,
+    });
+  }
+
+  // Subtle hardware names on the components
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 9px ${FONT_MONO}`;
+  if (!geo.gpu.vertical && gRect.h > 34) {
+    ctx.fillStyle = 'rgba(226,232,240,0.52)';
+    ctx.fillText(shortName(gpu.name, gpu.brand).toUpperCase(), gRect.x + 12, gRect.y + 11, Math.max(20, gRect.w - 24));
+  }
+  if (geo.cooler.kind === 'air') {
+    const cr = pxRect(l, geo.cooler.rect);
+    const cpuShort = shortName(cpu.name, cpu.brand).toUpperCase();
+    ctx.font = `700 8.5px ${FONT_MONO}`;
+    ctx.fillStyle = 'rgba(148,163,184,0.72)';
+    const label = `${translate(locale, 'field.cooler').toUpperCase()} · ${cpuShort}`;
+    ctx.fillText(label, cr.x + 2, Math.min(l.caseY + l.caseH - 8, cr.y + cr.h + 13), cr.w + 80);
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Main scene painter
+// ---------------------------------------------------------------------------
+
+export function drawScene(
+  ctx: CanvasRenderingContext2D,
+  l: CanvasLayout,
+  scene: RenderScene,
+  sim: AirflowSimulation,
+  nowMs: number,
+): void {
+  const { geo, thermal } = scene;
+  ctx.clearRect(0, 0, l.cssW, l.cssH);
+
+  // Canvas backdrop
+  ctx.save();
+  rr(ctx, 0, 0, l.cssW, l.cssH, 18);
+  const bg = ctx.createLinearGradient(0, 0, 0, l.cssH);
+  bg.addColorStop(0, '#071120');
+  bg.addColorStop(1, '#040912');
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.restore();
+
+  // Case body
+  ctx.save();
+  ctx.shadowColor = 'rgba(34,211,238,0.22)';
+  ctx.shadowBlur = 26;
+  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
+  const caseGrad = ctx.createLinearGradient(l.caseX, l.caseY, l.caseX + l.caseW * 0.4, l.caseY + l.caseH);
+  caseGrad.addColorStop(0, '#0c1729');
+  caseGrad.addColorStop(0.55, '#081120');
+  caseGrad.addColorStop(1, '#060c17');
+  ctx.fillStyle = caseGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Blueprint grid + interior clip
+  ctx.save();
+  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(148,163,184,0.05)';
+  ctx.lineWidth = 1;
+  const gridStep = 0.1 * l.scale;
+  for (let x = l.caseX + gridStep; x < l.caseX + l.caseW; x += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, l.caseY);
+    ctx.lineTo(x + 0.5, l.caseY + l.caseH);
+    ctx.stroke();
+  }
+  for (let y = l.caseY + gridStep; y < l.caseY + l.caseH; y += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(l.caseX, y + 0.5);
+    ctx.lineTo(l.caseX + l.caseW, y + 0.5);
+    ctx.stroke();
+  }
+
+  // Internal layout
+  drawPsuShroud(ctx, l, geo);
+  drawMotherboard(ctx, l, geo);
+  drawRadiatorPlate(ctx, l, geo);
+  if (geo.cooler.kind === 'aio') drawAioTubes(ctx, l, scene);
+  drawGpu(ctx, l, scene, nowMs);
+  if (geo.cooler.kind === 'air') drawAirCooler(ctx, l, scene, nowMs);
+
+  // Case fans
+  const fcById = new Map(thermal.fans.map((f) => [f.slot.id, f]));
+  const hovered = scene.hovered;
+  // slab fans first, then circle fans on top
+  for (const pass of ['slab', 'circle'] as const) {
+    for (const vis of geo.fans) {
+      if (vis.disabled) continue;
+      if ((pass === 'circle') !== (vis.shape === 'circle')) continue;
+      const fc = fcById.get(vis.id);
+      if (!fc) continue;
+      drawFanShape(ctx, l, vis, fc, {
+        hovered: hovered?.type === 'fan' && hovered.id === vis.id,
+        nowMs,
+      });
+    }
+  }
+  if (geo.cooler.kind === 'aio') drawAioPump(ctx, l, scene);
+
+  // Overlays
+  if (scene.showHeatmap && sim.field) drawHeatOverlay(ctx, l, sim.field);
+  if (scene.showVectors && sim.field) drawVectorOverlay(ctx, l, sim.field);
+  drawParticles(ctx, l, sim);
+
+  ctx.restore(); // end case clip
+
+  // Case frame strokes
+  ctx.save();
+  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
+  ctx.strokeStyle = 'rgba(56,189,248,0.36)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  rr(ctx, l.caseX + 3, l.caseY + 3, l.caseW - 6, l.caseH - 6, 11);
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  // Glass-top bar, fan labels, highlights, badges
+  drawGlassTop(ctx, l, scene);
+  for (const vis of geo.fans) {
+    const fc = fcById.get(vis.id);
+    if (fc) drawFanLabels(ctx, l, scene, vis, fc);
+  }
+  drawFanHighlights(ctx, l, geo, scene.selectedFanId, hovered);
+  drawBadges(ctx, l, scene);
+}

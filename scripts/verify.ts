@@ -1,0 +1,1557 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+// Engine verification suite (`npm run verify`) — pure Node, no browser needed.
+import {
+  getCase,
+  getCooler,
+  hardwareData,
+  validateHardwareData,
+} from '../src/data/index';
+import type { AioCooler, AirCooler, Cooler, FanState, PcCase, SimConfig, ThermalResult } from '../src/types/hardware';
+import {
+  checkCompatibility,
+  evaluateRadiatorMounts,
+  getMountOption,
+  pickDefaultMountZone,
+} from '../src/engine/compatibility';
+import { computeThermal } from '../src/engine/thermalCalc';
+import {
+  changeCase,
+  changeCooler,
+  createDefaultConfig,
+  resetFansToDefaults,
+  resolveBuild,
+  sanitizeConfig,
+  setTopGlassMode,
+} from '../src/engine/build';
+import { buildGeometry } from '../src/engine/geometry';
+import { AirflowSimulation, buildFlowField, isSolidAt, sampleFlow, sampleHeat } from '../src/engine/airflowSim';
+import { CFD_HEAT_PER_WATT, CFD_HEAT_REF_ROWS, buildCfdMask, packCfdSnapshot } from '../src/engine/cfd/maskBuilder';
+import { CpuLbmSolver } from '../src/engine/cfd/lbmSolver';
+import {
+  CFD_HEAT_REF,
+  CFD_VEL_TO_SIM,
+  DEFAULT_CFD_PARAMS,
+  quietNaNCheck,
+  type CfdMask,
+} from '../src/engine/cfd/cfdTypes';
+import { adviseFanConfigs, scoreThermal } from '../src/engine/advisor';
+import { decodeShareHash, encodeShareHash } from '../src/utils/shareState';
+import { translations } from '../src/i18n/translations';
+import { CONTACT_EMAIL, OG_IMAGE_PATH, SITE_URL, siteUrl } from '../src/config/site';
+import { INFO_PAGES, INFO_PAGE_IDS, formatInfoDate, parseInfoPage, type InfoPageId } from '../src/content/infoPages';
+import { getTrackedEvents, initAnalytics, track } from '../src/utils/analytics';
+import type { Locale } from '../src/types/hardware';
+
+let passed = 0;
+function check(name: string, cond: boolean): void {
+  assert.ok(cond, `FAILED: ${name}`);
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
+function section(title: string): void {
+  console.log(`\n── ${title} ──`);
+}
+
+const data = hardwareData;
+const defaultCfg = createDefaultConfig(data);
+
+function make(
+  patch: Partial<SimConfig> & { caseId?: string; coolerId?: string },
+): { cfg: SimConfig; thermal: ThermalResult; pcCase: PcCase; cooler: Cooler } {
+  // Mirror the app's state transitions: switching case/cooler resets fans & mounts to that hardware's defaults.
+  let base = defaultCfg;
+  if (patch.caseId && patch.caseId !== base.caseId) base = changeCase(base, data, patch.caseId);
+  if (patch.coolerId && patch.coolerId !== base.coolerId) base = changeCooler(base, data, patch.coolerId);
+  const cfg = sanitizeConfig({ ...base, ...patch }, data);
+  const build = resolveBuild(data, cfg);
+  const thermal = computeThermal({ ...build, config: cfg });
+  return { cfg, thermal, pcCase: build.pcCase, cooler: build.cooler };
+}
+
+function tempFormulaCheck(label: string, cfg: SimConfig, thermal: ThermalResult): void {
+  const b = resolveBuild(data, cfg);
+  const pCpu = b.cpu.power_w[cfg.load];
+  const pGpu = b.gpu.power_w[cfg.load];
+  const cpuRaw =
+    cfg.ambientC +
+    thermal.dT_cpu_intake_c +
+    b.cpu.thermal_spec.base_hotspot_offset_c +
+    pCpu * (b.cpu.thermal_spec.die_to_ihs_resistance_c_per_w + b.cooler.cooling_spec.thermal_resistance_c_per_w);
+  const gpuRaw =
+    cfg.ambientC +
+    thermal.dT_gpu_intake_c +
+    b.gpu.thermal_spec.base_temp_offset_c +
+    pGpu * b.gpu.thermal_spec.cooler_resistance_c_per_w;
+  assert.ok(Math.abs(cpuRaw - thermal.cpu_temp_raw_c) < 1e-9, `${label}: CPU formula mismatch`);
+  assert.ok(Math.abs(gpuRaw - thermal.gpu_temp_raw_c) < 1e-9, `${label}: GPU formula mismatch`);
+  assert.ok(Math.abs(Math.min(b.cpu.thermal_spec.tj_max_c, cpuRaw) - thermal.cpu_temp_c) < 1e-9, `${label}: CPU clamp`);
+  assert.ok(Math.abs(Math.min(b.gpu.thermal_spec.tj_max_c, gpuRaw) - thermal.gpu_temp_c) < 1e-9, `${label}: GPU clamp`);
+  passed++;
+}
+
+// ===========================================================================
+section('1. Data integrity (4 JSON files, 20 entries each)');
+const dataIssues = validateHardwareData();
+check('validateHardwareData() returns no issues', dataIssues.length === 0);
+if (dataIssues.length) console.log(dataIssues);
+check('20 cases', data.cases.length === 20);
+check('20 coolers (10 air + 10 aio)', data.coolers.length === 20 && data.coolers.filter((c) => c.type === 'air').length === 10 && data.coolers.filter((c) => c.type === 'aio').length === 10);
+check('20 CPUs', data.cpus.length === 20);
+check('20 GPUs', data.gpus.length === 20);
+
+section('1b. Hardware lists sorted by display name (A → Z)');
+{
+  const isSorted = (arr: Array<{ name: string }>): boolean => {
+    const names = arr.map((x) => x.name);
+    return JSON.stringify(names) === JSON.stringify([...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
+  };
+  check('cases sorted by name', isSorted(data.cases));
+  check('coolers sorted by name', isSorted(data.coolers));
+  check('CPUs sorted by name', isSorted(data.cpus));
+  check('GPUs sorted by name', isSorted(data.gpus));
+  check('air & AIO cooler subgroups each sorted by name', isSorted(data.coolers.filter((c) => c.type === 'air')) && isSorted(data.coolers.filter((c) => c.type === 'aio')));
+  const def = createDefaultConfig(data);
+  check('default build stays O11 Vision Compact + 9800X3D + LF3 360 + RTX 5080 after sorting', def.caseId === 'lian_li_o11_vision_compact' && def.cpuId === 'amd_9800x3d' && def.coolerId === 'arctic_lf3_360' && def.gpuId === 'rtx_5080');
+  console.log(`    first case: "${data.cases[0].name}" · first cooler: "${data.coolers[0].name}" · first CPU: "${data.cpus[0].name}" · first GPU: "${data.gpus[0].name}"`);
+}
+
+section('2. i18n dictionary parity');
+const enKeys = Object.keys(translations.en).sort();
+const zhKeys = Object.keys(translations['zh-HK']).sort();
+check('en and zh-HK have identical key sets', JSON.stringify(enKeys) === JSON.stringify(zhKeys));
+check('no empty translations', [...Object.values(translations.en), ...Object.values(translations['zh-HK'])].every((v) => v.trim().length > 0));
+
+// ===========================================================================
+section('3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 (height warning)');
+{
+  const pcCase = getCase('antec_c5_argb')!;
+  const cooler = getCooler('noctua_nh_d15_g2') as AirCooler;
+  const gpu = data.gpus.find((g) => g.id === 'rtx_5090')!;
+  const { cfg, thermal } = make({ caseId: 'antec_c5_argb', coolerId: 'noctua_nh_d15_g2', gpuId: 'rtx_5090', load: 'stress' });
+  const compat = checkCompatibility(pcCase, cooler, gpu, [], null);
+  console.log('    compat:', JSON.stringify(compat.map((i) => ({ code: i.code, sev: i.severity, ...i.params }))));
+  check('height issue emitted', compat.some((i) => i.code === 'compat.cooler_height'));
+  check('height issue is yellow warning (over 8mm ≤ 10mm)', compat.find((i) => i.code === 'compat.cooler_height')!.severity === 'warning');
+  check('168mm > 160mm by 8mm', compat[0].params.height === 168 && compat[0].params.max === 160 && compat[0].params.over === 8);
+  check('thermal computed OK', thermal.cpu_temp_c > 50 && thermal.cpu_temp_c <= 95);
+  console.log(`    T_CPU=${thermal.cpu_temp_c.toFixed(1)}°C T_GPU=${thermal.gpu_temp_c.toFixed(1)}°C case=${thermal.case_avg_temp_c.toFixed(1)}°C`);
+}
+
+// ===========================================================================
+section('4. Edge case: Fractal North + Arctic LF3 360 (top impossible → auto front)');
+{
+  const north = getCase('fractal_design_north')!;
+  const lf3 = getCooler('arctic_lf3_360') as AioCooler;
+  const options = evaluateRadiatorMounts(north, lf3, false);
+  const top = getMountOption(options, 'top')!;
+  const front = getMountOption(options, 'front')!;
+  console.log('    mounts:', options.map((o) => `${o.zone}:${o.status}${o.reason ? '(' + o.reason + ')' : ''} over=${o.over_mm} remaining=${o.remaining_mm}`).join(' | '));
+  check('top height unsupported (only 240mm)', !top.available && top.reason === 'size_unsupported' && top.supported_sizes_mm.join() === '240');
+  check('front available & 360 supported', front.available && front.bound_slot_ids.join() === 'front_1,front_2,front_3');
+  check('front is tight fit (63 vs 65 → 2mm left)', front.status === 'tight' && front.remaining_mm === 2);
+  check('pickDefaultMountZone → front', pickDefaultMountZone(options, lf3) === 'front');
+
+  const { cfg, thermal } = make({ caseId: 'fractal_design_north', coolerId: 'arctic_lf3_360' });
+  const build = resolveBuild(data, cfg);
+  const compat = checkCompatibility(build.pcCase, build.cooler, build.gpu, evaluateRadiatorMounts(build.pcCase, build.cooler as AioCooler, cfg.topGlass), cfg.aioZone);
+  check('sanitized config mounts radiator at front', cfg.aioZone === 'front');
+  check('front slots bound as radiator fans, top slots untouched', thermal.fans.filter((f) => f.is_radiator).map((f) => f.slot.id).join() === 'front_1,front_2,front_3');
+  check('top_1 remains a normal exhaust fan', thermal.fans.find((f) => f.slot.id === 'top_1')!.state === 'exhaust' && !thermal.fans.find((f) => f.slot.id === 'top_1')!.is_radiator);
+  check('tight-fit compatibility warning present', compat.some((i) => i.code === 'compat.rad_tight' && i.severity === 'warning'));
+  console.log(`    front rad CFM=${thermal.radiator_cfm.toFixed(1)} rows="${thermal.fans.filter((f) => f.is_radiator).map((f) => f.slot.id + ':' + f.effective_cfm.toFixed(1)).join(', ')}"`);
+  console.log(`    pressure=${thermal.pressure} (${thermal.pressure_pct.toFixed(0)}%) T_CPU=${thermal.cpu_temp_c.toFixed(1)}°C T_GPU=${thermal.gpu_temp_c.toFixed(1)}°C diag=${thermal.diagnostics.map((d) => d.code).join(',')}`);
+
+  // With zero intake the model must report negative pressure + no intake.
+  check('no intake detected → no_intake + negative pressure', thermal.diagnostics.some((d) => d.code === 'diag.no_intake') && thermal.pressure === 'negative');
+
+  // Switch radiator to intake → CPU intake near ambient, GPU intake gets CPU waste heat.
+  const intakeCfg = sanitizeConfig({ ...cfg, aioFanMode: 'intake' }, data);
+  const tIn = computeThermal({ ...resolveBuild(data, intakeCfg), config: intakeCfg });
+  check('front intake radiator → CPU intake near ambient', tIn.dT_cpu_intake_c < 0.5);
+  check('front intake radiator dumps CPU heat into GPU intake', tIn.cpu_dump_to_gpu_c > 0.5 && tIn.dT_gpu_intake_c > tIn.dT_negative_recirc_c);
+  check('aio_intake_heats_gpu diagnostic raised', tIn.diagnostics.some((d) => d.code === 'diag.aio_intake_heats_gpu'));
+  console.log(`    intake mode: dT_CPU_in=${tIn.dT_cpu_intake_c.toFixed(2)} dT_GPU_in=${tIn.dT_gpu_intake_c.toFixed(2)} (cpu dump +${tIn.cpu_dump_to_gpu_c.toFixed(2)}) T_CPU=${tIn.cpu_temp_c.toFixed(1)} T_GPU=${tIn.gpu_temp_c.toFixed(1)}`);
+}
+
+// ===========================================================================
+section('5. Edge case: O11 Vision Compact glass-top mode');
+{
+  const o11 = getCase('lian_li_o11_vision_compact')!;
+  const lf3 = getCooler('arctic_lf3_360') as AioCooler;
+  check('default AIO mount is top', defaultCfg.aioZone === 'top');
+  const tBefore = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+
+  const cfgGlass = setTopGlassMode(defaultCfg, data, true);
+  check('glass top enabled', cfgGlass.topGlass === true);
+  check('AIO automatically remounted from top → side', cfgGlass.aioZone === 'side');
+  const options = evaluateRadiatorMounts(o11, lf3, true);
+  const topOpt = getMountOption(options, 'top')!;
+  const sideOpt = getMountOption(options, 'side')!;
+  check('top mount unavailable due to glass (reason top_glass_disabled)', !topOpt.available && topOpt.reason === 'top_glass_disabled');
+  check('side mount available & ok', sideOpt.available && sideOpt.status === 'ok');
+  check('bottom mount is conflict (+3mm over 60mm)', getMountOption(options, 'bottom')!.status === 'conflict' && getMountOption(options, 'bottom')!.over_mm === 3);
+
+  const bGlass = resolveBuild(data, cfgGlass);
+  const tGlass = computeThermal({ ...bGlass, config: cfgGlass });
+  const topFans = tGlass.fans.filter((f) => f.slot.zone === 'top');
+  check('all 3 top slots disabled & 0 CFM', topFans.length === 3 && topFans.every((f) => f.disabled && f.effective_cfm === 0));
+  check('side slots now bound to radiator', tGlass.fans.filter((f) => f.is_radiator).map((f) => f.slot.id).join() === 'side_1,side_2,side_3');
+  check('glass-top diagnostic present', tGlass.diagnostics.some((d) => d.code === 'diag.glass_top_mode'));
+  check('temperatures changed vs mesh-top baseline', Math.abs(tGlass.cpu_temp_c - tBefore.cpu_temp_c) > 0.05 || Math.abs(tGlass.gpu_temp_c - tBefore.gpu_temp_c) > 0.05);
+  console.log(`    mesh top : CPU ${tBefore.cpu_temp_c.toFixed(1)}°C GPU ${tBefore.gpu_temp_c.toFixed(1)}°C intake ${tBefore.total_intake_cfm.toFixed(1)} exhaust ${tBefore.total_exhaust_cfm.toFixed(1)} ${tBefore.pressure}`);
+  console.log(`    glass top: CPU ${tGlass.cpu_temp_c.toFixed(1)}°C GPU ${tGlass.gpu_temp_c.toFixed(1)}°C intake ${tGlass.total_intake_cfm.toFixed(1)} exhaust ${tGlass.total_exhaust_cfm.toFixed(1)} ${tGlass.pressure} (${tGlass.diagnostics.map((d) => d.code).join(',')})`);
+  check('tampered state (AIO top + glass) is repaired to side', sanitizeConfig({ ...cfgGlass, aioZone: 'top' }, data).aioZone === 'side');
+
+  // Toggling glass off keeps the AIO where it was remounted (side) — still valid.
+  const cfgBack = setTopGlassMode(cfgGlass, data, false);
+  check('glass off → top fans re-enabled, AIO stays side', cfgBack.topGlass === false && cfgBack.aioZone === 'side');
+  const tBack = computeThermal({ ...resolveBuild(data, cfgBack), config: cfgBack });
+  check('top fans active again', tBack.fans.filter((f) => f.slot.zone === 'top').every((f) => !f.disabled && f.effective_cfm > 0));
+
+  // Glass-mode AIO 240 and other cases without glass support
+  const cfg240 = setTopGlassMode(sanitizeConfig({ ...defaultCfg, coolerId: 'arctic_lf3_240' }, data), data, true);
+  check('LF3 240 on O11 glass top → side (bottom too thick)', cfg240.aioZone === 'side');
+  const northCfg = changeCase(defaultCfg, data, 'fractal_design_north');
+  check('non-glass case ignores glass flag', setTopGlassMode(northCfg, data, true).topGlass === false);
+}
+
+// ===========================================================================
+section('6. Radiator thickness conflict matrix (63 mm LF3 vs 55 mm slots etc.)');
+{
+  const lf3 = getCooler('arctic_lf3_360') as AioCooler;
+  const casesToTest: Array<[string, string, string]> = [
+    ['antec_c5_argb', 'bottom', 'conflict'],
+    ['lian_li_o11_vision_compact', 'bottom', 'conflict'],
+    ['nzxt_h6_flow', 'top', 'conflict'],
+    ['lian_li_a3_matx', 'top', 'conflict'],
+    ['lian_li_a3_matx', 'side', 'conflict'],
+    ['lian_li_o11_vision_compact', 'top', 'ok'],
+    ['fractal_design_north', 'front', 'tight'],
+  ];
+  for (const [caseId, zone, expected] of casesToTest) {
+    const pcCase = getCase(caseId)!;
+    const opt = getMountOption(evaluateRadiatorMounts(pcCase, lf3, false), zone as never)!;
+    console.log(`    ${caseId.padEnd(28)} ${zone.padEnd(6)} status=${opt.status.padEnd(9)} over=${opt.over_mm} remaining=${opt.remaining_mm} available=${opt.available}`);
+    check(`${caseId} + LF3 360 @${zone} → ${expected}`, opt.status === expected && opt.available);
+  }
+
+  // Antec bottom (+8mm over 55) → red danger conflict card when selected
+  {
+    const b = make({ caseId: 'antec_c5_argb', coolerId: 'arctic_lf3_360', aioZone: 'bottom' });
+    const compat = checkCompatibility(b.pcCase, b.cooler, data.gpus.find((g) => g.id === 'rtx_5080')!, evaluateRadiatorMounts(b.pcCase, b.cooler as AioCooler, false), 'bottom');
+    console.log('    Antec bottom compat:', JSON.stringify(compat.map((i) => ({ code: i.code, sev: i.severity, over: i.params.over, max: i.params.max }))));
+    check('Antec C5 + LF3 360 @bottom → danger rad_conflict (+8mm vs 55mm)', compat.some((i) => i.code === 'compat.rad_conflict' && i.severity === 'danger' && i.params.over === 8 && i.params.max === 55));
+    // Antec side: 360 not in [240, 280] → unavailable
+    const side = getMountOption(evaluateRadiatorMounts(getCase('antec_c5_argb')!, lf3, false), 'side')!;
+    check('Antec C5 side mount rejects 360mm (size)', !side.available && side.reason === 'size_unsupported');
+  }
+  // O11 bottom +3mm → yellow warning
+  {
+    const b = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', aioZone: 'bottom' });
+    const compat = checkCompatibility(b.pcCase, b.cooler, data.gpus.find((g) => g.id === 'rtx_5080')!, evaluateRadiatorMounts(b.pcCase, b.cooler as AioCooler, false), 'bottom');
+    check('O11 + LF3 360 @bottom → warning rad_conflict (+3mm)', compat.some((i) => i.code === 'compat.rad_conflict' && i.severity === 'warning' && i.params.over === 3));
+  }
+  // H6 Flow + LF3 360: only top, +3 over 60 → selectable with yellow warning
+  {
+    const cfg = sanitizeConfig({ ...defaultCfg, caseId: 'nzxt_h6_flow', coolerId: 'arctic_lf3_360' }, data);
+    check('H6 Flow + LF3 360 auto-picks top (only mount)', cfg.aioZone === 'top');
+    const b = resolveBuild(data, cfg);
+    const compat = checkCompatibility(b.pcCase, b.cooler, b.gpu, evaluateRadiatorMounts(b.pcCase, b.cooler as AioCooler, false), cfg.aioZone);
+    check('H6 Flow top conflict is yellow warning', compat.some((i) => i.code === 'compat.rad_conflict' && i.severity === 'warning'));
+    const cfgOk = sanitizeConfig({ ...defaultCfg, caseId: 'nzxt_h6_flow', coolerId: 'nzxt_kraken_elite_360' }, data);
+    const bOk = resolveBuild(data, cfgOk);
+    const compatOk = checkCompatibility(bOk.pcCase, bOk.cooler, bOk.gpu, evaluateRadiatorMounts(bOk.pcCase, bOk.cooler as AioCooler, false), cfgOk.aioZone);
+    check('H6 Flow + Kraken 360 (53mm ≤ 60mm) → no compat issues', compatOk.length === 0);
+  }
+  // A3-mATX + LF3 360 → side default (5mm over), top 8mm over
+  {
+    const a3 = getCase('lian_li_a3_matx')!;
+    const opts = evaluateRadiatorMounts(a3, lf3, false);
+    check('A3-mATX + LF3 360 picks side (smaller overrun 5 < 8)', pickDefaultMountZone(opts, lf3) === 'side' && getMountOption(opts, 'side')!.over_mm === 5);
+  }
+  // Every 55 mm-limit slot with LF3 360 (63 mm) → over 8 exactly (tolerance boundary, still mountable)
+  {
+    const tight = evaluateRadiatorMounts(getCase('lian_li_a3_matx')!, lf3, false).filter((o) => o.max_thickness_mm === 55);
+    check('63mm in 55mm slot → over 8mm, still available with conflict', tight.length === 1 && tight[0].over_mm === 8 && tight[0].available && tight[0].status === 'conflict');
+  }
+  // LF3 240 (63mm total, 2 fans) on Antec side: fits (75mm, 240 supported), bound slots side_1..2
+  {
+    const lf240 = getCooler('arctic_lf3_240') as AioCooler;
+    const opt = getMountOption(evaluateRadiatorMounts(getCase('antec_c5_argb')!, lf240, false), 'side')!;
+    check('Antec C5 side + LF3 240 fits (63 ≤ 75), binds side_1 & side_2 only', opt.available && opt.status === 'ok' && opt.bound_slot_ids.join() === 'side_1,side_2');
+    const b = make({ caseId: 'antec_c5_argb', coolerId: 'arctic_lf3_240', aioZone: 'side', aioRpmPct: 100 });
+    const bound = b.thermal.fans.filter((f) => f.is_radiator);
+    const side3 = b.thermal.fans.find((f) => f.slot.id === 'side_3')!;
+    check('LF3 240 bound fans share total CFM: 2 × (112.6/2 × 0.78 × 0.68)', bound.length === 2 && bound.every((f) => Math.abs(f.effective_cfm - (112.6 / 2) * 0.78 * 0.68) < 1e-9));
+    check('unbound side_3 keeps its own intake state', !side3.is_radiator && side3.state === 'intake');
+    console.log(`    240 side bound CFM=${b.thermal.radiator_cfm.toFixed(1)} side_3 normal CFM=${side3.effective_cfm.toFixed(1)}`);
+  }
+}
+
+// ===========================================================================
+section('7. GPU length clearance matrix (all 20 GPUs × 20 cases)');
+{
+  const violations: string[] = [];
+  const tight: string[] = [];
+  for (const c of data.cases) {
+    for (const g of data.gpus) {
+      const issues = checkCompatibility(c, getCooler('deepcool_ak400')!, g, [], null);
+      if (issues.some((i) => i.code === 'compat.gpu_length')) violations.push(`${c.id}+${g.id}`);
+      if (issues.some((i) => i.code === 'compat.gpu_length_tight')) tight.push(`${c.id}+${g.id}`);
+    }
+  }
+  console.log('    clearance violations:', violations.sort().join(', ') || '(none)');
+  console.log('    tight GPU fits:', tight.sort().join(', ') || '(none)');
+  const expectedViolations = ['asus_prime_ap201+rtx_5080', 'asus_prime_ap201+rtx_4090', 'asus_prime_ap201+rtx_5090'].sort();
+  check('only ASUS Prime AP201 (338 mm limit) rejects RTX 5090 / 4090 / 5080', JSON.stringify([...violations].sort()) === JSON.stringify(expectedViolations));
+  const expectedTight = [
+    'asus_prime_ap201+rtx_4080_super',
+    'corsair_4000d_airflow+rtx_5090',
+    'fractal_design_north+rtx_4090',
+    'fractal_design_north+rtx_5090',
+  ].sort();
+  check('tight-fit warnings: RTX 5090 (5mm left in 4000D) & 4090 (5mm in North), RTX 4080 SUPER (2mm in AP201)', JSON.stringify([...tight].sort()) === JSON.stringify(expectedTight));
+  const issuesGpu = checkCompatibility(getCase('fractal_design_north')!, getCooler('deepcool_ak400')!, data.gpus.find((g) => g.id === 'rtx_5090')!, [], null);
+  check('North + RTX 5090 → yellow tight GPU warning', issuesGpu.some((i) => i.code === 'compat.gpu_length_tight' && i.severity === 'warning' && i.params.remaining === 0));
+  const issuesNew = checkCompatibility(getCase('asus_prime_ap201')!, getCooler('deepcool_ak400')!, data.gpus.find((g) => g.id === 'rtx_4080_super')!, [], null);
+  check('AP201 + RTX 4080 SUPER (336 ≤ 338) → yellow tight fit, remaining 2 mm', issuesNew.some((i) => i.code === 'compat.gpu_length_tight' && i.severity === 'warning' && i.params.remaining === 2));
+  // Synthetic check: a huge card triggers danger (engine rule itself)
+  const bigGpu = { ...data.gpus[0], dimensions_mm: { ...data.gpus[0].dimensions_mm, length: 500 } };
+  const bigIssues = checkCompatibility(getCase('nzxt_h6_flow')!, getCooler('deepcool_ak400')!, bigGpu, [], null);
+  check('synthetic 500mm GPU → red danger gpu_length', bigIssues.some((i) => i.code === 'compat.gpu_length' && i.severity === 'danger'));
+}
+
+// ===========================================================================
+section('8. Air-cooler airflow diagnostics & derate');
+{
+  // O11 default fan layout is tuned for a top exhaust AIO; with an air tower the
+  // top_2/top_3 exhausts steal cool intake air → warning is expected.
+  const o11AirDefault = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'noctua_nh_d15_g2', load: 'gaming', gpuId: 'rtx_5080' });
+  check('O11 default fans + R→L tower → top_steal_tower warning (as designed)', o11AirDefault.thermal.diagnostics.some((d) => d.code === 'diag.top_steal_tower' && d.severity === 'warn'));
+  console.log(`    O11 default fans + NH-D15 G2: top_steal p=${o11AirDefault.thermal.derate_breakdown.top_steal.toFixed(3)} derate=${o11AirDefault.thermal.derate_factor.toFixed(3)}`);
+
+  // clean baseline: O11 + NH-D15 G2 right→left, top slots off, default side/bottom intakes + rear exhaust
+  const baseCfg = sanitizeConfig({
+    ...o11AirDefault.cfg,
+    fans: {
+      ...o11AirDefault.cfg.fans,
+      top_1: { state: 'none', rpm_pct: 0 },
+      top_2: { state: 'none', rpm_pct: 0 },
+      top_3: { state: 'none', rpm_pct: 0 },
+    },
+  }, data);
+  const base = { cfg: baseCfg, thermal: computeThermal({ ...resolveBuild(data, baseCfg), config: baseCfg }) };
+  console.log('    clean baseline diag:', base.thermal.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', '));
+  console.log(`    intake=${base.thermal.total_intake_cfm.toFixed(1)} exhaust=${base.thermal.total_exhaust_cfm.toFixed(1)} derate=${base.thermal.derate_factor.toFixed(3)} dT_cpu_in=${base.thermal.dT_cpu_intake_c.toFixed(2)} dT_gpu_in=${base.thermal.dT_gpu_intake_c.toFixed(2)} CPU=${base.thermal.cpu_temp_c.toFixed(1)} GPU=${base.thermal.gpu_temp_c.toFixed(1)}`);
+  check('clean baseline: derate=1, positive-pressure green light, all diagnostics ok', base.thermal.derate_factor === 1 && base.thermal.pressure === 'positive' && base.thermal.diagnostics.every((d) => d.severity === 'ok') && base.thermal.diagnostics.some((d) => d.code === 'diag.all_good'));
+  check('baseline: GPU flow-through raises CPU intake (ft contribution > 0)', base.thermal.gpu_plume_to_cpu_c > 0.5);
+
+  // top steal: top_2 & top_3 exhaust, top_1 none
+  const topStealCfg = sanitizeConfig({
+    ...base.cfg,
+    fans: {
+      ...base.cfg.fans,
+      top_1: { state: 'none', rpm_pct: 0 },
+      top_2: { state: 'exhaust', rpm_pct: 65 },
+      top_3: { state: 'exhaust', rpm_pct: 65 },
+    },
+  }, data);
+  const topSteal = computeThermal({ ...resolveBuild(data, topStealCfg), config: topStealCfg });
+  check('top-front exhaust stealing tower intake detected', topSteal.diagnostics.some((d) => d.code === 'diag.top_steal_tower') && topSteal.derate_breakdown.top_steal > 0.01);
+  check('top steal lowers derate factor & raises CPU intake', topSteal.derate_factor < base.thermal.derate_factor);
+  check('top_1 (behind the socket, x < socket) is not counted as a stealer', Math.abs(topSteal.derate_breakdown.top_steal - 0.18 * (2 * 62 * 0.65 * 0.86) / base.thermal.total_intake_cfm) < 1e-9);
+  console.log(`    top steal: breakdown=${topSteal.derate_breakdown.top_steal.toFixed(3)} derate=${topSteal.derate_factor.toFixed(3)} dT_cpu_in=${topSteal.dT_cpu_intake_c.toFixed(2)} (base ${base.thermal.dT_cpu_intake_c.toFixed(2)})`);
+
+  // adjacent short circuit + top steal: top_1 intake, top_2 exhaust
+  const shortCfg = sanitizeConfig({
+    ...base.cfg,
+    fans: {
+      ...base.cfg.fans,
+      top_1: { state: 'intake', rpm_pct: 65 },
+      top_2: { state: 'exhaust', rpm_pct: 65 },
+      top_3: { state: 'none', rpm_pct: 0 },
+    },
+  }, data);
+  const shortT = computeThermal({ ...resolveBuild(data, shortCfg), config: shortCfg });
+  check('adjacent intake/exhaust short circuit detected', shortT.diagnostics.some((d) => d.code === 'diag.short_circuit' && d.params?.zone === 'top') && shortT.derate_breakdown.short_circuit > 0);
+  check('short circuit wasted CFM = 0.5 × min(fan CFMs)', Math.abs(shortT.short_circuit_wasted_cfm - 0.5 * Math.min(62 * 0.65 * 0.86, 62 * 0.65 * 0.86)) < 0.01);
+  console.log(`    short circuit: wasted=${shortT.short_circuit_wasted_cfm.toFixed(2)} CFM p=${shortT.derate_breakdown.short_circuit.toFixed(3)} derate=${shortT.derate_factor.toFixed(3)}`);
+
+  // rear collision: rear_1 intake while tower is R→L
+  const rearCfg = sanitizeConfig({ ...base.cfg, fans: { ...base.cfg.fans, rear_1: { state: 'intake', rpm_pct: 70 } } }, data);
+  const rearT = computeThermal({ ...resolveBuild(data, rearCfg), config: rearCfg });
+  check('rear intake collides with R→L tower exhaust', rearT.diagnostics.some((d) => d.code === 'diag.rear_vs_tower') && Math.abs(rearT.derate_breakdown.rear_collision - 0.084) < 1e-6);
+  console.log(`    rear collision: p=${rearT.derate_breakdown.rear_collision.toFixed(3)} derate=${rearT.derate_factor.toFixed(3)}`);
+
+  // side collision: coolers L→R + default side intakes
+  const ltrCfg = sanitizeConfig({ ...base.cfg, airDirection: 'left_to_right' }, data);
+  const ltrT = computeThermal({ ...resolveBuild(data, ltrCfg), config: ltrCfg });
+  check('L→R tower exhaust collides with side intakes', ltrT.diagnostics.some((d) => d.code === 'diag.side_vs_tower') && ltrT.derate_breakdown.side_collision > 0.01);
+  check('L→R tower draws near-ambient rear intake', ltrT.dT_cpu_intake_c < base.thermal.dT_cpu_intake_c && ltrT.dT_cpu_intake_c < 1.5 && ltrT.diagnostics.some((d) => d.code === 'diag.tower_fresh_rear' && d.severity === 'ok'));
+  console.log(`    L→R: side collision p=${ltrT.derate_breakdown.side_collision.toFixed(3)} dT_cpu_in=${ltrT.dT_cpu_intake_c.toFixed(2)} T_CPU=${ltrT.cpu_temp_c.toFixed(1)}`);
+  tempFormulaCheck('L→R tower', ltrCfg, ltrT);
+}
+
+// ===========================================================================
+section('9. AIO thermal coupling: top exhaust radiator vs intake radiator + RTX 5090 stress');
+{
+  const topRad = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', aioZone: 'top', aioFanMode: 'exhaust' });
+  console.log(`    top exhaust (5090 stress): dT_bulk=${topRad.thermal.dT_bulk_c.toFixed(2)} ft_to_cpu=${topRad.thermal.gpu_plume_to_cpu_c.toFixed(2)} dT_cpu_in=${topRad.thermal.dT_cpu_intake_c.toFixed(2)} dT_gpu_in=${topRad.thermal.dT_gpu_intake_c.toFixed(2)} CPU=${topRad.thermal.cpu_temp_c.toFixed(1)} GPU=${topRad.thermal.gpu_temp_c.toFixed(1)}`);
+  console.log('    diag:', topRad.thermal.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', '));
+  check('GPU flow-through heat hits the top exhaust radiator', topRad.thermal.gpu_plume_to_cpu_c >= 2.0 && topRad.thermal.diagnostics.some((d) => d.code === 'diag.gpu_heat_top_rad' && d.severity === 'warn'));
+  check('top exhaust radiator removes CPU heat directly (Q_cpu_to_air = 0)', topRad.thermal.dT_bulk_c < (topRad.thermal.power_gpu_w * (1 - 0.15)) / (0.569 * 30));
+  tempFormulaCheck('top rad', topRad.cfg, topRad.thermal);
+
+  const sideIntake = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', aioZone: 'side', aioFanMode: 'intake', aioRpmPct: 70 });
+  console.log(`    side intake (5090 stress): dT_bulk=${sideIntake.thermal.dT_bulk_c.toFixed(2)} cpu_dump_to_gpu=${sideIntake.thermal.cpu_dump_to_gpu_c.toFixed(2)} dT_cpu_in=${sideIntake.thermal.dT_cpu_intake_c.toFixed(2)} dT_gpu_in=${sideIntake.thermal.dT_gpu_intake_c.toFixed(2)} CPU=${sideIntake.thermal.cpu_temp_c.toFixed(1)} GPU=${sideIntake.thermal.gpu_temp_c.toFixed(1)}`);
+  console.log('    diag:', sideIntake.thermal.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', '));
+  check('side intake radiator → CPU intake near ambient', sideIntake.thermal.dT_cpu_intake_c < 0.3);
+  check('side intake radiator dumps CPU heat into GPU intake (+ ≥ 0.6°C → warning)', sideIntake.thermal.cpu_dump_to_gpu_c >= 0.6 && sideIntake.thermal.diagnostics.some((d) => d.code === 'diag.aio_intake_heats_gpu'));
+  check('side intake → GPU runs hotter than with top exhaust', sideIntake.thermal.gpu_temp_c > topRad.thermal.gpu_temp_c);
+  check('side intake → CPU runs cooler than with top exhaust', sideIntake.thermal.cpu_temp_c < topRad.thermal.cpu_temp_c);
+  tempFormulaCheck('side intake', sideIntake.cfg, sideIntake.thermal);
+
+  // 5080 gaming default should not raise the high-power GPU warning
+  const defaultT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  console.log(`    default (O11+9800X3D+LF3 360 top+5080 gaming): CPU=${defaultT.cpu_temp_c.toFixed(1)} GPU=${defaultT.gpu_temp_c.toFixed(1)} case=${defaultT.case_avg_temp_c.toFixed(1)} ft_to_cpu=${defaultT.gpu_plume_to_cpu_c.toFixed(2)} diag=${defaultT.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', ')}`);
+  check('default build: no warnings, all diagnostics green', defaultT.diagnostics.every((d) => d.severity === 'ok'));
+  check('default build values in plausible range', defaultT.cpu_temp_c > 40 && defaultT.cpu_temp_c < 75 && defaultT.gpu_temp_c > 45 && defaultT.gpu_temp_c < 80);
+  tempFormulaCheck('default', defaultCfg, defaultT);
+}
+
+// ===========================================================================
+section('10. Pressure states: none / balanced / negative / positive');
+{
+  // none: every fan off + AIO rpm 0
+  const offFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'none' as const, rpm_pct: 0 }]));
+  const noneCfg = sanitizeConfig({ ...defaultCfg, fans: offFans, aioRpmPct: 0, gpuId: 'rtx_5090', load: 'stress' }, data);
+  const noneT = computeThermal({ ...resolveBuild(data, noneCfg), config: noneCfg });
+  console.log(`    none: pressure=${noneT.pressure} intake=${noneT.total_intake_cfm} exhaust=${noneT.total_exhaust_cfm} CPU=${noneT.cpu_temp_c.toFixed(1)} GPU=${noneT.gpu_temp_c.toFixed(1)} case=${noneT.case_avg_temp_c.toFixed(1)} diag=${noneT.diagnostics.map((d) => d.code).join(', ')}`);
+  check('no fans → pressure none, both totals 0', noneT.pressure === 'none' && noneT.total_intake_cfm === 0 && noneT.total_exhaust_cfm === 0);
+  check('no fans → no_fans + airflow_critical dangers', noneT.diagnostics.some((d) => d.code === 'diag.no_fans' && d.severity === 'danger') && noneT.diagnostics.some((d) => d.code === 'diag.airflow_critical' && d.severity === 'danger'));
+  check('no fans + 5090 stress → CPU & GPU hit thermal limits (throttled)', noneT.cpu_throttled && noneT.gpu_throttled && noneT.cpu_temp_c === 95 && noneT.gpu_temp_c === 88);
+  check('no fans → throttling diagnostics raised', noneT.diagnostics.some((d) => d.code === 'diag.cpu_throttle') && noneT.diagnostics.some((d) => d.code === 'diag.gpu_throttle'));
+
+  // balanced: O11, LF3 360 top exhaust @100%, only side intakes 70%, others off
+  const balFans = {
+    top_1: { state: 'none' as const, rpm_pct: 0 },
+    top_2: { state: 'none' as const, rpm_pct: 0 },
+    top_3: { state: 'none' as const, rpm_pct: 0 },
+    side_1: { state: 'intake' as const, rpm_pct: 70 },
+    side_2: { state: 'intake' as const, rpm_pct: 70 },
+    side_3: { state: 'intake' as const, rpm_pct: 70 },
+    bot_1: { state: 'none' as const, rpm_pct: 0 },
+    bot_2: { state: 'none' as const, rpm_pct: 0 },
+    bot_3: { state: 'none' as const, rpm_pct: 0 },
+    rear_1: { state: 'none' as const, rpm_pct: 0 },
+    rear_2: { state: 'none' as const, rpm_pct: 0 },
+  };
+  const balCfg = sanitizeConfig({ ...defaultCfg, fans: balFans, aioZone: 'top', aioFanMode: 'exhaust', aioRpmPct: 100 }, data);
+  const balT = computeThermal({ ...resolveBuild(data, balCfg), config: balCfg });
+  console.log(`    balanced: intake=${balT.total_intake_cfm.toFixed(2)} exhaust=${balT.total_exhaust_cfm.toFixed(2)} ratio=${(Math.abs(balT.pressure_delta_cfm) / Math.max(balT.total_intake_cfm, balT.total_exhaust_cfm) * 100).toFixed(1)}% → ${balT.pressure}`);
+  check('≈ balanced intake/exhaust → pressure balanced', balT.pressure === 'balanced' && Math.abs(balT.pressure_delta_cfm / balT.total_intake_cfm) <= 0.08);
+  check('balanced pressure diagnostic (ok)', balT.diagnostics.some((d) => d.code === 'diag.balanced_pressure' && d.severity === 'ok'));
+
+  // negative: all fans exhaust
+  const allExFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'exhaust' as const, rpm_pct: 70 }]));
+  const negCfg = sanitizeConfig({ ...defaultCfg, fans: allExFans, aioFanMode: 'exhaust', aioRpmPct: 70 }, data);
+  const negT = computeThermal({ ...resolveBuild(data, negCfg), config: negCfg });
+  console.log(`    negative: intake=${negT.total_intake_cfm} exhaust=${negT.total_exhaust_cfm.toFixed(1)} pct=${negT.pressure_pct.toFixed(0)} recirc=+${negT.dT_negative_recirc_c.toFixed(2)} diag=${negT.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', ')}`);
+  check('all exhaust → negative pressure 100% + danger', negT.pressure === 'negative' && negT.pressure_pct === 100 && negT.diagnostics.some((d) => d.code === 'diag.negative_pressure' && d.severity === 'danger'));
+  check('negative pressure adds recirculation penalty (3°C cap)', Math.abs(negT.dT_negative_recirc_c - 3) < 1e-9);
+
+  // positive: default O11
+  const posT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  check('default O11 → positive pressure + green diagnostic', posT.pressure === 'positive' && posT.diagnostics.some((d) => d.code === 'diag.positive_pressure' && d.severity === 'ok'));
+  console.log(`    positive (default): intake=${posT.total_intake_cfm.toFixed(1)} exhaust=${posT.total_exhaust_cfm.toFixed(1)} pct=${posT.pressure_pct.toFixed(1)}%`);
+}
+
+// ===========================================================================
+section('11. Low airflow, TDP & ambient / load behaviour');
+{
+  const weakCfg = sanitizeConfig({
+    ...defaultCfg,
+    coolerId: 'noctua_nh_d15_g2',
+    fans: {
+      ...Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'none' as const, rpm_pct: 0 }])),
+      rear_1: { state: 'exhaust', rpm_pct: 50 },
+    },
+  }, data);
+  const weakT = computeThermal({ ...resolveBuild(data, weakCfg), config: weakCfg });
+  check('single weak exhaust → airflow_critical + no_intake', weakT.diagnostics.some((d) => d.code === 'diag.airflow_critical' && d.severity === 'danger') && weakT.diagnostics.some((d) => d.code === 'diag.no_intake'));
+  console.log(`    single rear exhaust 50%: exhaust=${weakT.total_exhaust_cfm.toFixed(1)} effective=${weakT.effective_exchange_cfm.toFixed(1)} CPU=${weakT.cpu_temp_c.toFixed(1)} GPU=${weakT.gpu_temp_c.toFixed(1)}`);
+
+  const tdpCfg = sanitizeConfig({ ...createDefaultConfig(data), cpuId: 'intel_i9_14900k', coolerId: 'deepcool_ak400', load: 'stress', gpuId: 'rtx_5080', caseId: 'lian_li_o11_vision_compact' }, data);
+  const tdpT = computeThermal({ ...resolveBuild(data, tdpCfg), config: tdpCfg });
+  check('i9-14900K stress 253W + AK400 (220W TDP) → TDP warning raised', tdpT.diagnostics.some((d) => d.code === 'diag.cooler_tdp_exceeded' && d.severity === 'warn'));
+  console.log(`    i9-14900K stress + AK400: T_CPU=${tdpT.cpu_temp_c.toFixed(1)}°C diag=${tdpT.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', ')}`);
+
+  // Ambient: +6°C ambient raises CPU/GPU temperatures monotonically and keeps offsets
+  const warmCfg = sanitizeConfig({ ...defaultCfg, ambientC: 30 }, data);
+  const warmT = computeThermal({ ...resolveBuild(data, warmCfg), config: warmCfg });
+  const coolCfg = sanitizeConfig({ ...defaultCfg, ambientC: 18 }, data);
+  const coolT = computeThermal({ ...resolveBuild(data, coolCfg), config: coolCfg });
+  check('ambient 30 vs 18 → +12°C on CPU, GPU & case air', Math.abs((warmT.cpu_temp_c - coolT.cpu_temp_c) - 12) < 1e-6 && Math.abs((warmT.gpu_temp_c - coolT.gpu_temp_c) - 12) < 1e-6 && Math.abs((warmT.case_avg_temp_c - coolT.case_avg_temp_c) - 12) < 1e-6);
+  check('ambient clamps to 15–35', sanitizeConfig({ ...defaultCfg, ambientC: 99 }, data).ambientC === 35 && sanitizeConfig({ ...defaultCfg, ambientC: -5 }, data).ambientC === 15);
+
+  // Load ordering: idle < gaming < stress for CPU & GPU temps
+  const idleT = make({ load: 'idle' }).thermal;
+  const gameT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  const stressT = make({ load: 'stress' }).thermal;
+  check('load ordering idle < gaming < stress', idleT.cpu_temp_c < gameT.cpu_temp_c && gameT.cpu_temp_c < stressT.cpu_temp_c && idleT.gpu_temp_c < gameT.gpu_temp_c && gameT.gpu_temp_c < stressT.gpu_temp_c);
+  console.log(`    idle/gaming/stress CPU: ${idleT.cpu_temp_c.toFixed(1)} / ${gameT.cpu_temp_c.toFixed(1)} / ${stressT.cpu_temp_c.toFixed(1)}°C · GPU: ${idleT.gpu_temp_c.toFixed(1)} / ${gameT.gpu_temp_c.toFixed(1)} / ${stressT.gpu_temp_c.toFixed(1)}°C`);
+}
+
+// ===========================================================================
+section('12. State transitions: case / cooler / reset');
+{
+  // switch case resets fans but keeps hardware and remounts AIO properly
+  let cfg = changeCase(defaultCfg, data, 'fractal_design_north');
+  check('changeCase → North fans = North defaults (6 slots, no side/bottom)', Object.keys(cfg.fans).length === 6 && cfg.fans.top_1.state === 'exhaust' && cfg.fans.front_1.state === 'intake');
+  check('changeCase → LF3 360 remounted to front', cfg.aioZone === 'front');
+  cfg = changeCooler(cfg, data, 'thermalright_ps120_se');
+  check('changeCooler → air, aioZone null, default direction right_to_left', cfg.aioZone === null && cfg.airDirection === 'right_to_left');
+  cfg = sanitizeConfig({ ...cfg, airDirection: 'left_to_right' }, data);
+  const reset = resetFansToDefaults(cfg, data);
+  check('reset fans restores case defaults and keeps air direction', reset.fans.top_1.state === 'exhaust' && reset.fans.top_2.state === 'none' && reset.airDirection === 'left_to_right');
+  cfg = changeCooler(cfg, data, 'nzxt_kraken_360_elite' as never);
+  check('invalid cooler id keeps previous cooler', cfg.coolerId === 'thermalright_ps120_se');
+  cfg = changeCooler(cfg, data, 'nzxt_kraken_elite_360');
+  check('changeCooler → Kraken AIO on North: top too thick? → picks front', cfg.aioZone === 'front');
+  // AIO -> AIO keeps zone if still valid
+  const o11Kraken = changeCooler(defaultCfg, data, 'nzxt_kraken_elite_360');
+  check('AIO→AIO on O11 keeps top mount', o11Kraken.aioZone === 'top');
+  // Changing case re-picks the best radiator mount (A3-mATX + LF3 360 → side, 5mm over instead of 8mm at top)
+  const a3Cfg = changeCase(defaultCfg, data, 'lian_li_a3_matx');
+  check('changeCase O11→A3-mATX with LF3 360 remounts to side (smallest overrun)', a3Cfg.aioZone === 'side');
+  const a3ToO11 = changeCase(a3Cfg, data, 'lian_li_o11_vision_compact');
+  check('changeCase A3→O11 remounts back to top (within limit)', a3ToO11.aioZone === 'top');
+  // switching AIO on H6 (conflict 63>60) to Kraken (53≤60): clean mount stays top
+  const h6Lf3 = sanitizeConfig({ ...defaultCfg, caseId: 'nzxt_h6_flow', coolerId: 'arctic_lf3_360' }, data);
+  const h6Kraken = changeCooler(h6Lf3, data, 'nzxt_kraken_elite_360');
+  check('H6 Flow LF3 360 → Kraken 360 keeps top and clears conflict', h6Kraken.aioZone === 'top');
+  const aioReset = resetFansToDefaults(sanitizeConfig({ ...defaultCfg, aioFanMode: 'intake', aioRpmPct: 33 }, data), data);
+  check('reset restores AIO default mode & 70% RPM', aioReset.aioFanMode === 'exhaust' && aioReset.aioRpmPct === 70 && aioReset.aioZone === 'top');
+}
+
+// ===========================================================================
+section('13. URL share encode / decode round-trip & tamper resistance');
+{
+  const samples: Array<[string, SimConfig]> = [];
+  samples.push(['default', defaultCfg]);
+  samples.push(['North air L→R custom', sanitizeConfig({ ...defaultCfg, caseId: 'fractal_design_north', coolerId: 'noctua_nh_d15_g2', airDirection: 'left_to_right', ambientC: 31, load: 'stress', gpuId: 'rx_9070_xt', cpuId: 'intel_i9_14900k', fans: { ...defaultCfg.fans, front_1: { state: 'exhaust', rpm_pct: 42 }, rear_1: { state: 'intake', rpm_pct: 88 }, top_1: { state: 'none', rpm_pct: 0 } } }, data)]);
+  samples.push(['O11 glass + side AIO intake 45%', sanitizeConfig({ ...defaultCfg, topGlass: true, aioZone: 'side', aioFanMode: 'intake', aioRpmPct: 45, ambientC: 15, load: 'idle', cpuId: 'amd_7800x3d' }, data)]);
+  samples.push(['HYTE Y70 vertical GPU + 5090', sanitizeConfig({ ...defaultCfg, caseId: 'hyte_y70', coolerId: 'corsair_titan_360_rx', gpuId: 'rtx_5090', aioZone: 'side', aioFanMode: 'exhaust', aioRpmPct: 100 }, data)]);
+  for (const [name, cfg] of samples) {
+    const hash = encodeShareHash(cfg);
+    const decoded = decodeShareHash('#' + hash, data);
+    assert.ok(decoded, `${name}: decode returned null`);
+    check(`${name}: round-trip equality`, JSON.stringify(decoded) === JSON.stringify(cfg));
+    check(`${name}: hash length ${hash.length} chars reasonable`, hash.length < 600);
+  }
+  console.log('    sample hash:', encodeShareHash(defaultCfg));
+
+  check('empty hash → null', decodeShareHash('', data) === null);
+  check('garbage hash → null', decodeShareHash('#hello=world', data) === null);
+  const tampered = decodeShareHash('#v=1&case=does_not_exist&cpu=zzz&gpu=qqq&cooler=arctic_lf3_360&amb=999&load=warp&glass=1&dir=sideways&aio=bottom.intake.999&fans=ghost:e50,side_1:x200,side_2:i400,rear_1:e-5', data);
+  check('tampered hash still yields a valid sanitized config', tampered !== null && tampered.caseId === 'lian_li_o11_vision_compact' && tampered.ambientC === 35 && tampered.load === 'gaming');
+  check('tampered values clamped / defaulted / unknown slots dropped', tampered!.fans.side_1.state === 'intake' && tampered!.fans.side_2.rpm_pct === 100 && tampered!.fans.rear_1.rpm_pct === 0 && !('ghost' in tampered!.fans));
+  check('tampered glass=1 kept on O11 (supported); AIO bottom (+3mm conflict) kept, rpm clamped 100', tampered!.topGlass === true && tampered!.aioZone === 'bottom' && tampered!.aioFanMode === 'intake' && tampered!.aioRpmPct === 100);
+  const glassOnNorth = decodeShareHash('#v=1&case=fractal_design_north&glass=1', data);
+  check('glass=1 on non-supporting case is ignored', glassOnNorth !== null && glassOnNorth.topGlass === false);
+  const tamperedHtml = decodeShareHash('#v=1&case=%3Cscript%3Ealert(1)%3C/script%3E', data);
+  check('case id with HTML falls back to default case (O11 Vision Compact)', tamperedHtml !== null && tamperedHtml.caseId === 'lian_li_o11_vision_compact');
+}
+
+// ===========================================================================
+section('14. Particle simulation smoke test & performance');
+{
+  const build = resolveBuild(data, defaultCfg);
+  const geo = buildGeometry(build.pcCase, build.cooler, build.gpu, defaultCfg.aioZone, defaultCfg.topGlass);
+  const thermal = computeThermal({ ...build, config: defaultCfg });
+  const sim = new AirflowSimulation();
+  const t0 = performance.now();
+  sim.setModel({ geo, thermal, pcCase: build.pcCase, cooler: build.cooler, gpu: build.gpu, config: defaultCfg });
+  const buildMs = performance.now() - t0;
+  const field = buildFlowField({ geo, thermal, pcCase: build.pcCase, cooler: build.cooler, gpu: build.gpu, config: defaultCfg });
+  check('flow field dims sensible (44 rows, cols ≈ 44×aspect)', field.rows === 44 && field.cols >= 30 && field.cols <= 70);
+  let finite = true;
+  for (let i = 0; i < 600; i++) sim.step(1 / 60);
+  let alive = 0;
+  for (const p of sim.particles) {
+    if (!Number.isFinite(p.x + p.y + p.vx + p.vy + p.heat)) finite = false;
+    if (p.alive) alive++;
+    if (p.x < -0.001 || p.x > geo.aspect + 0.001 || p.y < -0.001 || p.y > 1.001) finite = false;
+    if (p.heat < 0 || p.heat > 1.0001) finite = false;
+  }
+  check('600 steps: all particle values finite & inside the case', finite);
+  check('particles alive & circulating with active intake fans', alive > 200);
+  check('particles accumulate heat (some hot particles exist)', sim.particles.some((p) => p.alive && p.heat > 0.45));
+  check('particles also include cool intake particles', sim.particles.some((p) => p.alive && p.heat < 0.25));
+
+  // timing: field build + 600 steps
+  const t1 = performance.now();
+  for (let i = 0; i < 10; i++) buildFlowField({ geo, thermal, pcCase: build.pcCase, cooler: build.cooler, gpu: build.gpu, config: defaultCfg });
+  const fieldMs = (performance.now() - t1) / 10;
+  const t2 = performance.now();
+  for (let i = 0; i < 600; i++) sim.step(1 / 60);
+  const stepMs = (performance.now() - t2) / 600;
+  console.log(`    build field: ${fieldMs.toFixed(2)} ms · setModel total: ${buildMs.toFixed(2)} ms · per step (250 particles): ${stepMs.toFixed(4)} ms`);
+  check('field build < 10ms and per-step sim cost < 1ms', fieldMs < 10 && stepMs < 1);
+
+  // no-fans fallback: wisps only, no crash
+  const offFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'none' as const, rpm_pct: 0 }]));
+  const offCfg = sanitizeConfig({ ...defaultCfg, fans: offFans, aioRpmPct: 0 }, data);
+  const offThermal = computeThermal({ ...build, config: offCfg });
+  const sim2 = new AirflowSimulation();
+  sim2.setModel({ geo, thermal: offThermal, pcCase: build.pcCase, cooler: build.cooler, gpu: build.gpu, config: offCfg });
+  for (let i = 0; i < 240; i++) sim2.step(1 / 60);
+  check('no-fan scene still runs with drifting wisps', sim2.particles.some((p) => p.alive) && sim2.particles.every((p) => Number.isFinite(p.x + p.y)));
+
+  // geometry sanity for special cases (vertical GPU, glass top, PSU shroud)
+  const y70 = resolveBuild(data, sanitizeConfig({ ...defaultCfg, caseId: 'hyte_y70', coolerId: 'noctua_nh_d15_g2', gpuId: 'rtx_5090' }, data));
+  const y70Cfg = sanitizeConfig({ ...defaultCfg, caseId: 'hyte_y70', coolerId: 'noctua_nh_d15_g2', gpuId: 'rtx_5090' }, data);
+  const geoY = buildGeometry(y70.pcCase, y70.cooler, y70.gpu, y70Cfg.aioZone, y70Cfg.topGlass);
+  check('HYTE Y70 → vertical GPU geometry', geoY.gpu.vertical && geoY.gpu.rect.h > geoY.gpu.rect.w * 3);
+  check('HYTE Y70 → vertical GPU stays inside case bounds', geoY.gpu.rect.x >= 0 && geoY.gpu.rect.x + geoY.gpu.rect.w <= geoY.aspect && geoY.gpu.rect.y >= 0 && geoY.gpu.rect.y + geoY.gpu.rect.h <= 1);
+  const northGeo = buildGeometry(getCase('fractal_design_north')!, getCooler('noctua_nh_d15_g2')!, data.gpus[0], null, false);
+  check('Fractal North → PSU shroud rendered at y=0.80', northGeo.psuShroud !== null && northGeo.psuShroud.y === 0.8);
+  check('all geometry rects within bounds for every case × cooler × gpu (spot check)', data.cases.every((c) => data.coolers.every((cool) => data.gpus.every((g) => {
+    const gg = buildGeometry(c, cool, g, cool.type === 'aio' ? (cool.type === 'aio' ? evaluateRadiatorMounts(c, cool, false).find((o) => o.available)?.zone ?? null : null) : null, false);
+    const rects = [gg.mobo, gg.gpu.rect, gg.psuShroud, gg.radiator?.rect].filter(Boolean) as Array<{ x: number; y: number; w: number; h: number }>;
+    return rects.every((r) => r.x >= -0.001 && r.y >= -0.001 && r.x + r.w <= gg.aspect + 0.001 && r.y + r.h <= 1.001) && gg.fans.every((f) => f.rx > 0 && f.ry > 0 && f.cx - f.rx >= -0.001 && f.cx + f.rx <= gg.aspect + 0.001 && f.cy - f.ry >= -0.001 && f.cy + f.ry <= 1.001);
+  }))));
+}
+
+// ===========================================================================
+section('15. Full matrix smoke test: 20 cases × 20 coolers × 3 loads');
+{
+  let count = 0;
+  let invalid = 0;
+  let unboundAio = 0;
+  let maxCpu = 0;
+  let maxGpu = 0;
+  for (const pcCase of data.cases) {
+    for (const cooler of data.coolers) {
+      const mountOptions = cooler.type === 'aio' ? evaluateRadiatorMounts(pcCase, cooler, false) : [];
+      const hasMount = cooler.type === 'air' || mountOptions.some((o) => o.available);
+      for (const load of ['idle', 'gaming', 'stress'] as const) {
+        const cfg = sanitizeConfig({ ...createDefaultConfig(data), caseId: pcCase.id, coolerId: cooler.id, load, gpuId: 'rtx_5090', cpuId: 'intel_i9_14900k' }, data);
+        const b = resolveBuild(data, cfg);
+        const t = computeThermal({ ...b, config: cfg });
+        count++;
+        const nums = [t.cpu_temp_c, t.gpu_temp_c, t.case_avg_temp_c, t.total_intake_cfm, t.total_exhaust_cfm, t.derate_factor, t.dT_bulk_c];
+        if (nums.some((n) => !Number.isFinite(n))) invalid++;
+        maxCpu = Math.max(maxCpu, t.cpu_temp_c);
+        maxGpu = Math.max(maxGpu, t.gpu_temp_c);
+        // every diagnostic / compat code must have a translation
+        for (const d of t.diagnostics) {
+          assert.ok(d.code in translations.en && d.code in translations['zh-HK'], `missing translation for ${d.code}`);
+        }
+        if (cooler.type === 'aio') {
+          if (hasMount && !t.aio_bound) invalid++;
+          if (hasMount && !t.aio_zone) invalid++;
+          if (!hasMount) {
+            unboundAio++;
+            const compat = checkCompatibility(pcCase, cooler, b.gpu, mountOptions, cfg.aioZone);
+            if (cfg.aioZone !== null || t.aio_bound) invalid++;
+            if (!t.diagnostics.some((d) => d.code === 'diag.aio_not_mounted' && d.severity === 'danger')) invalid++;
+            if (!compat.some((i) => i.code === 'compat.aio_no_mount' && i.severity === 'danger')) invalid++;
+            for (const i of compat) {
+              assert.ok(i.code in translations.en && i.code in translations['zh-HK'], `missing translation for ${i.code}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  console.log(`    ${count} combos evaluated · invalid=${invalid} · AIO unbound combos=${unboundAio} · hottest i9-14900K CPU=${maxCpu.toFixed(1)}°C · hottest 5090 GPU=${maxGpu.toFixed(1)}°C`);
+  check('all 1200 combos finite & valid; every mountable AIO binds; unmountable AIOs flagged (no-mount card + diagnostic)', invalid === 0 && count === 1200 && unboundAio > 0);
+  check('CPU never exceeds Tj max (≤105) and GPU never exceeds 95°C in this matrix', maxCpu <= 105 && maxGpu <= 95);
+}
+
+// ===========================================================================
+section('16. Newly added hardware (10 per category → 20 each): spot checks');
+{
+  const newCases = ['lian_li_o11_dynamic_evo_xl', 'corsair_6500x', 'nzxt_h7_flow_2024', 'phanteks_nv7', 'coolermaster_td500_mesh_v2', 'asus_prime_ap201', 'lian_li_lancool_216', 'montech_air_903_max', 'corsair_4000d_airflow', 'fractal_design_north_xl'];
+  check('10 new cases present', newCases.every((id) => data.cases.some((c) => c.id === id)));
+  const newCoolers = ['noctua_nh_d15', 'thermalright_ps120_evo', 'bequiet_dark_rock_elite', 'scythe_fuma_3', 'idcooling_se214_xt', 'arctic_lf3_420', 'corsair_nautilus_360_rs', 'coolermaster_masterliquid_360_atmos', 'thermaltake_th360_v2_argb', 'bequiet_pure_loop_2_280'];
+  check('10 new coolers present (5 air + 5 AIO → 10 + 10)', newCoolers.every((id) => data.coolers.some((c) => c.id === id)) && data.coolers.filter((c) => c.type === 'air').length === 10 && data.coolers.filter((c) => c.type === 'aio').length === 10);
+  const newCpus = ['amd_7950x3d', 'amd_7950x', 'amd_7900x', 'amd_7700x', 'amd_7600x', 'amd_8700g', 'intel_i9_13900k', 'intel_i7_14700k', 'intel_i5_13600k', 'intel_i5_14600k'];
+  check('10 new CPUs present', newCpus.every((id) => data.cpus.some((c) => c.id === id)));
+  const newGpus = ['rtx_4080_super', 'rtx_4070_ti_super', 'rtx_4070', 'rtx_4060_ti_8g', 'rtx_3080', 'rx_7900_xtx', 'rx_7800_xt', 'rx_7600', 'intel_arc_b580', 'intel_arc_a770'];
+  check('10 new GPUs present', newGpus.every((id) => data.gpus.some((g) => g.id === id)));
+
+  // --- AIO 420: only EVO XL / NV7 declare a 420 mm mount -------------------
+  const lf420 = getCooler('arctic_lf3_420') as AioCooler;
+  const evoXl = getCase('lian_li_o11_dynamic_evo_xl')!;
+  const evoOpts = evaluateRadiatorMounts(evoXl, lf420, false);
+  check('EVO XL + LF3 420 → top mount available & picked by default', getMountOption(evoOpts, 'top')!.available && pickDefaultMountZone(evoOpts, lf420) === 'top');
+  const nv7 = getCase('phanteks_nv7')!;
+  check('Phanteks NV7 + LF3 420 → top mount available', getMountOption(evaluateRadiatorMounts(nv7, lf420, false), 'top')!.available);
+  const { cfg: cfg420, thermal: t420 } = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_420', load: 'stress', cpuId: 'intel_i9_14900k', gpuId: 'rtx_5080' });
+  const b420 = resolveBuild(data, cfg420);
+  const compat420 = checkCompatibility(b420.pcCase, b420.cooler, b420.gpu, evaluateRadiatorMounts(b420.pcCase, lf420, false), cfg420.aioZone);
+  check('LF3 420 in O11 Vision → aioZone null, no radiator bound, all mounts greyed (size unsupported)', cfg420.aioZone === null && !t420.aio_bound && evaluateRadiatorMounts(b420.pcCase, lf420, false).every((o) => !o.available && o.reason === 'size_unsupported'));
+  check('LF3 420 in O11 → danger compat.aio_no_mount + diag.aio_not_mounted', compat420.some((i) => i.code === 'compat.aio_no_mount' && i.severity === 'danger') && t420.diagnostics.some((d) => d.code === 'diag.aio_not_mounted' && d.severity === 'danger'));
+  const g420 = buildGeometry(b420.pcCase, b420.cooler, b420.gpu, cfg420.aioZone, cfg420.topGlass);
+  check('unbound AIO geometry: pump block drawn, radiator null (no crash in renderer path)', g420.cooler.kind === 'aio' && g420.radiator === null);
+  const evoCfg = sanitizeConfig({ ...createDefaultConfig(data), caseId: 'lian_li_o11_dynamic_evo_xl', coolerId: 'arctic_lf3_420', load: 'gaming' }, data);
+  const evoT = computeThermal({ ...resolveBuild(data, evoCfg), config: evoCfg });
+  check('EVO XL + LF3 420 → binds top_1..3 & produces radiator CFM', evoCfg.aioZone === 'top' && evoT.aio_bound && evoT.fans.filter((f) => f.is_radiator).length === 3 && evoT.radiator_cfm > 40);
+  console.log(`    EVO XL + LF3 420: CPU ${evoT.cpu_temp_c.toFixed(1)}°C GPU ${evoT.gpu_temp_c.toFixed(1)}°C rad ${evoT.radiator_cfm.toFixed(1)} CFM · O11 unbound: CPU ${t420.cpu_temp_c.toFixed(1)}°C (${compat420.map((i) => i.code).join(',')})`);
+
+  // --- Pure Loop 2 280: fits everywhere except NZXT H6 Flow ----------------
+  const pl280 = getCooler('bequiet_pure_loop_2_280') as AioCooler;
+  const mountableIn = data.cases.filter((c) => evaluateRadiatorMounts(c, pl280, false).some((o) => o.available)).map((c) => c.id);
+  check('Pure Loop 280 mountable in 19/20 cases (only NZXT H6 Flow lacks a 280 mm mount)', mountableIn.length === 19 && !mountableIn.includes('nzxt_h6_flow'));
+  const h6Pl = sanitizeConfig({ ...createDefaultConfig(data), caseId: 'nzxt_h6_flow', coolerId: 'bequiet_pure_loop_2_280' }, data);
+  const h6PlT = computeThermal({ ...resolveBuild(data, h6Pl), config: h6Pl });
+  check('H6 Flow + Pure Loop 280 → flagged as unmountable (aioZone null + diagnostic)', h6Pl.aioZone === null && !h6PlT.aio_bound && h6PlT.diagnostics.some((d) => d.code === 'diag.aio_not_mounted'));
+
+  // --- New case / cooler / GPU spot checks ---------------------------------
+  const ap201 = getCase('asus_prime_ap201')!;
+  const ak400 = getCooler('deepcool_ak400') as AirCooler;
+  const apBad = checkCompatibility(ap201, ak400, data.gpus.find((g) => g.id === 'rtx_5090')!, [], null);
+  check('ASUS Prime AP201 + RTX 5090 (355 > 338) → red GPU length danger (+17 mm)', apBad.some((i) => i.code === 'compat.gpu_length' && i.severity === 'danger' && i.params.over === 17));
+  const td500 = getCase('coolermaster_td500_mesh_v2')!;
+  const elite = getCooler('bequiet_dark_rock_elite') as AirCooler;
+  const tdCompat = checkCompatibility(td500, elite, data.gpus.find((g) => g.id === 'rtx_4070')!, [], null);
+  check('TD500 Mesh V2 + Dark Rock Elite (168 > 165) → yellow height warning (+3 mm)', tdCompat.some((i) => i.code === 'compat.cooler_height' && i.severity === 'warning' && i.params.over === 3));
+  const northXl = getCase('fractal_design_north_xl')!;
+  const lf3 = getCooler('arctic_lf3_360') as AioCooler;
+  const nxOpts = evaluateRadiatorMounts(northXl, lf3, false);
+  check('North XL + LF3 360 → top is conflict (+3 vs 60), front is clean → default front', getMountOption(nxOpts, 'top')!.status === 'conflict' && pickDefaultMountZone(nxOpts, lf3) === 'front');
+
+  const { cfg: cfgNew, thermal: tNew } = make({ caseId: 'corsair_4000d_airflow', coolerId: 'noctua_nh_d15', gpuId: 'rx_7900_xtx', cpuId: 'amd_7800x3d', load: 'stress', ambientC: 24 });
+  check('4000D + NH-D15 + 7800X3D + RX 7900 XTX stress → finite & under Tj limits', tNew.cpu_temp_c < 89 && tNew.gpu_temp_c < 110);
+  check('4000D + RX 7900 XTX (287 ≤ 360) → no compatibility issues', checkCompatibility(resolveBuild(data, cfgNew).pcCase, resolveBuild(data, cfgNew).cooler, resolveBuild(data, cfgNew).gpu, [], null).length === 0);
+  tempFormulaCheck('4000D + NH-D15 + 7900 XTX', cfgNew, tNew);
+  console.log(`    4000D + NH-D15 + 7800X3D + 7900 XTX stress: CPU ${tNew.cpu_temp_c.toFixed(1)}°C GPU ${tNew.gpu_temp_c.toFixed(1)}°C intake ${tNew.total_intake_cfm.toFixed(1)} exhaust ${tNew.total_exhaust_cfm.toFixed(1)} · diag=${tNew.diagnostics.map((d) => `${d.code}:${d.severity}`).join(', ')}`);
+}
+
+// ===========================================================================
+section('17. Dust ingress index & fan-setup advisor');
+{
+  const defaultT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  check('positive pressure default → low dust (8/100, no gap leak)', defaultT.dust_level === 'low' && defaultT.dust_index === 8 && defaultT.gap_leak_cfm === 0);
+
+  const offFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'none' as const, rpm_pct: 0 }]));
+  const noneCfg = sanitizeConfig({ ...defaultCfg, fans: offFans, aioRpmPct: 0 }, data);
+  const noneB = resolveBuild(data, noneCfg);
+  const noneT = computeThermal({ ...noneB, config: noneCfg });
+  check('no airflow → dust index 15 (natural settling, low)', noneT.dust_index === 15 && noneT.dust_level === 'low' && noneT.gap_leak_cfm === 0);
+
+  const allExFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'exhaust' as const, rpm_pct: 70 }]));
+  const negCfg = sanitizeConfig({ ...defaultCfg, fans: allExFans, aioFanMode: 'exhaust', aioRpmPct: 70 }, data);
+  const negB = resolveBuild(data, negCfg);
+  const negT = computeThermal({ ...negB, config: negCfg });
+  check('all-exhaust negative pressure → high dust (≥90) with full gap leak', negT.dust_level === 'high' && negT.dust_index >= 90 && Math.abs(negT.gap_leak_cfm - negT.total_exhaust_cfm) < 1e-9);
+
+  // partially negative: O11 with side/bottom/rear off, AIO top exhaust 100% and 2 side intakes 70% → some gap leak
+  const partialCfg = sanitizeConfig(
+    {
+      ...defaultCfg,
+      aioZone: 'top',
+      aioFanMode: 'exhaust',
+      aioRpmPct: 100,
+      fans: {
+        ...offFans,
+        side_1: { state: 'intake', rpm_pct: 70 },
+        side_2: { state: 'intake', rpm_pct: 70 },
+        rear_1: { state: 'exhaust', rpm_pct: 70 },
+      },
+    },
+    data,
+  );
+  const partialT = computeThermal({ ...resolveBuild(data, partialCfg), config: partialCfg });
+  console.log(`    dust: default ${defaultT.dust_index}/100 · no fans ${noneT.dust_index}/100 · all-exhaust ${negT.dust_index}/100 (leak ${negT.gap_leak_cfm.toFixed(1)} CFM) · partial ${partialT.pressure} ${partialT.dust_index}/100 (${partialT.dust_level}, leak ${partialT.gap_leak_cfm.toFixed(1)} CFM)`);
+  check('partial negative pressure gives moderate dust (between default & all-exhaust)', partialT.pressure === 'negative' && partialT.dust_level === 'moderate' && partialT.dust_index > defaultT.dust_index && partialT.dust_index < negT.dust_index);
+
+  // ---- Advisor: default O11 build ----
+  const defB = resolveBuild(data, defaultCfg);
+  const advDefault = adviseFanConfigs({ ...defB, config: defaultCfg }, defaultT);
+  const fmtAdvice = (arr: ReturnType<typeof adviseFanConfigs>): string =>
+    arr.map((s) => `${s.id} [${s.changes.map((c) => c.type + ':' + ('slotId' in c ? c.slotId : '')).join(',')}] ΔCPU ${s.delta_cpu.toFixed(2)} ΔGPU ${s.delta_gpu.toFixed(2)} Δdust ${s.delta_dust} imp ${s.improvement.toFixed(2)}`).join(' | ') || '(none — already optimal)';
+  console.log('    advisor default:', fmtAdvice(advDefault));
+  check('advisor returns 3–6 suggestions sorted by improvement', advDefault.length >= 3 && advDefault.length <= 6 && advDefault.every((s, i) => i === 0 || advDefault[i - 1].improvement >= s.improvement));
+  let predOk = true;
+  for (const s of advDefault) {
+    const t = computeThermal({ ...defB, config: s.nextConfig });
+    if (Math.abs(t.cpu_temp_c - s.predicted.cpu_temp_c) > 1e-9 || Math.abs(t.gpu_temp_c - s.predicted.gpu_temp_c) > 1e-9 || Math.abs(t.dust_index - s.predicted.dust_index) > 1e-9) predOk = false;
+    if (scoreThermal(t) - scoreThermal(defaultT) <= 0) predOk = false;
+  }
+  check('advisor predictions match re-simulation & every suggestion improves the objective', predOk && advDefault.length > 0);
+  check('advisor does not mutate the current config', defaultCfg.aioRpmPct === 70 && defaultCfg.fans.top_1.state === 'exhaust' && defaultCfg.fans.top_3.rpm_pct === 65);
+
+  // ---- Advisor: air cooler on O11 default fans (top-front exhaust stealing) ----
+  const airCfg = sanitizeConfig({ ...createDefaultConfig(data), coolerId: 'noctua_nh_d15_g2' }, data);
+  const airB = resolveBuild(data, airCfg);
+  const airT = computeThermal({ ...airB, config: airCfg });
+  const airAdvice = adviseFanConfigs({ ...airB, config: airCfg }, airT);
+  console.log('    advisor O11 + NH-D15 G2:', fmtAdvice(airAdvice));
+  check('O11 + NH-D15 G2: advisor offers suggestions that meaningfully lower CPU temp', airAdvice.length > 0 && airAdvice[0].delta_cpu < -0.3);
+  const applied = computeThermal({ ...airB, config: airAdvice[0].nextConfig });
+  check('applying the top suggestion lowers CPU temp & improves the overall objective', applied.cpu_temp_c < airT.cpu_temp_c && scoreThermal(applied) > scoreThermal(airT));
+
+  // ---- Advisor: all-exhaust (negative pressure, high dust) ----
+  const advNeg = adviseFanConfigs({ ...negB, config: negCfg }, negT);
+  console.log('    advisor all-exhaust:', fmtAdvice(advNeg));
+  check('all-exhaust: advisor proposes dust-reducing config (lower dust or big temp/pressure gain)', advNeg.length > 0 && advNeg[0].improvement > 0.5 && advNeg[0].delta_dust < 0);
+
+  // ---- Advisor: no fans at all ----
+  const advOff = adviseFanConfigs({ ...noneB, config: noneCfg }, noneT);
+  console.log('    advisor no fans:', fmtAdvice(advOff));
+  check('no fans: advisor suggests switching fans on (ΔCPU < −5°C, ΔGPU < −5°C)', advOff.length > 0 && advOff[0].delta_cpu < -5 && advOff[0].delta_gpu < -5);
+  const offApplied = computeThermal({ ...noneB, config: advOff[0].nextConfig });
+  check('applying no-fan suggestion brings temps far below throttling limits', offApplied.cpu_temp_c < 90 && offApplied.gpu_temp_c < 85);
+
+  // ---- Advisor: side-intake radiator heating GPU (RTX 5090 stress) ----
+  const sideCfg = sanitizeConfig({ ...defaultCfg, aioZone: 'side', aioFanMode: 'intake', aioRpmPct: 70, gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress' }, data);
+  const sideB = resolveBuild(data, sideCfg);
+  const sideT = computeThermal({ ...sideB, config: sideCfg });
+  const sideAdv = adviseFanConfigs({ ...sideB, config: sideCfg }, sideT);
+  console.log('    advisor side-intake rad:', fmtAdvice(sideAdv));
+  check('side-intake radiator: advisor offers valid suggestions with matching predictions', sideAdv.length > 0 && sideAdv.every((s) => {
+    const t = computeThermal({ ...sideB, config: s.nextConfig });
+    return s.improvement >= 0.2 && Math.abs(t.cpu_temp_c - s.predicted.cpu_temp_c) < 1e-9 && Math.abs(t.gpu_temp_c - s.predicted.gpu_temp_c) < 1e-9 && Math.abs(t.ram_temp_c - s.predicted.ram_temp_c) < 1e-9;
+  }));
+}
+
+// ===========================================================================
+section('18. Zonal heat balance (top / cpu / gpu / bottom) & heat-retention ρ');
+{
+  const defB = resolveBuild(data, defaultCfg);
+  const defT = computeThermal({ ...defB, config: defaultCfg });
+  const z = defT.zone_rises_c;
+  const meanZ = (z.top + z.cpu + z.gpu + z.bottom) / 4;
+  check('4 zones solved (all finite, ≥ 0)', [z.top, z.cpu, z.gpu, z.bottom].every((v) => Number.isFinite(v) && v >= 0));
+  check('dT_bulk_c = mean of the four zone rises', Math.abs(meanZ - defT.dT_bulk_c) < 1e-9);
+  check('hot air pools above: top & GPU zones warmer than bottom zone', z.top > z.bottom && z.gpu > z.bottom);
+  check('AIO top exhaust breathes top-zone air: CPU intake = top-zone rise (ρ=0)', Math.abs(defT.dT_cpu_intake_c - z.top) < 1e-9 && defT.recirculation_ratio === 0);
+  check('GPU intake = GPU-zone rise', Math.abs(defT.dT_gpu_intake_c - z.gpu) < 1e-9);
+  console.log(`    default zones (°C above ambient): top ${z.top.toFixed(2)} · cpu ${z.cpu.toFixed(2)} · gpu ${z.gpu.toFixed(2)} · bottom ${z.bottom.toFixed(2)} · mean ${meanZ.toFixed(2)} · rho ${(defT.recirculation_ratio * 100).toFixed(1)}%`);
+
+  // GPU flow-through heats the CPU/top zone: 5090 stress top-exhaust radiator
+  const topRadT = make({ coolerId: 'arctic_lf3_360', gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', aioZone: 'top', aioFanMode: 'exhaust' }).thermal;
+  check('5090 stress: GPU flow-through heats the top-zone radiator air (≥ 2°C)', topRadT.gpu_plume_to_cpu_c >= 2.0 && topRadT.zone_rises_c.top > defT.zone_rises_c.top);
+
+  // ---- Heat retention: top intake blowing down (the screenshot scenario) ----
+  let ant = changeCase(createDefaultConfig(data), data, 'antec_c5_argb');
+  ant = changeCooler(ant, data, 'noctua_nh_d15_g2');
+  const caseFans: Record<string, { state: FanState; rpm_pct: number }> = {};
+  const fanMap: Record<string, [FanState, number]> = {
+    top_1: ['intake', 80],
+    top_2: ['intake', 80],
+    top_3: ['none', 0],
+    side_1: ['intake', 90],
+    side_2: ['intake', 90],
+    side_3: ['intake', 90],
+    bot_1: ['intake', 90],
+    bot_2: ['intake', 90],
+    bot_3: ['intake', 90],
+    rear_1: ['exhaust', 95],
+    rear_2: ['none', 0],
+  };
+  for (const slot of getCase('antec_c5_argb')!.fan_slots) {
+    const [state, rpm] = fanMap[slot.id];
+    caseFans[slot.id] = { state, rpm_pct: rpm };
+  }
+  const topIntakeCfg = sanitizeConfig(
+    { ...ant, gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'gaming', airDirection: 'left_to_right', fans: caseFans },
+    data,
+  );
+  const topIntakeB = resolveBuild(data, topIntakeCfg);
+  const topIntakeT = computeThermal({ ...topIntakeB, config: topIntakeCfg });
+  console.log(
+    `    top-intake scenario: CPU ${topIntakeT.cpu_temp_c.toFixed(1)}°C GPU ${topIntakeT.gpu_temp_c.toFixed(1)}°C rho ${(topIntakeT.recirculation_ratio * 100).toFixed(1)}% (top ${(topIntakeT.recirculation_breakdown.top_intake * 100).toFixed(1)}%, stagnation ${(topIntakeT.recirculation_breakdown.stagnation * 100).toFixed(1)}%) extra +${topIntakeT.retention_extra_c.toFixed(2)}°C`,
+  );
+  check('top intakes 80% ≈ 20% of total intake → ρ ≈ 19.8% from top-down share only', Math.abs(topIntakeT.recirculation_ratio - 0.1984) < 0.005 && Math.abs(topIntakeT.recirculation_breakdown.top_intake - topIntakeT.recirculation_ratio) < 1e-9 && topIntakeT.recirculation_breakdown.stagnation === 0);
+  check('retention adds extra intake rise (≈ +0.55°C)', topIntakeT.retention_extra_c > 0.4 && topIntakeT.retention_extra_c < 0.8);
+  check('diag.heat_retention_top warning raised (warn, pct=20)', topIntakeT.diagnostics.some((d) => d.code === 'diag.heat_retention_top' && d.severity === 'warn' && d.params?.pct === 20));
+
+  const topIntakeAdv = adviseFanConfigs({ ...topIntakeB, config: topIntakeCfg }, topIntakeT);
+  console.log('    top-intake advisor:', topIntakeAdv.map((s) => `${s.id} ΔCPU ${s.delta_cpu.toFixed(2)} ΔGPU ${s.delta_gpu.toFixed(2)} imp ${s.improvement.toFixed(2)}`).join(' | ') || '(none)');
+  const fixTop = topIntakeAdv.find(
+    (s) =>
+      s.changes.some((c) => c.type === 'state' && c.slotId === 'top_1' && c.to !== 'intake') &&
+      s.changes.some((c) => c.type === 'state' && c.slotId === 'top_2' && c.to !== 'intake'),
+  );
+  check('advisor proposes fixing the top-down intakes (off / exhaust)', !!fixTop);
+  if (fixTop) {
+    const fixedT = computeThermal({ ...topIntakeB, config: fixTop.nextConfig });
+    check('fixing top intakes removes retention (ρ = 0), heat-retention diagnostic gone & GPU cools', fixedT.recirculation_ratio === 0 && !fixedT.diagnostics.some((d) => d.code === 'diag.heat_retention_top') && fixedT.gpu_temp_c < topIntakeT.gpu_temp_c);
+    check('advisor prediction for the top-intake fix matches re-simulation', Math.abs(fixedT.cpu_temp_c - fixTop.predicted.cpu_temp_c) < 1e-9 && Math.abs(fixedT.gpu_temp_c - fixTop.predicted.gpu_temp_c) < 1e-9);
+  }
+  const topOffCfg = sanitizeConfig({ ...topIntakeCfg, fans: { ...topIntakeCfg.fans, top_1: { state: 'none', rpm_pct: 0 }, top_2: { state: 'none', rpm_pct: 0 } } }, data);
+  const topOffT = computeThermal({ ...topIntakeB, config: topOffCfg });
+  check('same build with top fans off → ρ 0, no retention diagnostic, GPU/CPU cooler than top-intake', topOffT.recirculation_ratio === 0 && !topOffT.diagnostics.some((d) => d.code === 'diag.heat_retention_top') && topOffT.gpu_temp_c < topIntakeT.gpu_temp_c && topOffT.cpu_temp_c <= topIntakeT.cpu_temp_c);
+
+  // ---- Stagnation retention (low exchange, no top intake) ----
+  const lowCfg = sanitizeConfig(
+    {
+      ...createDefaultConfig(data),
+      coolerId: 'noctua_nh_d15_g2',
+      fans: {
+        ...Object.fromEntries(getCase('lian_li_o11_vision_compact')!.fan_slots.map((s) => [s.id, { state: 'none' as FanState, rpm_pct: 0 }])),
+        side_1: { state: 'intake', rpm_pct: 25 },
+        rear_1: { state: 'exhaust', rpm_pct: 30 },
+      },
+    },
+    data,
+  );
+  const lowT = computeThermal({ ...resolveBuild(data, lowCfg), config: lowCfg });
+  console.log(`    low-exchange: E ${lowT.effective_exchange_cfm.toFixed(1)} CFM · rho ${(lowT.recirculation_ratio * 100).toFixed(1)}% (stagnation ${(lowT.recirculation_breakdown.stagnation * 100).toFixed(1)}%) · extra +${lowT.retention_extra_c.toFixed(2)}°C · diag=${lowT.diagnostics.map((d) => d.code).join(',')}`);
+  check('low exchange with no top intake → stagnation retention (ρ ≈ 6–8%, general heat-retention diagnostic)', lowT.recirculation_breakdown.top_intake === 0 && lowT.recirculation_ratio > 0.05 && lowT.recirculation_ratio < 0.08 && lowT.diagnostics.some((d) => d.code === 'diag.heat_retention' && d.severity === 'warn'));
+  check('stagnation retention raises intake temperature (extra > 0.05°C)', lowT.retention_extra_c > 0.05);
+}
+
+// ===========================================================================
+section('19. Estimated RAM temperature & expanded advisor choices');
+{
+  const defB = resolveBuild(data, defaultCfg);
+  const defT = computeThermal({ ...defB, config: defaultCfg });
+  check('default build: RAM temp estimated in a plausible range (26–32°C) & rise = temp − ambient', defT.ram_temp_c > 26 && defT.ram_temp_c < 32 && Math.abs(defT.ram_rise_c - (defT.ram_temp_c - 24)) < 1e-9);
+  const warmer = computeThermal({ ...defB, config: { ...defaultCfg, ambientC: 30 } });
+  check('ambient +6°C → RAM temp +6°C', Math.abs(warmer.ram_temp_c - defT.ram_temp_c - 6) < 1e-9);
+
+  const evalCfg = (cfg: SimConfig): ThermalResult => {
+    const b = resolveBuild(data, cfg);
+    return computeThermal({ ...b, config: cfg });
+  };
+  const airCfg = sanitizeConfig({ ...createDefaultConfig(data), coolerId: 'noctua_nh_d15_g2' }, data);
+  const airB = resolveBuild(data, airCfg);
+  const r2l = evalCfg(sanitizeConfig({ ...airCfg, airDirection: 'right_to_left' }, data));
+  const l2r = evalCfg(sanitizeConfig({ ...airCfg, airDirection: 'left_to_right' }, data));
+  check('L→R tower exhaust heats RAM more than R→L (≥ +1°C)', l2r.ram_temp_c - r2l.ram_temp_c >= 1.0, `R2L ${r2l.ram_temp_c.toFixed(1)}°C vs L2R ${l2r.ram_temp_c.toFixed(1)}°C`);
+  const l2rStress = evalCfg(sanitizeConfig({ ...airCfg, airDirection: 'left_to_right', cpuId: 'intel_i9_14900k', load: 'stress' }, data));
+  const r2lStress = evalCfg(sanitizeConfig({ ...airCfg, airDirection: 'right_to_left', cpuId: 'intel_i9_14900k', load: 'stress' }, data));
+  check('14900K stress: L→R RAM ≥ R→L + 3°C (CPU exhaust stream over DIMMs)', l2rStress.ram_temp_c - r2lStress.ram_temp_c >= 3.0, `${r2lStress.ram_temp_c.toFixed(1)} vs ${l2rStress.ram_temp_c.toFixed(1)}`);
+
+  const offFans = Object.fromEntries(Object.keys(defaultCfg.fans).map((id) => [id, { state: 'none' as const, rpm_pct: 0 }]));
+  const noFanCfg = sanitizeConfig({ ...airCfg, airDirection: 'left_to_right', cpuId: 'intel_i9_14900k', load: 'stress', fans: offFans, aioRpmPct: 0 }, data);
+  const noFanT = evalCfg(noFanCfg);
+  check('no airflow + hot L→R CPU: RAM hits 95°C cap & diag.ram_hot danger raised', noFanT.ram_temp_c === 95 && noFanT.diagnostics.some((d) => d.code === 'diag.ram_hot' && d.severity === 'danger'));
+  console.log(`    RAM estimates: default ${defT.ram_temp_c.toFixed(1)}°C · NH-D15 R→L gaming ${r2l.ram_temp_c.toFixed(1)}°C · L→R gaming ${l2r.ram_temp_c.toFixed(1)}°C · L→R 14900K stress ${l2rStress.ram_temp_c.toFixed(1)}°C · no-fan stress ${noFanT.ram_temp_c.toFixed(1)}°C`);
+
+  // ---- Expanded advisor: up to 6 options, ≥ 3 for typical builds, incl. preset:max ----
+  const defAdv = adviseFanConfigs({ ...defB, config: defaultCfg }, defT);
+  check('default build offers at least 3 advisor choices (≤ 6)', defAdv.length >= 3 && defAdv.length <= 6, `${defAdv.length}: ${defAdv.map((s) => s.id).join(', ')}`);
+  const pm = defAdv.find((s) => s.id === 'preset:max');
+  check('preset:max ("max cooling") offered with headline & hidden change list', !!pm && pm.headlineKey === 'advice.headline.max' && pm.hideChanges === true);
+  if (pm) {
+    const pmT = computeThermal({ ...defB, config: pm.nextConfig });
+    const activeNonRad = pmT.fans.filter((f) => !f.disabled && !f.is_radiator && f.state !== 'none');
+    check('preset:max sets every active editable fan & AIO to 100% and matches prediction', activeNonRad.every((f) => f.rpm_pct === 100) && pm.nextConfig.aioRpmPct === 100 && Math.abs(pmT.cpu_temp_c - pm.predicted.cpu_temp_c) < 1e-9 && Math.abs(pmT.ram_temp_c - pm.predicted.ram_temp_c) < 1e-9);
+  }
+  const airAdv = adviseFanConfigs({ ...airB, config: airCfg }, computeThermal({ ...airB, config: airCfg }));
+  check('O11 + NH-D15 G2 also offers ≥ 3 choices', airAdv.length >= 3, airAdv.map((s) => s.id).join(', '));
+  const antCfg = changeCooler(changeCase(createDefaultConfig(data), data, 'antec_c5_argb'), data, 'noctua_nh_d15_g2');
+  const antAdv = adviseFanConfigs({ ...resolveBuild(data, antCfg), config: antCfg }, computeThermal({ ...resolveBuild(data, antCfg), config: antCfg }));
+  check('Antec C5 + NH-D15 G2 also offers ≥ 3 choices', antAdv.length >= 3, antAdv.map((s) => s.id).join(', '));
+  check('all advisor suggestions carry RAM prediction & delta fields', [...defAdv, ...airAdv, ...antAdv].every((s) => Number.isFinite(s.predicted.ram_temp_c) && Number.isFinite(s.delta_ram)));
+  console.log('    advisor options: default [' + defAdv.map((s) => s.id).join(' | ') + '] · O11+NH-D15 [' + airAdv.map((s) => s.id).join(' | ') + '] · Antec+NH-D15 [' + antAdv.map((s) => s.id).join(' | ') + ']');
+}
+
+// ===========================================================================
+section('20. Exhaust capture shape, exhaust suction & diffusing heat field');
+{
+  // Reproduce the reported scenario: Antec C5 + 9800X3D + dual-tower air cooler L→R + RTX 5090 stress,
+  // top_1/top_2 exhaust 100%, top_3 none, side/bottom intake 100%, rear_1 intake 100%.
+  let cfg = changeCase(createDefaultConfig(data), data, 'antec_c5_argb');
+  cfg = changeCooler(cfg, data, 'noctua_nh_d15_g2');
+  const antFans: Record<string, { state: FanState; rpm_pct: number }> = {};
+  for (const s of getCase('antec_c5_argb')!.fan_slots) antFans[s.id] = { state: 'none', rpm_pct: 0 };
+  for (const id of ['top_1', 'top_2']) antFans[id] = { state: 'exhaust', rpm_pct: 100 };
+  for (const id of ['side_1', 'side_2', 'side_3', 'bot_1', 'bot_2', 'bot_3', 'rear_1']) antFans[id] = { state: 'intake', rpm_pct: 100 };
+  cfg = sanitizeConfig({ ...cfg, gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', ambientC: 27, airDirection: 'left_to_right', fans: antFans }, data);
+  const b = resolveBuild(data, cfg);
+  const geo = buildGeometry(b.pcCase, b.cooler, b.gpu, cfg.aioZone, cfg.topGlass);
+  const thermal = computeThermal({ ...b, config: cfg });
+  const field = buildFlowField({ geo, thermal, pcCase: b.pcCase, cooler: b.cooler, gpu: b.gpu, config: cfg });
+  const sim = new AirflowSimulation();
+  sim.setModel({ geo, thermal, pcCase: b.pcCase, cooler: b.cooler, gpu: b.gpu, config: cfg });
+
+  const top2 = geo.fans.find((f) => f.id === 'top_2')!;
+  let probeSum = 0;
+  let samples = 0;
+  let maxInProbe = 0;
+  for (let i = 0; i < 300; i++) {
+    sim.step(1 / 60);
+    if (i >= 120 && i % 15 === 0) {
+      const y0 = top2.cy + top2.ry + 0.025;
+      const y1 = top2.cy + top2.ry + 0.155;
+      const n = sim.particles.filter((p) => p.alive && Math.abs(p.x - top2.cx) <= top2.rx * 0.85 && p.y >= y0 && p.y <= y1).length;
+      probeSum += n;
+      samples++;
+      maxInProbe = Math.max(maxInProbe, n);
+    }
+  }
+  const avgProbe = probeSum / Math.max(1, samples);
+  const nearFace = sim.particles.filter((p) => p.alive && Math.abs(p.x - top2.cx) <= top2.rx * 0.8 && p.y > top2.cy + top2.ry + 0.005 && p.y < top2.cy + top2.ry + 0.05).length;
+  console.log(`    exhaust probe under top_2: avg ${avgProbe.toFixed(1)} · max ${maxInProbe} · near-face ${nearFace} · alive ${sim.particles.filter((p) => p.alive).length}`);
+  check('particles are visible right below the top-middle exhaust fan (avg ≥ 6, max ≥ 10)', avgProbe >= 6 && maxInProbe >= 10, `avg ${avgProbe.toFixed(1)} · max ${maxInProbe}`);
+  check('particles reach the fan face before being captured (near-face count > 0)', nearFace > 0, `${nearFace}`);
+  const vyAt = sampleFlow(field, top2.cx, top2.cy + 0.09)[1];
+  check('exhaust suction field pulls air upward toward the top fan (vy < -0.1 at 0.09 u below)', vyAt < -0.1, `vy=${vyAt.toFixed(2)}`);
+
+  // ---- Heat spread around GPU & cooler ----
+  const gRect = geo.gpu.rect;
+  const hBelow = sampleHeat(field, gRect.x + gRect.w * 0.5, gRect.y + gRect.h + 0.045);
+  const hLeft = sampleHeat(field, gRect.x - 0.035, gRect.y + gRect.h * 0.5);
+  const hRight = sampleHeat(field, gRect.x + gRect.w + 0.035, gRect.y + gRect.h * 0.5);
+  const hAbove = sampleHeat(field, gRect.x + gRect.w * 0.55, gRect.y - 0.06);
+  const cRect = geo.cooler.kind === 'air' ? geo.cooler.rect : null;
+  const hCoolerSide = cRect ? sampleHeat(field, cRect.x + cRect.w * 0.5, cRect.y + cRect.h + 0.04) : 0;
+  const hPlumeFar = cRect ? sampleHeat(field, cRect.x + cRect.w + 0.18, cRect.y + cRect.h * 0.55) : 0;
+  console.log(`    heat field: GPU below ${hBelow.toFixed(2)} · left ${hLeft.toFixed(2)} · right ${hRight.toFixed(2)} · above ${hAbove.toFixed(2)} · cooler below ${hCoolerSide.toFixed(2)} · far plume ${hPlumeFar.toFixed(2)}`);
+  check('GPU heat spreads below, beside and above the card (all > 0.08)', hBelow > 0.08 && hLeft > 0.08 && hRight > 0.08 && hAbove > 0.15);
+  check('CPU cooler heat wraps around the tower & widens downstream (> 0.08)', hCoolerSide > 0.08 && hPlumeFar > 0.08);
+
+  const outsideWarm = sim.particles.filter((p) => {
+    if (!p.alive || p.heat <= 0.35) return false;
+    const inGpu = p.x > gRect.x && p.x < gRect.x + gRect.w && p.y > gRect.y && p.y < gRect.y + gRect.h;
+    const inCooler = !!cRect && p.x > cRect.x && p.x < cRect.x + cRect.w && p.y > cRect.y && p.y < cRect.y + cRect.h;
+    return !inGpu && !inCooler;
+  }).length;
+  const warmTotal = sim.particles.filter((p) => p.alive && p.heat > 0.35).length;
+  check('warm particles exist outside the GPU/cooler rectangles (heat carried into surrounding air: ≥ 25)', outsideWarm >= 25, `outsideWarm=${outsideWarm} / warmTotal=${warmTotal}`);
+  const t0 = performance.now();
+  buildFlowField({ geo, thermal, pcCase: b.pcCase, cooler: b.cooler, gpu: b.gpu, config: cfg });
+  const fieldMs = performance.now() - t0;
+  check('diffused field build still < 10 ms', fieldMs < 10, `${fieldMs.toFixed(2)} ms`);
+}
+
+// ===========================================================================
+section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tracer');
+{
+  const buildCfd = (cfg: SimConfig, rows: number) => {
+    const build = resolveBuild(data, cfg);
+    const thermal = computeThermal({ ...build, config: cfg });
+    const geo = buildGeometry(build.pcCase, build.cooler, build.gpu, cfg.aioZone, cfg.topGlass);
+    const mask = buildCfdMask(geo, thermal, build.pcCase, build.cooler, build.gpu, cfg, { rows });
+    return { ...build, thermal, geo, mask };
+  };
+  const cellAt = (mask: CfdMask, x: number, y: number): number => {
+    const i = Math.min(mask.cols - 1, Math.max(0, Math.floor((x / mask.aspect) * mask.cols)));
+    const j = Math.min(mask.rows - 1, Math.max(0, Math.floor(y * mask.rows)));
+    return j * mask.cols + i;
+  };
+  const ringOpen = (mask: CfdMask): { top: number; bottom: number; left: number; right: number; any: number } => {
+    let top = 0;
+    let bottom = 0;
+    let left = 0;
+    let right = 0;
+    let any = 0;
+    for (let k = 0; k < mask.open.length; k++) any += mask.open[k];
+    for (let i = 0; i < mask.cols; i++) {
+      top += mask.open[i];
+      bottom += mask.open[(mask.rows - 1) * mask.cols + i];
+    }
+    for (let j = 0; j < mask.rows; j++) {
+      left += mask.open[j * mask.cols];
+      right += mask.open[j * mask.cols + mask.cols - 1];
+    }
+    return { top, bottom, left, right, any };
+  };
+  /** Advective heat flux theta·(u·n) leaving through open boundary cells (lattice units). */
+  const outletFlux = (mask: CfdMask, solver: CpuLbmSolver): { top: number; left: number; net: number } => {
+    let top = 0;
+    let left = 0;
+    let net = 0;
+    for (let i = 0; i < mask.cols; i++) {
+      if (mask.open[i]) top += solver.theta[i] * solver.uy[i]; // top row: lattice +y points out
+      const b = (mask.rows - 1) * mask.cols + i;
+      if (mask.open[b]) net += solver.theta[b] * -solver.uy[b];
+    }
+    for (let j = 0; j < mask.rows; j++) {
+      if (mask.open[j * mask.cols]) {
+        const f = solver.theta[j * mask.cols] * -solver.ux[j * mask.cols];
+        left += f;
+        net += f;
+      }
+      const r = j * mask.cols + mask.cols - 1;
+      if (mask.open[r]) net += solver.theta[r] * solver.ux[r];
+    }
+    net += top;
+    return { top, left, net };
+  };
+
+  // ---- 21a. Mask builder: geometry, solids, vents, porous GPU, heat sources & fan directions ----
+  const defScene = buildCfd(defaultCfg, 72);
+  const mask = defScene.mask;
+  const geo = defScene.geo;
+  const ring = ringOpen(mask);
+  check('mask grid follows case aspect ratio (72 rows)', mask.rows === 72 && mask.cols === Math.round(72 * geo.aspect), `${mask.cols}×${mask.rows}`);
+  check('fan slots open the matching case walls (top, bottom, rear, front/side)', ring.top > 10 && ring.bottom > 10 && ring.left > 5 && ring.right > 5, JSON.stringify(ring));
+
+  const glassScene = buildCfd(sanitizeConfig({ ...defaultCfg, topGlass: true }, data), 72);
+  const glassRing = ringOpen(glassScene.mask);
+  check('glass-top mode closes every top vent cell (0 open on top ring) while side/bottom stay open', glassRing.top === 0 && glassRing.any > 50, `glass top=${glassRing.top} any=${glassRing.any}`);
+
+  if (geo.cooler.kind === 'aio') {
+    const p = geo.cooler.pump.rect;
+    check('AIO pump block is solid bounce-back (center cell)', mask.solid[cellAt(mask, p.x + p.w / 2, p.y + p.h / 2)] === 1);
+  }
+  if (geo.radiator) {
+    const rr = geo.radiator.rect;
+    const rk = cellAt(mask, rr.x + rr.w / 2, rr.y + rr.h / 2);
+    check('bound AIO radiator releases CPU heat into the air (heat at radiator center, not solid)', mask.heat[rk] > 0 && mask.solid[rk] === 0, `heat=${mask.heat[rk].toFixed(4)}`);
+  }
+  const gr = geo.gpu.rect;
+  const gk = cellAt(mask, gr.x + gr.w / 2, gr.y + gr.h / 2);
+  const rearGk = cellAt(mask, gr.x + gr.w * 0.05, gr.y + gr.h / 2);
+  check('GPU is a porous heat source (fluid, heated, anisotropic drag: sideways >> through-flow)', mask.solid[gk] === 0 && mask.heat[gk] > 0 && mask.dragX[gk] > mask.dragY[gk] && mask.dragY[gk] >= 0.02, `heat=${mask.heat[gk].toFixed(4)} dragX=${mask.dragX[gk].toFixed(3)} dragY=${mask.dragY[gk].toFixed(3)}`);
+  check('GPU bracket side is more open than the fin stack (rear drag < center dragX)', mask.dragX[rearGk] < mask.dragX[gk], `${mask.dragX[rearGk].toFixed(3)} < ${mask.dragX[gk].toFixed(3)}`);
+  let countedHeatCells = 0;
+  for (let k = 0; k < mask.heat.length; k++) if (mask.heat[k] > 0) countedHeatCells++;
+  const expectedW = defScene.gpu.power_w[defaultCfg.load] * (1 - defScene.gpu.thermal_spec.rear_bracket_exhaust_ratio) + defScene.cpu.power_w[defaultCfg.load];
+  check('heat accounting: mask.heatCells matches scan and totalHeatInput = GPU air share + CPU power', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
+
+  const fanVis = (id: string) => geo.fans.find((f) => f.id === id)!;
+  const topVis = fanVis('top_2');
+  const botVis = fanVis('bot_2');
+  const sideVis = fanVis('side_2');
+  const rearVis = fanVis('rear_1');
+  const topFk = cellAt(mask, topVis.cx, topVis.cy);
+  const botFk = cellAt(mask, botVis.cx, botVis.cy);
+  const sideFk = cellAt(mask, sideVis.cx, sideVis.cy);
+  const rearFk = cellAt(mask, rearVis.cx, rearVis.cy);
+  check('fan forcing directions in the mask: top exhaust ↑, bottom intake ↑, side intake ←, rear exhaust ←',
+    mask.fanK[topFk] > 0 && mask.fanUy[topFk] > 0 &&
+    mask.fanK[botFk] > 0 && mask.fanUy[botFk] > 0 &&
+    mask.fanK[sideFk] > 0 && mask.fanUx[sideFk] < 0 &&
+    mask.fanK[rearFk] > 0 && mask.fanUx[rearFk] < 0,
+    `top uy=${mask.fanUy[topFk].toFixed(3)} · bottom uy=${mask.fanUy[botFk].toFixed(3)} · side ux=${mask.fanUx[sideFk].toFixed(3)} · rear ux=${mask.fanUx[rearFk].toFixed(3)}`);
+
+  // Air cooler: tower heat + jet direction follows config.airDirection
+  const airR2L = buildCfd(sanitizeConfig({ ...changeCooler(defaultCfg, data, 'noctua_nh_d15_g2'), airDirection: 'right_to_left' }, data), 72);
+  const airL2R = buildCfd(sanitizeConfig({ ...changeCooler(defaultCfg, data, 'noctua_nh_d15_g2'), airDirection: 'left_to_right' }, data), 72);
+  const airCoolRect = airR2L.geo.cooler.kind === 'air' ? airR2L.geo.cooler.rect : null;
+  if (airCoolRect) {
+    const jk = cellAt(airR2L.mask, airCoolRect.x + airCoolRect.w / 2, airCoolRect.y + airCoolRect.h / 2);
+    const jk2 = cellAt(airL2R.mask, airCoolRect.x + airCoolRect.w / 2, airCoolRect.y + airCoolRect.h / 2);
+    check('air cooler: tower is heated & fan jet flips with airDirection (R→L negative, L→R positive)',
+      airR2L.mask.heat[jk] > 0 && airR2L.mask.fanK[jk] > 0 && airR2L.mask.fanUx[jk] < 0 && airL2R.mask.fanUx[jk2] > 0,
+      `R→L ux=${airR2L.mask.fanUx[jk].toFixed(3)} · L→R ux=${airL2R.mask.fanUx[jk2].toFixed(3)}`);
+  } else {
+    check('air cooler tower build (NH-D15 G2 in O11) resolves to air geometry', false);
+  }
+
+  const mask144 = buildCfd(defaultCfg, 144).mask;
+  const heatSum = (m: CfdMask) => m.heat.reduce((a, c) => a + c, 0);
+  const heatRatio = heatSum(mask) / heatSum(mask144);
+  check('heat input scales linearly with resolution (72/144 rows = 0.5 → WebGPU & CPU worker read the same temperature scale)',
+    Math.abs(heatRatio - 0.5) < 1e-3 && CFD_HEAT_REF_ROWS === 144 && CFD_HEAT_PER_WATT > 0,
+    `ratio=${heatRatio.toFixed(5)}`);
+
+  // ---- 21b. Synthetic closed cavity: mass conservation + Boussinesq natural convection ----
+  const cavity = (): CfdMask => {
+    const c = 24;
+    const n = c * c;
+    const solid = new Uint8Array(n);
+    const hArr = new Float32Array(n);
+    for (let i = 0; i < c; i++) {
+      solid[i] = 1;
+      solid[(c - 1) * c + i] = 1;
+    }
+    for (let j = 0; j < c; j++) {
+      solid[j * c] = 1;
+      solid[j * c + c - 1] = 1;
+    }
+    // Heater near the floor (rows 18–19, cols 10–13)
+    for (let j = 18; j < 20; j++) for (let i = 10; i < 14; i++) hArr[j * c + i] = 0.06;
+    return {
+      cols: c, rows: c, aspect: 1, solid, open: new Uint8Array(n),
+      fanUx: new Float32Array(n), fanUy: new Float32Array(n), fanK: new Float32Array(n),
+      dragX: new Float32Array(n), dragY: new Float32Array(n), heat: hArr, cool: new Float32Array(n),
+      totalHeatInput: 0.48, heatCells: 8,
+    };
+  };
+  const cavityStats = (buoyancy: number) => {
+    const cm = cavity();
+    const solver = new CpuLbmSolver(cm, { buoyancy });
+    const massOf = (): number => {
+      let m = 0;
+      for (let idx = 0; idx < solver.n; idx++) {
+        if (cm.solid[idx]) continue;
+        for (let k = 0; k < 9; k++) m += solver.f[idx * 9 + k];
+      }
+      return m;
+    };
+    const m0 = massOf();
+    for (let i = 0; i < 700; i++) solver.step();
+    const m1 = massOf();
+    let uyAbove = 0;
+    let cnt = 0;
+    for (let j = 4; j < 9; j++) for (const i of [12, 13]) { uyAbove += solver.uy[j * cm.cols + i]; cnt++; }
+    let thUpper = 0;
+    let upperN = 0;
+    for (let j = 2; j < 7; j++) for (let i = 4; i < 20; i++) { const k = j * cm.cols + i; if (!cm.solid[k]) { thUpper += solver.theta[k]; upperN++; } }
+    return { massRel: Math.abs(m1 - m0) / m0, uyAbove: uyAbove / cnt, thUpper: thUpper / upperN, maxSpeed: solver.stats().maxSpeed, finite: quietNaNCheck(solver.rho) && quietNaNCheck(solver.theta) };
+  };
+  const buoyRun = cavityStats(DEFAULT_CFD_PARAMS.buoyancy);
+  const controlRun = cavityStats(0);
+  console.log(`    closed cavity: buoyant uy↑ ${buoyRun.uyAbove.toFixed(4)} · upper θ ${buoyRun.thUpper.toFixed(3)} · max|u| ${buoyRun.maxSpeed.toFixed(4)} · Δm/m ${buoyRun.massRel.toExponential(1)} | control uy↑ ${controlRun.uyAbove.toFixed(4)} · upper θ ${controlRun.thUpper.toFixed(3)}`);
+  check('closed-cavity LBM conserves mass (|Δm|/m < 1e-4) and stays finite with buoyancy forcing', buoyRun.finite && buoyRun.massRel < 1e-4 && buoyRun.massRel > 0);
+  check('Boussinesq buoyancy drives an upward plume above the heater (hot air rises; diffusion-only control has zero flow)',
+    buoyRun.uyAbove > 0.001 && buoyRun.maxSpeed > 0.002 && controlRun.maxSpeed < 1e-6 && Math.abs(controlRun.uyAbove) < 1e-6);
+  check('convection carries more heat into the upper cavity than pure diffusion (+10% upper θ)', buoyRun.thUpper > controlRun.thUpper * 1.1, `${buoyRun.thUpper.toFixed(3)} vs ${controlRun.thUpper.toFixed(3)}`);
+
+  // ---- 21c. Real scenes: fan-driven through-flow vs buoyancy-only natural convection ----
+  const noFanMap: Record<string, { state: FanState; rpm_pct: number }> = {};
+  for (const s of defScene.pcCase.fan_slots) noFanMap[s.id] = { state: 'none', rpm_pct: 0 };
+  const noFanCfg = sanitizeConfig({ ...defaultCfg, fans: noFanMap, aioRpmPct: 0 }, data);
+  const CFD_ROWS = 64;
+  const CFD_STEPS = 1500;
+
+  const runScene = (cfg: SimConfig) => {
+    const sc = buildCfd(cfg, CFD_ROWS);
+    const solver = new CpuLbmSolver(sc.mask);
+    for (let i = 0; i < CFD_STEPS; i++) solver.step();
+    return { sc, solver };
+  };
+  const fanRun = runScene(defaultCfg);
+  const calmRun = runScene(noFanCfg);
+  const stFan = fanRun.solver.stats();
+  const stCalm = calmRun.solver.stats();
+  const fanMask = fanRun.sc.mask;
+  const calmMask = calmRun.sc.mask;
+  const fanFlux = outletFlux(fanMask, fanRun.solver);
+  const calmFlux = outletFlux(calmMask, calmRun.solver);
+  console.log(`    fans on: meanθ ${stFan.meanTheta.toFixed(2)} · max|u| ${stFan.maxSpeed.toFixed(3)} · vent flux ↑top ${fanFlux.top.toFixed(2)} net ${fanFlux.net.toFixed(2)}`);
+  console.log(`    no fans: meanθ ${stCalm.meanTheta.toFixed(2)} · max|u| ${stCalm.maxSpeed.toFixed(3)} · vent flux ↑top ${calmFlux.top.toFixed(2)} net ${calmFlux.net.toFixed(2)}`);
+
+  const fanFinite = quietNaNCheck(fanRun.solver.rho) && quietNaNCheck(fanRun.solver.ux) && quietNaNCheck(fanRun.solver.uy) && quietNaNCheck(fanRun.solver.theta);
+  let boundsOk = true;
+  for (let k = 0; k < fanRun.solver.n; k++) {
+    if (fanMask.solid[k]) { if (fanRun.solver.ux[k] !== 0 || fanRun.solver.uy[k] !== 0) boundsOk = false; continue; }
+    if (fanRun.solver.rho[k] < 0.25 || fanRun.solver.rho[k] > 3 || fanRun.solver.theta[k] < 0) { boundsOk = false; break; }
+  }
+  check('default scene: finite fields, rho∈[0.25,3], θ≥0, solid cells exactly at rest, |u| ≤ uMax', fanFinite && boundsOk && stFan.maxSpeed <= DEFAULT_CFD_PARAMS.uMax + 1e-5 && stFan.maxSpeed > 0.02, `max|u|=${stFan.maxSpeed.toFixed(3)}`);
+
+  const gFan = fanRun.sc.geo;
+  const top2 = gFan.fans.find((f) => f.id === 'top_2')!;
+  const bot2 = gFan.fans.find((f) => f.id === 'bot_2')!;
+  const side2 = gFan.fans.find((f) => f.id === 'side_2')!;
+  const atCell = (solver: CpuLbmSolver, m: CfdMask, x: number, y: number) => {
+    const k = cellAt(m, x, y);
+    return { ux: solver.ux[k], uy: solver.uy[k], theta: solver.theta[k] };
+  };
+  const belowTop = atCell(fanRun.solver, fanMask, top2.cx, top2.cy + 0.08);
+  const aboveBot = atCell(fanRun.solver, fanMask, bot2.cx, bot2.cy - 0.08);
+  const frontSide = atCell(fanRun.solver, fanMask, side2.cx - side2.rx - 0.07, side2.cy);
+  check('fan-driven flow: top exhaust pulls air upward, bottom intake pushes air upward, side intake blows left',
+    belowTop.uy > 0.008 && aboveBot.uy > 0.005 && frontSide.ux < -0.008,
+    `below top uy=${belowTop.uy.toFixed(3)} · above bottom uy=${aboveBot.uy.toFixed(3)} · front of side ux=${frontSide.ux.toFixed(3)}`);
+  check('heat leaves through open vents: net outward advective flux > 0 (top + rear)', fanFlux.top > 0.15 && fanFlux.left > 0.15 && fanFlux.net > 0.3, `top=${fanFlux.top.toFixed(2)} left=${fanFlux.left.toFixed(2)} net=${fanFlux.net.toFixed(2)}`);
+
+  let calmFanK = 0;
+  for (let k = 0; k < calmMask.fanK.length; k++) calmFanK += calmMask.fanK[k];
+  const belowTopCalm = atCell(calmRun.solver, calmMask, top2.cx, top2.cy + 0.08);
+  check('no-fan state has zero fan forcing; buoyancy alone still drives upward flow below the top vent', calmFanK === 0 && stCalm.maxSpeed > 0.015 && belowTopCalm.uy > 0.004, `max|u|=${stCalm.maxSpeed.toFixed(3)} · below top uy=${belowTopCalm.uy.toFixed(3)}`);
+  check('natural convection still exports heat out of the top vents (outward flux > 0)', calmFlux.top > 0.08 && calmFlux.net > 0.08, `top=${calmFlux.top.toFixed(2)} net=${calmFlux.net.toFixed(2)}`);
+  check('fans remove heat: mean case temperature with fans is >20% lower than with all fans/AIO off', stCalm.meanTheta > stFan.meanTheta * 1.2, `${stFan.meanTheta.toFixed(2)} vs ${stCalm.meanTheta.toFixed(2)}`);
+
+  // ---- 21d. Snapshot packing (lattice → sim space) & CFD-driven particle tracer ----
+  const tiny = packCfdSnapshot(
+    2, 2, 1,
+    new Float32Array([0.1, 0, 0, 0]),
+    new Float32Array([0.2, 0, 0, 0]),
+    new Float32Array([-1, 0, CFD_HEAT_REF / 2, CFD_HEAT_REF * 4]),
+    CFD_VEL_TO_SIM,
+    CFD_HEAT_REF,
+    { steps: 1, maxSpeed: 0.2, maxTheta: CFD_HEAT_REF * 4, meanTheta: 1, backend: 'cpu', msPerStep: 1 },
+    new Uint8Array([1, 0, 0, 0]),
+  );
+  check('packCfdSnapshot: +uy(lattice up) → −vy(sim down), heat clamps to [0,1], solid mask passes through',
+    Math.abs(tiny.vx[0] - 0.1 * CFD_VEL_TO_SIM) < 1e-6 && Math.abs(tiny.vy[0] + 0.2 * CFD_VEL_TO_SIM) < 1e-6 &&
+    tiny.heat[0] === 0 && tiny.heat[1] === 0 && Math.abs(tiny.heat[2] - 0.5) < 1e-6 && tiny.heat[3] === 1 &&
+    tiny.solid instanceof Uint8Array && tiny.solid[0] === 1 && tiny.solid[1] === 0);
+
+  const fanStats = fanRun.solver.stats();
+  const packed = packCfdSnapshot(
+    fanRun.solver.cols, fanRun.solver.rows, fanRun.solver.aspect,
+    fanRun.solver.ux, fanRun.solver.uy, fanRun.solver.theta,
+    CFD_VEL_TO_SIM, CFD_HEAT_REF,
+    { steps: fanRun.solver.steps, ...fanStats, backend: 'cpu', msPerStep: 1 },
+    new Uint8Array(fanMask.solid),
+  );
+  const cfdField = { cols: packed.cols, rows: packed.rows, aspect: packed.aspect, vx: packed.vx, vy: packed.vy, heat: packed.heat, solid: packed.solid };
+  const pumpCell = cellAt(fanMask, gFan.cooler.kind === 'aio' ? gFan.cooler.pump.rect.x + gFan.cooler.pump.rect.w / 2 : 0.5 * fanMask.aspect, gFan.cooler.kind === 'aio' ? gFan.cooler.pump.rect.y + gFan.cooler.pump.rect.h / 2 : 0.5);
+  check('isSolidAt() recognises solid cells in the CFD snapshot & rejects fluid air cells',
+    isSolidAt(cfdField, (pumpCell % fanMask.cols + 0.5) * (fanMask.aspect / fanMask.cols), (Math.floor(pumpCell / fanMask.cols) + 0.5) / fanMask.rows) &&
+    !isSolidAt(cfdField, gFan.gpu.rect.x + gFan.gpu.rect.w / 2, gFan.gpu.rect.y + gFan.gpu.rect.h / 2));
+
+  const sim = new AirflowSimulation();
+  sim.setModel({ geo: gFan, thermal: fanRun.sc.thermal, pcCase: fanRun.sc.pcCase, cooler: fanRun.sc.cooler, gpu: fanRun.sc.gpu, config: defaultCfg });
+  sim.setExternalField(cfdField);
+  const prevPos = new Map<number, [number, number]>();
+  for (let i = 0; i < 300; i++) {
+    if (i === 299) {
+      sim.particles.forEach((p, idx) => { if (p.alive) prevPos.set(idx, [p.x, p.y]); });
+    }
+    sim.step(1 / 60);
+  }
+  const alive = sim.particles.filter((p) => p.alive);
+  const inSolid = alive.filter((p) => isSolidAt(cfdField, p.x, p.y)).length;
+  const warm = alive.filter((p) => p.heat > 0.25).length;
+  let moved = 0;
+  let tracked = 0;
+  sim.particles.forEach((p, idx) => {
+    const q = prevPos.get(idx);
+    if (!p.alive || !q) return;
+    tracked++;
+    if (Math.hypot(p.x - q[0], p.y - q[1]) > 0.0005) moved++;
+  });
+  console.log(`    CFD tracers: alive ${alive.length} · in solid ${inSolid} · warm(>0.25) ${warm} · moving ${moved}/${tracked}`);
+  check('CFD field drives particles: ≥240 stay alive, none sit inside solids, and ≥60% advect frame-to-frame', alive.length >= 240 && inSolid === 0 && tracked > 200 && moved / tracked >= 0.6, `${moved}/${tracked}`);
+  check('particles pick up heat from the CFD temperature field (≥40 warm tracers, heat carried outside GPU/cooler)', warm >= 40, `${warm} warm`);
+  sim.setExternalField(null);
+  check('setExternalField(null) restores the built-in heuristic field (no solid mask, fallback intact)', sim.field !== null && sim.field.solid === undefined && !sim.field.heat.some((h) => !Number.isFinite(h)));
+
+  // ---- 21e. All 20 case layouts: mask builds & solver runs cleanly ----
+  let cfdValid = 0;
+  const cfdFails: string[] = [];
+  for (const pcCase of data.cases) {
+    try {
+      const cfg = sanitizeConfig({ ...createDefaultConfig(data), caseId: pcCase.id, gpuId: 'rtx_5090', load: 'stress' }, data);
+      const sc = buildCfd(cfg, 48);
+      const solver = new CpuLbmSolver(sc.mask);
+      for (let i = 0; i < 12; i++) solver.step();
+      const st = solver.stats();
+      const finite = quietNaNCheck(solver.rho) && quietNaNCheck(solver.ux) && quietNaNCheck(solver.uy) && quietNaNCheck(solver.theta);
+      const openRing = ringOpen(sc.mask).any;
+      if (finite && openRing > 0 && sc.mask.heatCells > 0 && sc.mask.totalHeatInput > 0 && st.maxSpeed <= solver.params.uMax + 1e-5) cfdValid++;
+      else cfdFails.push(pcCase.id);
+    } catch (err) {
+      cfdFails.push(`${pcCase.id}:${String(err)}`);
+    }
+  }
+  check('all 20 case layouts build a valid CFD mask & run 12 LBM steps (finite, open vents, heat sources, |u|≤uMax)', cfdValid === 20, `${cfdValid}/20${cfdFails.length ? ' ' + cfdFails.join(',') : ''}`);
+}
+
+// ===========================================================================
+section('22. Launch package: SEO metadata, info pages, static assets & analytics');
+{
+  const root = process.cwd();
+  const pub = (name: string): string => resolve(root, 'public', name);
+  const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+
+  const pngSize = (file: string): { w: number; h: number } | null => {
+    try {
+      const buf = readFileSync(file);
+      if (buf.length < 24 || buf.toString('ascii', 1, 4) !== 'PNG' || buf.toString('ascii', 12, 16) !== 'IHDR') return null;
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    } catch {
+      return null;
+    }
+  };
+
+  // ---- Site configuration (single source of truth for domain + contact) ----
+  check(
+    'site config: https SITE_URL (no trailing slash), contact e-mail & OG image path',
+    /^https:\/\/[a-z0-9.-]+$/i.test(SITE_URL) &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(CONTACT_EMAIL) &&
+      OG_IMAGE_PATH === '/og-image.png' &&
+      siteUrl(OG_IMAGE_PATH) === `${SITE_URL}/og-image.png`,
+    `${SITE_URL} · ${CONTACT_EMAIL}`,
+  );
+  if (/@.*\.pages\.dev$/i.test(CONTACT_EMAIL)) {
+    console.log('    note: CONTACT_EMAIL still uses a *.pages.dev placeholder — change it in src/config/site.ts before launch');
+  }
+  if (/^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(SITE_URL)) {
+    console.log('    info: SITE_URL uses the free *.pages.dev subdomain (no custom domain attached)');
+  }
+
+  // ---- Bilingual info pages (About / Privacy / Disclaimer / Contact) -------
+  const pageText = (id: InfoPageId, locale: Locale): string => {
+    const content = INFO_PAGES[id][locale];
+    return [content.title, ...content.blocks.flatMap((b) => [b.heading, ...(b.paragraphs ?? []), ...(b.bullets ?? [])])].join('\n');
+  };
+  const locales: Locale[] = ['en', 'zh-HK'];
+  const requiredIds: InfoPageId[] = ['about', 'privacy', 'terms', 'contact'];
+  check('all 4 info pages exist (about / privacy / terms / contact)', requiredIds.every((id) => INFO_PAGE_IDS.includes(id)) && INFO_PAGE_IDS.length === 4);
+  let infoParity = true;
+  for (const id of INFO_PAGE_IDS) {
+    const en = INFO_PAGES[id].en;
+    const zh = INFO_PAGES[id]['zh-HK'];
+    if (!en.title.trim() || !zh.title.trim() || en.title === zh.title) infoParity = false;
+    if (en.blocks.length !== zh.blocks.length || en.blocks.length < 3) infoParity = false;
+    for (let i = 0; i < en.blocks.length; i++) {
+      const a = en.blocks[i];
+      const b = zh.blocks[i];
+      if (!a.heading.trim() || !b.heading.trim()) infoParity = false;
+      if ((a.paragraphs?.length ?? 0) !== (b.paragraphs?.length ?? 0)) infoParity = false;
+      if ((a.bullets?.length ?? 0) !== (b.bullets?.length ?? 0)) infoParity = false;
+    }
+  }
+  check('info pages are bilingual with mirrored block structure (titles, sections, paragraphs, bullets)', infoParity);
+
+  const privacyEn = pageText('privacy', 'en').toLowerCase();
+  const privacyZh = pageText('privacy', 'zh-HK');
+  check(
+    'privacy policy covers local storage, cookieless analytics, hosting logs, future ads/consent & contact e-mail',
+    ['local storage', 'analytics', 'server logs', 'advertising', 'consent', CONTACT_EMAIL.toLowerCase()].every((k) => privacyEn.includes(k.toLowerCase())) &&
+      ['本機儲存', '流量分析', '伺服器日誌', '廣告', '同意', CONTACT_EMAIL].every((k) => privacyZh.includes(k)),
+  );
+  const termsEn = pageText('terms', 'en').toLowerCase();
+  const termsZh = pageText('terms', 'zh-HK');
+  check(
+    'disclaimer states estimates are not lab measurements, explains the 2D CFD limitation, trademarks & affiliate disclosure',
+    ['estimates', 'not laboratory', '2d', 'trademarks', 'affiliate'].every((k) => termsEn.includes(k)) &&
+      ['估算', '並非實驗室', '2D', '商標', '聯盟'].every((k) => termsZh.includes(k)),
+  );
+  const aboutEn = pageText('about', 'en');
+  const aboutZh = pageText('about', 'zh-HK');
+  check(
+    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback) & the 80-item hardware set in both languages',
+    ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => aboutEn.includes(k)) &&
+      ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => aboutZh.includes(k)),
+  );
+  check(
+    'contact page shows the contact e-mail in both languages & supports mailto',
+    pageText('contact', 'en').includes(CONTACT_EMAIL) &&
+      pageText('contact', 'zh-HK').includes(CONTACT_EMAIL) &&
+      /^[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}$/u.test(CONTACT_EMAIL),
+  );
+  check('parseInfoPage() accepts ?page= ids and rejects anything else', parseInfoPage('?page=privacy') === 'privacy' && parseInfoPage('foo=1&page=terms') === 'terms' && parseInfoPage('?page=about') === 'about' && parseInfoPage('?page=contact') === 'contact' && parseInfoPage('?page=nope') === null && parseInfoPage('') === null && parseInfoPage('?page=') === null);
+  const dateEn = formatInfoDate('en');
+  const dateZh = formatInfoDate('zh-HK');
+  check('info page date formatter produces localised readable dates with the configured year', /\d{4}/.test(dateEn) && /\d{4}/.test(dateZh) && dateEn !== dateZh, `${dateEn} / ${dateZh}`);
+
+  // ---- Launch i18n keys ----
+  const launchKeys = ['meta.title', 'meta.description', 'info.about', 'info.privacy', 'info.terms', 'info.contact', 'info.close', 'info.back', 'info.updated', 'info.nav.label', 'info.contactCta', 'error.title', 'error.body', 'error.reload', 'error.reset'];
+  check(
+    'launch-package translation keys exist & are non-empty in both en and zh-HK',
+    launchKeys.every((k) => typeof translations.en[k] === 'string' && translations.en[k].trim().length > 0 && typeof translations['zh-HK'][k] === 'string' && translations['zh-HK'][k].trim().length > 0),
+  );
+
+  // ---- index.html: crawlable meta before hydration --------------------------
+  check('<html lang="zh-HK"> with bilingual title + description containing the keyword "CFD"', /<html lang="zh-HK">/.test(html) && /<title>[^<]*溫度模擬器[^<]*CFD[^<]*<\/title>/.test(html) && /<meta\s+name="description"\s+content="[^"]*CFD[^"]*"/.test(html));
+  check(
+    'Open Graph + Twitter Card tags present with absolute %SITE_URL% placeholders',
+    html.includes('property="og:title"') &&
+      html.includes('property="og:description"') &&
+      html.includes('property="og:type" content="website"') &&
+      html.includes('property="og:url" content="%SITE_URL%/"') &&
+      html.includes('property="og:image" content="%SITE_URL%/og-image.png"') &&
+      html.includes('property="og:image:width" content="1200"') &&
+      html.includes('property="og:image:height" content="630"') &&
+      html.includes('property="og:locale" content="zh_HK"') &&
+      html.includes('property="og:locale:alternate" content="en_US"') &&
+      html.includes('name="twitter:card" content="summary_large_image"') &&
+      html.includes('name="twitter:image" content="%SITE_URL%/og-image.png"') &&
+      html.includes('rel="canonical" href="%SITE_URL%/"'),
+  );
+  check('manifest, apple-touch-icon, 192px icon & favicon linked from index.html', html.includes('rel="manifest" href="./manifest.webmanifest"') && html.includes('rel="apple-touch-icon"') && html.includes('sizes="192x192"') && html.includes('./favicon.svg'));
+  check('static SEO title is overridden per locale at runtime (meta.title differs from the static zh-HK title)', translations.en['meta.title'] !== translations['zh-HK']['meta.title'] && translations.en['meta.title'].includes('PC Airflow') && translations['zh-HK']['meta.title'].includes('2D CFD'));
+  check(
+    'JSON-LD WebApplication schema is valid JSON after %SITE_URL% expansion (free offer, features, bilingual)',
+    (() => {
+      const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+      if (!m) return false;
+      try {
+        const ld = JSON.parse(m[1].replaceAll('%SITE_URL%', SITE_URL));
+        return (
+          ld['@context'] === 'https://schema.org' &&
+          ld['@type'] === 'WebApplication' &&
+          ld.url === `${SITE_URL}/` &&
+          ld.offers?.price === '0' &&
+          Array.isArray(ld.featureList) &&
+          ld.featureList.length >= 5 &&
+          Array.isArray(ld.inLanguage) &&
+          ld.inLanguage.includes('zh-HK') &&
+          ld.inLanguage.includes('en')
+        );
+      } catch {
+        return false;
+      }
+    })(),
+  );
+  check('noscript fallback describes the app in zh-HK & English for non-JS crawlers', /<noscript>[\s\S]*需要 JavaScript[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/.test(html));
+
+  // ---- Static assets in public/ ---------------------------------------------
+  const og = pngSize(pub('og-image.png'));
+  check('public/og-image.png is a 1200×630 PNG (> 50 kB)', !!og && og.w === 1200 && og.h === 630 && existsSync(pub('og-image.png')) && readFileSync(pub('og-image.png')).length > 50_000, og ? `${og.w}×${og.h} · ${(readFileSync(pub('og-image.png')).length / 1024).toFixed(0)} kB` : 'missing');
+  const iconChecks: Array<[string, number]> = [
+    ['icons/icon-192.png', 192],
+    ['icons/icon-512.png', 512],
+    ['icons/icon-maskable-512.png', 512],
+    ['icons/apple-touch-icon.png', 180],
+  ];
+  const iconInfo = iconChecks.map(([file, size]) => {
+    const dim = pngSize(pub(file));
+    return dim && dim.w === size && dim.h === size;
+  });
+  check('PWA / touch icons exist at 192, 512, maskable 512 and apple-touch 180 px', iconInfo.every(Boolean), iconChecks.map(([f]) => f).join(', '));
+  let manifestOk = false;
+  try {
+    const mf = JSON.parse(readFileSync(pub('manifest.webmanifest'), 'utf8'));
+    manifestOk =
+      typeof mf.name === 'string' &&
+      mf.display === 'standalone' &&
+      mf.start_url === './' &&
+      mf.theme_color === '#050912' &&
+      Array.isArray(mf.icons) &&
+      mf.icons.length === 3 &&
+      mf.icons.every((ic: { src: string; sizes: string; purpose: string }) => existsSync(pub(ic.src)) && ic.sizes === (ic.src.includes('192') ? '192x192' : '512x512') && ['any', 'maskable'].includes(ic.purpose));
+  } catch {
+    manifestOk = false;
+  }
+  check('manifest.webmanifest is valid, standalone, with 3 existing icons (192 any, 512 any, 512 maskable)', manifestOk);
+  const html404 = readFileSync(pub('404.html'), 'utf8');
+  check('public/404.html is a self-contained bilingual page (noindex, links back to /)', html404.includes('搵唔到呢一頁') && html404.includes('Page not found') && html404.includes('href="/"') && html404.includes('name="robots" content="noindex"') && html404.includes('<svg'));
+  const headers = readFileSync(pub('_headers'), 'utf8');
+  check(
+    'public/_headers sets security headers + immutable caching for hashed assets',
+    headers.includes('X-Content-Type-Options: nosniff') &&
+      headers.includes('Referrer-Policy: strict-origin-when-cross-origin') &&
+      headers.includes('Permissions-Policy:') &&
+      headers.includes('/assets/*') &&
+      headers.includes('Cache-Control: public, max-age=31536000, immutable'),
+  );
+
+  // ---- Analytics helper (no-op outside a browser, safe when sinks are hostile) ----
+  const g = globalThis as { window?: unknown };
+  const hadWindow = 'window' in g;
+  const prevWindow = g.window;
+  let analyticsOk = false;
+  try {
+    initAnalytics();
+    track('verify_without_window', { a: 1 });
+    const mock = {
+      dataLayer: [] as Array<Record<string, unknown>>,
+      dispatchEvent: () => {
+        throw new Error('sink failure');
+      },
+    };
+    g.window = mock as never;
+    let threw = false;
+    try {
+      track('verify_with_window', { a: 1, lang: 'zh-HK', skipped: undefined });
+    } catch {
+      threw = true;
+    }
+    const entry = mock.dataLayer[0];
+    const events = getTrackedEvents();
+    analyticsOk =
+      !threw &&
+      mock.dataLayer.length === 1 &&
+      entry.event === 'verify_with_window' &&
+      entry.a === 1 &&
+      entry.lang === 'zh-HK' &&
+      !('skipped' in entry) &&
+      events.length === 1 &&
+      events[0].event === 'verify_with_window' &&
+      events[0].props.a === 1;
+  } finally {
+    if (hadWindow) g.window = prevWindow;
+    else delete g.window;
+  }
+  check('analytics track() is a no-op without window, strips undefined props, buffers events & survives failing sinks', analyticsOk);
+}
+
+console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

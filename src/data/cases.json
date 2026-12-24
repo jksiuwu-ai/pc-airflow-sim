@@ -1,0 +1,617 @@
+{
+  "schema_version": "1.0.0",
+  "cases": [
+    {
+      "id": "lian_li_o11_vision_compact",
+      "name": "Lian Li O11 Vision Compact",
+      "brand": "Lian Li",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 447.5, "width": 287.5, "height": 446.4 },
+      "volume_liters": 57.4,
+      "clearances_mm": { "max_gpu_length": 408, "max_cooler_height": 167 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": true,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.38 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.61 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 68, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 360], "max_thickness_mm": 75, "slot_ids": ["side_1", "side_2", "side_3"] },
+        { "zone": "bottom", "sizes_mm": [240, 360], "max_thickness_mm": 60, "slot_ids": ["bot_1", "bot_2", "bot_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.80, "y": 0.25 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.80, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.80, "y": 0.75 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後上", "size_mm": 120, "pos": { "x": 0.04, "y": 0.27 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "rear_2", "zone": "rear", "label": "後下", "size_mm": 120, "pos": { "x": 0.04, "y": 0.50 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "antec_c5_argb",
+      "name": "Antec Constellation Series C5 ARGB ATX",
+      "brand": "Antec",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 469, "width": 285, "height": 400 },
+      "volume_liters": 53.5,
+      "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 160 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.39 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.63 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280], "max_thickness_mm": 75, "slot_ids": ["side_1", "side_2"] },
+        { "zone": "bottom", "sizes_mm": [240, 360], "max_thickness_mm": 55, "slot_ids": ["bot_1", "bot_2", "bot_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.23, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.15, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.15, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.73, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.15, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.79, "y": 0.24 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.79, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.79, "y": 0.76 }, "axis": "z_plane", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.23, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.73, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 58 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.36 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "hyte_y70",
+      "name": "HYTE Y70",
+      "brand": "HYTE",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 470, "width": 320, "height": 470 },
+      "volume_liters": 70.7,
+      "clearances_mm": { "max_gpu_length": 422, "max_cooler_height": 180 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": true,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.35 },
+        "gpu_slot_xy": { "x": 0.05, "y": 0.64 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 68, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 125, "slot_ids": ["side_1", "side_2", "side_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.23, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.16, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.16, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.73, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.16, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.77, "y": 0.25 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.77, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.77, "y": 0.75 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.26, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.24, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.50, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.24, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.24, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 140, "pos": { "x": 0.04, "y": 0.34 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 78 }
+      ]
+    },
+    {
+      "id": "nzxt_h6_flow",
+      "name": "NZXT H6 Flow",
+      "brand": "NZXT",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 415, "width": 287, "height": 435 },
+      "volume_liters": 51.8,
+      "clearances_mm": { "max_gpu_length": 365, "max_cooler_height": 163 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.36, "y": 0.37 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.62 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 360], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2", "top_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.22, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "front_1", "zone": "front", "label": "斜前上", "size_mm": 120, "pos": { "x": 0.90, "y": 0.24 }, "axis": "angled", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "front_2", "zone": "front", "label": "斜前中", "size_mm": 120, "pos": { "x": 0.90, "y": 0.50 }, "axis": "angled", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "front_3", "zone": "front", "label": "斜前下", "size_mm": 120, "pos": { "x": 0.90, "y": 0.76 }, "axis": "angled", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左(140)", "size_mm": 140, "pos": { "x": 0.30, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.16, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 82 },
+        { "id": "bot_2", "zone": "bottom", "label": "下右(140)", "size_mm": 140, "pos": { "x": 0.62, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.16, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 82 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.35 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "fractal_design_north",
+      "name": "Fractal Design North",
+      "brand": "Fractal Design",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 447, "width": 215, "height": 469 },
+      "volume_liters": 45.1,
+      "clearances_mm": { "max_gpu_length": 355, "max_cooler_height": 170 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.56 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240], "max_thickness_mm": 55, "slot_ids": ["top_1", "top_2"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上", "size_mm": 120, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.16, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 72 },
+        { "id": "front_2", "zone": "front", "label": "前中", "size_mm": 120, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.16, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 72 },
+        { "id": "front_3", "zone": "front", "label": "前下", "size_mm": 120, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.16, "default_state": "intake", "default_rpm_pct": 75, "max_cfm": 72 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.30, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 60, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.58, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.31 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "lian_li_lancool_217",
+      "name": "Lian Li Lancool 217",
+      "brand": "Lian Li",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 482, "width": 238, "height": 503 },
+      "volume_liters": 57.7,
+      "clearances_mm": { "max_gpu_length": 380, "max_cooler_height": 180 },
+      "layout": {
+        "psu_shroud_y": 0.79,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.55 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 85, "slot_ids": ["top_1", "top_2", "top_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上(170)", "size_mm": 170, "pos": { "x": 0.95, "y": 0.31 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 142.5 },
+        { "id": "front_2", "zone": "front", "label": "前下(170)", "size_mm": 170, "pos": { "x": 0.95, "y": 0.65 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 142.5 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 66.9 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 66.9 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 66.9 },
+        { "id": "bot_1", "zone": "bottom", "label": "電源倉左", "size_mm": 120, "pos": { "x": 0.26, "y": 0.77 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 66.9 },
+        { "id": "bot_2", "zone": "bottom", "label": "電源倉中", "size_mm": 120, "pos": { "x": 0.50, "y": 0.77 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 66.9 },
+        { "id": "bot_3", "zone": "bottom", "label": "電源倉右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.77 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 66.9 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 81.3 }
+      ]
+    },
+    {
+      "id": "corsair_3500x",
+      "name": "Corsair 3500X",
+      "brand": "Corsair",
+      "category": "panoramic_mid_tower",
+      "dimensions_mm": { "depth": 460, "width": 240, "height": 506 },
+      "volume_liters": 55.9,
+      "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 170 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.55 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["side_1", "side_2", "side_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 64 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.78, "y": 0.22 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.78, "y": 0.44 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.78, "y": 0.66 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_1", "zone": "bottom", "label": "電源倉左", "size_mm": 120, "pos": { "x": 0.30, "y": 0.78 }, "axis": "vertical", "panel_impedance": 0.25, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 64 },
+        { "id": "bot_2", "zone": "bottom", "label": "電源倉右", "size_mm": 120, "pos": { "x": 0.58, "y": 0.78 }, "axis": "vertical", "panel_impedance": 0.25, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 64 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 64 }
+      ]
+    },
+    {
+      "id": "phanteks_xt_pro_ultra",
+      "name": "Phanteks XT Pro Ultra",
+      "brand": "Phanteks",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 450, "width": 230, "height": 500 },
+      "volume_liters": 51.8,
+      "clearances_mm": { "max_gpu_length": 415, "max_cooler_height": 184 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.56 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_2", "zone": "front", "label": "前中(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.48 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_3", "zone": "front", "label": "前下(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.74 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "電源倉左", "size_mm": 120, "pos": { "x": 0.25, "y": 0.78 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_2", "zone": "bottom", "label": "電源倉中", "size_mm": 120, "pos": { "x": 0.50, "y": 0.78 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_3", "zone": "bottom", "label": "電源倉右", "size_mm": 120, "pos": { "x": 0.75, "y": 0.78 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 84 }
+      ]
+    },
+    {
+      "id": "montech_king_95_pro",
+      "name": "Montech King 95 Pro",
+      "brand": "Montech",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 475, "width": 300, "height": 442 },
+      "volume_liters": 63.0,
+      "clearances_mm": { "max_gpu_length": 420, "max_cooler_height": 175 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.38 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.61 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 68, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280], "max_thickness_mm": 75, "slot_ids": ["side_1", "side_2"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.23, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.73, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 60 },
+        { "id": "side_1", "zone": "side", "label": "右上(140)", "size_mm": 140, "pos": { "x": 0.78, "y": 0.34 }, "axis": "z_plane", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "side_2", "zone": "side", "label": "右下(140)", "size_mm": 140, "pos": { "x": 0.78, "y": 0.65 }, "axis": "z_plane", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 59 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 59 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 59 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.35 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 60 }
+      ]
+    },
+    {
+      "id": "lian_li_a3_matx",
+      "name": "Lian Li A3-mATX",
+      "brand": "Lian Li",
+      "category": "compact_matx",
+      "dimensions_mm": { "depth": 443, "width": 194, "height": 306 },
+      "volume_liters": 26.3,
+      "clearances_mm": { "max_gpu_length": 415, "max_cooler_height": 165 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.38 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.68 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 360], "max_thickness_mm": 55, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 58, "slot_ids": ["side_1", "side_2", "side_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.22, "y": 0.06 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.06 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.06 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "side_1", "zone": "side", "label": "側左", "size_mm": 120, "pos": { "x": 0.28, "y": 0.45 }, "axis": "z_plane", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "side_2", "zone": "side", "label": "側中", "size_mm": 120, "pos": { "x": 0.52, "y": 0.45 }, "axis": "z_plane", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 62 },
+        { "id": "side_3", "zone": "side", "label": "側右", "size_mm": 120, "pos": { "x": 0.76, "y": 0.45 }, "axis": "z_plane", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.22, "y": 0.94 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.48, "y": 0.94 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.94 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.05, "y": 0.36 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 62 }
+      ]
+    },
+{
+      "id": "lian_li_o11_dynamic_evo_xl",
+      "name": "Lian Li O11 Dynamic EVO XL",
+      "brand": "Lian Li",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 522, "width": 304, "height": 524 },
+      "volume_liters": 83.1,
+      "clearances_mm": { "max_gpu_length": 460, "max_cooler_height": 167 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.36 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.58 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360, 420], "max_thickness_mm": 68, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 68, "slot_ids": ["side_1", "side_2", "side_3"] },
+        { "zone": "bottom", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["bot_1", "bot_2", "bot_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 140, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 78 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 140, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 78 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 140, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 78 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 140, "pos": { "x": 0.80, "y": 0.25 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 140, "pos": { "x": 0.80, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 140, "pos": { "x": 0.80, "y": 0.75 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 140, "pos": { "x": 0.24, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 140, "pos": { "x": 0.49, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 140, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 78 },
+        { "id": "rear_1", "zone": "rear", "label": "後上", "size_mm": 140, "pos": { "x": 0.04, "y": 0.27 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 80 },
+        { "id": "rear_2", "zone": "rear", "label": "後下", "size_mm": 140, "pos": { "x": 0.04, "y": 0.50 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 80 }
+      ]
+    },
+    {
+      "id": "corsair_6500x",
+      "name": "Corsair 6500X",
+      "brand": "Corsair",
+      "category": "dual_chamber",
+      "dimensions_mm": { "depth": 481, "width": 328, "height": 496 },
+      "volume_liters": 78.3,
+      "clearances_mm": { "max_gpu_length": 400, "max_cooler_height": 180 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.36 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.58 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["side_1", "side_2", "side_3"] },
+        { "zone": "bottom", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["bot_1", "bot_2", "bot_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.80, "y": 0.25 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.80, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.80, "y": 0.75 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 64 }
+      ]
+    },
+    {
+      "id": "nzxt_h7_flow_2024",
+      "name": "NZXT H7 Flow (2024)",
+      "brand": "NZXT",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 468, "width": 244, "height": 544 },
+      "volume_liters": 62.1,
+      "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 185 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.55 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上", "size_mm": 140, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_2", "zone": "front", "label": "前中", "size_mm": 140, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_3", "zone": "front", "label": "前下", "size_mm": 140, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 84 }
+      ]
+    },
+    {
+      "id": "phanteks_nv7",
+      "name": "Phanteks NV7",
+      "brand": "Phanteks",
+      "category": "showcase_full_tower",
+      "dimensions_mm": { "depth": 532, "width": 260, "height": 590 },
+      "volume_liters": 81.6,
+      "clearances_mm": { "max_gpu_length": 450, "max_cooler_height": 185 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.33, "y": 0.34 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.56 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360, 420], "max_thickness_mm": 68, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "side", "sizes_mm": [240, 280, 360], "max_thickness_mm": 68, "slot_ids": ["side_1", "side_2", "side_3"] },
+        { "zone": "bottom", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["bot_1", "bot_2", "bot_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "exhaust", "default_rpm_pct": 65, "max_cfm": 64 },
+        { "id": "side_1", "zone": "side", "label": "右上", "size_mm": 120, "pos": { "x": 0.79, "y": 0.25 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_2", "zone": "side", "label": "右中", "size_mm": 120, "pos": { "x": 0.79, "y": 0.50 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "side_3", "zone": "side", "label": "右下", "size_mm": 120, "pos": { "x": 0.79, "y": 0.76 }, "axis": "z_plane", "panel_impedance": 0.20, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_2", "zone": "bottom", "label": "下中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "bot_3", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.22, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 64 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.26 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "rear_2", "zone": "rear", "label": "後2", "size_mm": 120, "pos": { "x": 0.04, "y": 0.42 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "coolermaster_td500_mesh_v2",
+      "name": "Cooler Master MasterBox TD500 Mesh V2",
+      "brand": "Cooler Master",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 469, "width": 210, "height": 479 },
+      "volume_liters": 47.1,
+      "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 165 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.56 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上", "size_mm": 120, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "front_2", "zone": "front", "label": "前中", "size_mm": 120, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "front_3", "zone": "front", "label": "前下", "size_mm": 120, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "asus_prime_ap201",
+      "name": "ASUS Prime AP201",
+      "brand": "ASUS",
+      "category": "compact_matx",
+      "dimensions_mm": { "depth": 460, "width": 205, "height": 350 },
+      "volume_liters": 33.0,
+      "clearances_mm": { "max_gpu_length": 338, "max_cooler_height": 170 },
+      "layout": {
+        "psu_shroud_y": null,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.36, "y": 0.38 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.58 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2", "top_3"] }
+      ],
+      "fan_slots": [
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.05 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_1", "zone": "bottom", "label": "下左", "size_mm": 120, "pos": { "x": 0.30, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "bot_2", "zone": "bottom", "label": "下右", "size_mm": 120, "pos": { "x": 0.62, "y": 0.95 }, "axis": "vertical", "panel_impedance": 0.18, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.36 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "lian_li_lancool_216",
+      "name": "Lian Li Lancool 216",
+      "brand": "Lian Li",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 480, "width": 235, "height": 491 },
+      "volume_liters": 55.4,
+      "clearances_mm": { "max_gpu_length": 392, "max_cooler_height": 180 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.05, "y": 0.55 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "front", "sizes_mm": [240, 280], "max_thickness_mm": 60, "slot_ids": ["front_1", "front_2"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上(160)", "size_mm": 160, "pos": { "x": 0.95, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.11, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 118 },
+        { "id": "front_2", "zone": "front", "label": "前下(160)", "size_mm": 160, "pos": { "x": 0.95, "y": 0.68 }, "axis": "horizontal", "panel_impedance": 0.11, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 118 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.11, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 84 }
+      ]
+    },
+    {
+      "id": "montech_air_903_max",
+      "name": "Montech AIR 903 MAX",
+      "brand": "Montech",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 480, "width": 230, "height": 478 },
+      "volume_liters": 52.8,
+      "clearances_mm": { "max_gpu_length": 400, "max_cooler_height": 170 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.34, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.55 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 84 },
+        { "id": "front_2", "zone": "front", "label": "前中(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 84 },
+        { "id": "front_3", "zone": "front", "label": "前下(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "intake", "default_rpm_pct": 65, "max_cfm": 84 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.13, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.11, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 84 }
+      ]
+    },
+    {
+      "id": "corsair_4000d_airflow",
+      "name": "Corsair 4000D Airflow",
+      "brand": "Corsair",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 453, "width": 230, "height": 466 },
+      "volume_liters": 48.6,
+      "clearances_mm": { "max_gpu_length": 360, "max_cooler_height": 170 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.32 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.56 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上", "size_mm": 120, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.15, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "front_2", "zone": "front", "label": "前中", "size_mm": 120, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.15, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "front_3", "zone": "front", "label": "前下", "size_mm": 120, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.15, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 62 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.30, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.58, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.14, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1", "size_mm": 120, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.12, "default_state": "exhaust", "default_rpm_pct": 75, "max_cfm": 62 }
+      ]
+    },
+    {
+      "id": "fractal_design_north_xl",
+      "name": "Fractal Design North XL",
+      "brand": "Fractal Design",
+      "category": "airflow_mid_tower",
+      "dimensions_mm": { "depth": 527, "width": 240, "height": 548 },
+      "volume_liters": 69.3,
+      "clearances_mm": { "max_gpu_length": 413, "max_cooler_height": 185 },
+      "layout": {
+        "psu_shroud_y": 0.80,
+        "vertical_gpu_only": false,
+        "supports_top_glass_mode": false,
+        "cpu_socket_xy": { "x": 0.35, "y": 0.30 },
+        "gpu_slot_xy": { "x": 0.04, "y": 0.54 }
+      },
+      "radiator_mounts": [
+        { "zone": "top", "sizes_mm": [240, 280, 360], "max_thickness_mm": 60, "slot_ids": ["top_1", "top_2", "top_3"] },
+        { "zone": "front", "sizes_mm": [240, 280, 360], "max_thickness_mm": 65, "slot_ids": ["front_1", "front_2", "front_3"] }
+      ],
+      "fan_slots": [
+        { "id": "front_1", "zone": "front", "label": "前上(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.22 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_2", "zone": "front", "label": "前中(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.47 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "front_3", "zone": "front", "label": "前下(140)", "size_mm": 140, "pos": { "x": 0.95, "y": 0.72 }, "axis": "horizontal", "panel_impedance": 0.14, "default_state": "intake", "default_rpm_pct": 70, "max_cfm": 84 },
+        { "id": "top_1", "zone": "top", "label": "上左", "size_mm": 120, "pos": { "x": 0.24, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_2", "zone": "top", "label": "上中", "size_mm": 120, "pos": { "x": 0.49, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "top_3", "zone": "top", "label": "上右", "size_mm": 120, "pos": { "x": 0.74, "y": 0.04 }, "axis": "vertical", "panel_impedance": 0.12, "default_state": "none", "default_rpm_pct": 0, "max_cfm": 62 },
+        { "id": "rear_1", "zone": "rear", "label": "後1(140)", "size_mm": 140, "pos": { "x": 0.04, "y": 0.30 }, "axis": "horizontal", "panel_impedance": 0.10, "default_state": "exhaust", "default_rpm_pct": 70, "max_cfm": 84 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,245 @@
+{
+  "schema_version": "1.0.0",
+  "cpus": [
+    {
+      "id": "amd_9800x3d",
+      "name": "AMD Ryzen 7 9800X3D",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 22, "gaming": 65, "stress": 125 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.195,
+        "base_hotspot_offset_c": 7,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_9950x3d",
+      "name": "AMD Ryzen 9 9950X3D",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 30, "gaming": 95, "stress": 200 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.135,
+        "base_hotspot_offset_c": 6,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_7800x3d",
+      "name": "AMD Ryzen 7 7800X3D",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 20, "gaming": 55, "stress": 85 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.285,
+        "base_hotspot_offset_c": 9,
+        "tj_max_c": 89
+      }
+    },
+    {
+      "id": "amd_9700x",
+      "name": "AMD Ryzen 7 9700X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 18, "gaming": 58, "stress": 88 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.205,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_9600x",
+      "name": "AMD Ryzen 5 9600X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 16, "gaming": 52, "stress": 88 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.210,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_9950x",
+      "name": "AMD Ryzen 9 9950X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 28, "gaming": 90, "stress": 220 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.128,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "intel_ultra9_285k",
+      "name": "Intel Core Ultra 9 285K",
+      "brand": "Intel",
+      "socket": "LGA1851",
+      "power_w": { "idle": 18, "gaming": 95, "stress": 245 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.105,
+        "base_hotspot_offset_c": 4,
+        "tj_max_c": 105
+      }
+    },
+    {
+      "id": "intel_ultra7_265k",
+      "name": "Intel Core Ultra 7 265K",
+      "brand": "Intel",
+      "socket": "LGA1851",
+      "power_w": { "idle": 16, "gaming": 85, "stress": 215 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.112,
+        "base_hotspot_offset_c": 4,
+        "tj_max_c": 105
+      }
+    },
+    {
+      "id": "intel_i9_14900k",
+      "name": "Intel Core i9-14900K",
+      "brand": "Intel",
+      "socket": "LGA1700",
+      "power_w": { "idle": 22, "gaming": 125, "stress": 253 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.118,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 100
+      }
+    },
+    {
+      "id": "intel_ultra5_245k",
+      "name": "Intel Core Ultra 5 245K",
+      "brand": "Intel",
+      "socket": "LGA1851",
+      "power_w": { "idle": 14, "gaming": 65, "stress": 159 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.130,
+        "base_hotspot_offset_c": 4,
+        "tj_max_c": 105
+      }
+    },
+{
+      "id": "amd_7950x3d",
+      "name": "AMD Ryzen 9 7950X3D",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 26, "gaming": 80, "stress": 162 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.140,
+        "base_hotspot_offset_c": 6,
+        "tj_max_c": 89
+      }
+    },
+    {
+      "id": "amd_7950x",
+      "name": "AMD Ryzen 9 7950X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 28, "gaming": 95, "stress": 230 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.125,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_7900x",
+      "name": "AMD Ryzen 9 7900X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 24, "gaming": 85, "stress": 200 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.130,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_7700x",
+      "name": "AMD Ryzen 7 7700X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 20, "gaming": 60, "stress": 105 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.210,
+        "base_hotspot_offset_c": 6,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_7600x",
+      "name": "AMD Ryzen 5 7600X",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 18, "gaming": 52, "stress": 90 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.220,
+        "base_hotspot_offset_c": 6,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "amd_8700g",
+      "name": "AMD Ryzen 7 8700G",
+      "brand": "AMD",
+      "socket": "AM5",
+      "power_w": { "idle": 18, "gaming": 55, "stress": 88 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.190,
+        "base_hotspot_offset_c": 6,
+        "tj_max_c": 95
+      }
+    },
+    {
+      "id": "intel_i9_13900k",
+      "name": "Intel Core i9-13900K",
+      "brand": "Intel",
+      "socket": "LGA1700",
+      "power_w": { "idle": 22, "gaming": 120, "stress": 253 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.118,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 100
+      }
+    },
+    {
+      "id": "intel_i7_14700k",
+      "name": "Intel Core i7-14700K",
+      "brand": "Intel",
+      "socket": "LGA1700",
+      "power_w": { "idle": 20, "gaming": 105, "stress": 253 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.120,
+        "base_hotspot_offset_c": 5,
+        "tj_max_c": 100
+      }
+    },
+    {
+      "id": "intel_i5_13600k",
+      "name": "Intel Core i5-13600K",
+      "brand": "Intel",
+      "socket": "LGA1700",
+      "power_w": { "idle": 15, "gaming": 68, "stress": 181 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.140,
+        "base_hotspot_offset_c": 4,
+        "tj_max_c": 100
+      }
+    },
+    {
+      "id": "intel_i5_14600k",
+      "name": "Intel Core i5-14600K",
+      "brand": "Intel",
+      "socket": "LGA1700",
+      "power_w": { "idle": 16, "gaming": 72, "stress": 181 },
+      "thermal_spec": {
+        "die_to_ihs_resistance_c_per_w": 0.135,
+        "base_hotspot_offset_c": 4,
+        "tj_max_c": 100
+      }
+    }
+  ]
+}

@@ -1,0 +1,536 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Header from './components/Header';
+import ConfigPanel from './components/ConfigPanel';
+import CaseCanvas from './components/CaseCanvas';
+import ResultPanel from './components/ResultPanel';
+import { hardwareData } from './data';
+import type {
+  AirflowDirection,
+  AioFanMode,
+  FanState,
+  LoadMode,
+  Locale,
+  RadiatorZone,
+  SimConfig,
+} from './types/hardware';
+import {
+  changeCase,
+  changeCooler,
+  createDefaultConfig,
+  resetFansToDefaults,
+  resolveBuild,
+  sanitizeConfig,
+  setTopGlassMode,
+} from './engine/build';
+import { checkCompatibility, evaluateRadiatorMounts } from './engine/compatibility';
+import { computeThermal } from './engine/thermalCalc';
+import { adviseFanConfigs } from './engine/advisor';
+import { decodeShareHash, encodeShareHash } from './utils/shareState';
+import { downloadDiagnosticCard } from './utils/exportImage';
+import { translate } from './i18n/translations';
+import InfoPage from './components/InfoPage';
+import { INFO_PAGE_IDS, parseInfoPage, type InfoPageId } from './content/infoPages';
+import { applyDocumentMeta } from './utils/seo';
+import { track } from './utils/analytics';
+
+const NEXT_FAN_STATE: Record<FanState, FanState> = {
+  none: 'intake',
+  intake: 'exhaust',
+  exhaust: 'none',
+};
+
+function detectLocale(): Locale {
+  try {
+    const saved = window.localStorage.getItem('pc-airflow-locale');
+    if (saved === 'en' || saved === 'zh-HK') return saved;
+  } catch {
+    /* storage unavailable */
+  }
+  const nav = (navigator.language || 'en').toLowerCase();
+  return nav.startsWith('zh') ? 'zh-HK' : 'en';
+}
+
+function loadInitialConfig(): SimConfig {
+  try {
+    const decoded = decodeShareHash(window.location.hash, hardwareData);
+    if (decoded) return decoded;
+  } catch {
+    /* corrupted hash → fall back to default build */
+  }
+  return createDefaultConfig(hardwareData);
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : true,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = (): void => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+export default function App() {
+  const [config, setConfig] = useState<SimConfig>(loadInitialConfig);
+  const [locale, setLocale] = useState<Locale>(detectLocale);
+  const [selectedFanId, setSelectedFanId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [mobileTab, setMobileTab] = useState<'config' | 'results'>('config');
+  const [infoPage, setInfoPage] = useState<InfoPageId | null>(() =>
+    typeof window !== 'undefined' ? parseInfoPage(window.location.search) : null,
+  );
+  const infoPageRef = useRef<InfoPageId | null>(infoPage);
+  infoPageRef.current = infoPage;
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
+
+  const t = useCallback(
+    (key: string, params?: Record<string, string | number>): string => translate(locale, key, params),
+    [locale],
+  );
+
+  // ---- Locale persistence + document metadata ------------------------------
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('pc-airflow-locale', locale);
+    } catch {
+      /* ignore */
+    }
+  }, [locale]);
+
+  // Title / description / Open Graph / canonical follow the active locale & info page.
+  useEffect(() => {
+    applyDocumentMeta(locale, infoPage);
+  }, [locale, infoPage]);
+
+  // ---- URL hash sync (debounced) + external hash changes --------------------
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const hash = `#${encodeShareHash(config)}`;
+      if (window.location.hash !== hash) {
+        try {
+          // Keep any unrelated query parameters (e.g. ?page=privacy) intact.
+          window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${hash}`);
+        } catch {
+          /* history API unavailable (e.g. sandboxed iframe) */
+        }
+      }
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [config]);
+
+  useEffect(() => {
+    const onHashChange = (): void => {
+      try {
+        const decoded = decodeShareHash(window.location.hash, hardwareData);
+        if (decoded) setConfig(decoded);
+      } catch {
+        /* ignore invalid hash */
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // ---- Information pages (?page=about|privacy|terms|contact) ----------------
+  useEffect(() => {
+    const onPopState = (): void => {
+      setInfoPage(parseInfoPage(window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const openInfo = useCallback((id: InfoPageId): void => {
+    setInfoPage(id);
+    track('info_open', { page: id });
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('page', id);
+      window.history.pushState({ page: id }, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const closeInfo = useCallback((): void => {
+    const closing = infoPageRef.current;
+    if (closing) track('info_close', { page: closing });
+    setInfoPage(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('page')) {
+        url.searchParams.delete('page');
+        window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const handleLocaleChange = useCallback(
+    (next: Locale): void => {
+      if (next === locale) return;
+      track('language_switch', { from: locale, to: next });
+      setLocale(next);
+    },
+    [locale],
+  );
+
+  // ---- Toast auto-dismiss ---------------------------------------------------
+  useEffect(() => {
+    if (!toast) return;
+    const handle = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(handle);
+  }, [toast]);
+
+  const showToast = useCallback((text: string) => {
+    setToast({ id: Date.now(), text });
+  }, []);
+
+  // ---- Derived model --------------------------------------------------------
+  const { pcCase, cpu, gpu, cooler } = useMemo(() => resolveBuild(hardwareData, config), [config]);
+  const mountOptions = useMemo(
+    () => (cooler.type === 'aio' ? evaluateRadiatorMounts(pcCase, cooler, config.topGlass) : []),
+    [pcCase, cooler, config.topGlass],
+  );
+  const thermal = useMemo(
+    () => computeThermal({ pcCase, cpu, gpu, cooler, config }),
+    [pcCase, cpu, gpu, cooler, config],
+  );
+  const compatIssues = useMemo(
+    () => checkCompatibility(pcCase, cooler, gpu, mountOptions, config.aioZone),
+    [pcCase, cooler, gpu, mountOptions, config.aioZone],
+  );
+  const advice = useMemo(
+    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config }, thermal),
+    [pcCase, cpu, gpu, cooler, config, thermal],
+  );
+
+  // Clamp the selected fan if the case layout no longer has the slot.
+  useEffect(() => {
+    if (selectedFanId && !pcCase.fan_slots.some((s) => s.id === selectedFanId)) {
+      setSelectedFanId(null);
+    }
+  }, [pcCase, selectedFanId]);
+
+  // ---- Hardware handlers ----------------------------------------------------
+  const handleCaseChange = (caseId: string): void => {
+    setConfig((c) => changeCase(c, hardwareData, caseId));
+  };
+  const handleCpuChange = (cpuId: string): void => {
+    setConfig((c) => sanitizeConfig({ ...c, cpuId }, hardwareData));
+  };
+  const handleGpuChange = (gpuId: string): void => {
+    setConfig((c) => sanitizeConfig({ ...c, gpuId }, hardwareData));
+  };
+  const handleCoolerChange = (coolerId: string): void => {
+    setConfig((c) => changeCooler(c, hardwareData, coolerId));
+  };
+  const handleTopGlassChange = (on: boolean): void => {
+    setConfig((c) => setTopGlassMode(c, hardwareData, on));
+  };
+  const handleAirDirectionChange = (dir: AirflowDirection): void => {
+    setConfig((c) => sanitizeConfig({ ...c, airDirection: dir }, hardwareData));
+  };
+  const handleAioZoneChange = (zone: RadiatorZone): void => {
+    setConfig((c) => sanitizeConfig({ ...c, aioZone: zone }, hardwareData));
+  };
+  const handleAioFanModeChange = (mode: AioFanMode): void => {
+    setConfig((c) => sanitizeConfig({ ...c, aioFanMode: mode }, hardwareData));
+  };
+  const handleAioRpmChange = (rpm: number): void => {
+    const value = Math.max(0, Math.min(100, Math.round(rpm)));
+    setConfig((c) => ({ ...c, aioRpmPct: value }));
+  };
+  const handleAmbientChange = (value: number): void => {
+    const ambientC = Math.max(15, Math.min(35, Math.round(value)));
+    setConfig((c) => ({ ...c, ambientC }));
+  };
+  const handleLoadChange = (load: LoadMode): void => {
+    setConfig((c) => ({ ...c, load }));
+  };
+
+  // ---- Fan handlers ---------------------------------------------------------
+  const handleCycleFan = (id: string): void => {
+    const slot = pcCase.fan_slots.find((s) => s.id === id);
+    if (!slot) return;
+    setConfig((c) => {
+      const cur = c.fans[id] ?? { state: slot.default_state, rpm_pct: slot.default_rpm_pct };
+      const state = NEXT_FAN_STATE[cur.state];
+      let rpm = cur.rpm_pct;
+      if (state !== 'none' && rpm <= 0) rpm = slot.default_rpm_pct > 0 ? slot.default_rpm_pct : 60;
+      return { ...c, fans: { ...c.fans, [id]: { state, rpm_pct: rpm } } };
+    });
+  };
+
+  const handleSetFanState = (id: string, state: FanState): void => {
+    const slot = pcCase.fan_slots.find((s) => s.id === id);
+    if (!slot) return;
+    setConfig((c) => {
+      const cur = c.fans[id] ?? { state: slot.default_state, rpm_pct: slot.default_rpm_pct };
+      let rpm = cur.rpm_pct;
+      if (state !== 'none' && rpm <= 0) rpm = slot.default_rpm_pct > 0 ? slot.default_rpm_pct : 60;
+      return { ...c, fans: { ...c.fans, [id]: { state, rpm_pct: rpm } } };
+    });
+  };
+
+  const handleSetFanRpm = (id: string, rpm: number): void => {
+    const value = Math.max(0, Math.min(100, Math.round(rpm)));
+    setConfig((c) => {
+      const cur = c.fans[id] ?? { state: pcCase.fan_slots.find((s) => s.id === id)?.default_state ?? 'intake', rpm_pct: value };
+      return { ...c, fans: { ...c.fans, [id]: { ...cur, rpm_pct: value } } };
+    });
+  };
+
+  const handleToggleAirDirection = (): void => {
+    if (cooler.type !== 'air') return;
+    setConfig((c) =>
+      sanitizeConfig(
+        { ...c, airDirection: c.airDirection === 'right_to_left' ? 'left_to_right' : 'right_to_left' },
+        hardwareData,
+      ),
+    );
+  };
+
+  const handleResetFans = (): void => {
+    setConfig((c) => resetFansToDefaults(c, hardwareData));
+    track('reset_fans', { case: config.caseId });
+    showToast(t('canvas.resetToast'));
+  };
+
+  const handleApplySuggestion = (next: SimConfig, suggestionId: string): void => {
+    setConfig(sanitizeConfig(next, hardwareData));
+    track('apply_advice', { suggestion: suggestionId, case: next.caseId, load: next.load });
+    showToast(t('advice.applied'));
+  };
+
+  // ---- Share / export -------------------------------------------------------
+  const handleShare = async (): Promise<void> => {
+    const hash = `#${encodeShareHash(config)}`;
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete('page');
+    const url = `${clean.origin}${clean.pathname}${clean.search}${hash}`;
+    try {
+      window.history.replaceState(null, '', `${clean.pathname}${clean.search}${hash}`);
+    } catch {
+      /* ignore */
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    track('share_copy', { copied, case: config.caseId, cooler: config.coolerId, load: config.load });
+    showToast(copied ? t('header.copied') : t('header.copyFailed'));
+  };
+
+  const handleExport = async (): Promise<void> => {
+    const source = canvasElRef.current;
+    if (!source || exporting) return;
+    setExporting(true);
+    try {
+      await downloadDiagnosticCard({
+        sourceCanvas: source,
+        config,
+        pcCase,
+        cpu,
+        gpu,
+        cooler,
+        thermal,
+        compatibility: compatIssues,
+        locale,
+      });
+      track('export_png', { case: config.caseId, cooler: config.coolerId, load: config.load, locale });
+      showToast(t('header.exported'));
+    } catch (err) {
+      console.error('Export failed', err);
+      showToast(t('header.exportFailed'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // ---- Panels ---------------------------------------------------------------
+  const configPanel = (
+    <ConfigPanel
+      data={hardwareData}
+      config={config}
+      pcCase={pcCase}
+      cpu={cpu}
+      gpu={gpu}
+      cooler={cooler}
+      mountOptions={mountOptions}
+      thermal={thermal}
+      locale={locale}
+      onCaseChange={handleCaseChange}
+      onCpuChange={handleCpuChange}
+      onGpuChange={handleGpuChange}
+      onCoolerChange={handleCoolerChange}
+      onTopGlassChange={handleTopGlassChange}
+      onAirDirectionChange={handleAirDirectionChange}
+      onAioZoneChange={handleAioZoneChange}
+      onAioFanModeChange={handleAioFanModeChange}
+      onAioRpmChange={handleAioRpmChange}
+      onAmbientChange={handleAmbientChange}
+      onLoadChange={handleLoadChange}
+    />
+  );
+
+  const canvasPanel = (
+    <CaseCanvas
+      canvasRef={canvasElRef}
+      pcCase={pcCase}
+      cpu={cpu}
+      gpu={gpu}
+      cooler={cooler}
+      config={config}
+      thermal={thermal}
+      locale={locale}
+      selectedFanId={selectedFanId}
+      onSelectFan={setSelectedFanId}
+      onCycleFan={handleCycleFan}
+      onSetFanState={handleSetFanState}
+      onSetFanRpm={handleSetFanRpm}
+      onSetAioRpm={handleAioRpmChange}
+      onToggleAirDirection={handleToggleAirDirection}
+      onResetFans={handleResetFans}
+    />
+  );
+
+  const resultPanel = (
+    <ResultPanel
+      pcCase={pcCase}
+      cpu={cpu}
+      gpu={gpu}
+      cooler={cooler}
+      config={config}
+      thermal={thermal}
+      compatIssues={compatIssues}
+      advice={advice}
+      onApplySuggestion={handleApplySuggestion}
+      locale={locale}
+    />
+  );
+
+  return (
+    <div className="relative flex min-h-screen flex-col">
+      <Header
+        locale={locale}
+        onLocaleChange={handleLocaleChange}
+        onShare={() => void handleShare()}
+        onExport={() => void handleExport()}
+        exporting={exporting}
+      />
+
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">
+        {isDesktop ? (
+          <div className="grid grid-cols-[300px_minmax(0,1fr)_360px] items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)_420px] xl:gap-5">
+            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto pr-1">{configPanel}</div>
+            <div className="mx-auto w-full min-w-0 max-w-[780px]">{canvasPanel}</div>
+            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto pr-1">{resultPanel}</div>
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-[780px] space-y-3">
+            {canvasPanel}
+            <div className="panel grid grid-cols-2 gap-1 p-1" role="tablist" aria-label={t('config.title')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'config'}
+                onClick={() => setMobileTab('config')}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  mobileTab === 'config' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400'
+                }`}
+              >
+                {t('mobile.tab.config')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'results'}
+                onClick={() => setMobileTab('results')}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  mobileTab === 'results' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400'
+                }`}
+              >
+                {t('mobile.tab.results')}
+                {thermal.diagnostics.some((d) => d.severity === 'danger') && (
+                  <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-red-400 align-middle" />
+                )}
+              </button>
+            </div>
+            {mobileTab === 'config' ? configPanel : resultPanel}
+          </div>
+        )}
+      </main>
+
+      <footer className="mt-2">
+        <div className="mx-auto w-full max-w-[1600px] px-3 pb-4 sm:px-5">
+          <div className="flex h-[60px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-4 text-center text-[11px] tracking-wide text-slate-500">
+            {t('footer.ad')}
+          </div>
+          <nav
+            aria-label={t('info.nav.label')}
+            className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium"
+          >
+            {INFO_PAGE_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                data-info-page={id}
+                onClick={() => openInfo(id)}
+                className="rounded px-0.5 py-0.5 text-slate-500 underline-offset-4 transition-colors hover:text-cyan-200 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan-300/70"
+              >
+                {t(`info.${id}`)}
+              </button>
+            ))}
+          </nav>
+          <p className="mt-1.5 text-center text-[10.5px] text-slate-600">{t('footer.disclaimer')}</p>
+        </div>
+      </footer>
+
+      {infoPage && <InfoPage page={infoPage} locale={locale} onClose={closeInfo} />}
+
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          className="toast-pop flex max-w-[92vw] items-center gap-2 rounded-full border border-cyan-300/30 bg-[#0a1628]/95 px-4 py-2.5 text-[13px] font-medium text-cyan-50 shadow-2xl shadow-black/60 backdrop-blur"
+        >
+          <span className="grid h-4 w-4 place-items-center rounded-full bg-cyan-400/20 text-cyan-300">
+            <svg viewBox="0 0 20 20" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4.5 10.5 8.3 14l7.2-8" />
+            </svg>
+          </span>
+          {toast.text}
+        </div>
+      )}
+
+    </div>
+  );
+}

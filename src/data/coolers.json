@@ -1,0 +1,475 @@
+{
+  "schema_version": "1.0.0",
+  "coolers": [
+    {
+      "id": "thermalright_ps120_se",
+      "name": "Thermalright Phantom Spirit 120 SE",
+      "brand": "Thermalright",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 125, "depth_y": 135, "height_z": 154 },
+      "cooling_spec": {
+        "max_tdp_w": 265,
+        "thermal_resistance_c_per_w": 0.175,
+        "fan_count": 2,
+        "fan_size_mm": 120,
+        "max_cfm_total": 132,
+        "airflow_blockage_factor": 0.78
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "thermalright_pa120_se",
+      "name": "Thermalright Peerless Assassin 120 SE",
+      "brand": "Thermalright",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 125, "depth_y": 135, "height_z": 155 },
+      "cooling_spec": {
+        "max_tdp_w": 250,
+        "thermal_resistance_c_per_w": 0.185,
+        "fan_count": 2,
+        "fan_size_mm": 120,
+        "max_cfm_total": 132,
+        "airflow_blockage_factor": 0.78
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "noctua_nh_d15_g2",
+      "name": "Noctua NH-D15 G2",
+      "brand": "Noctua",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 152, "depth_y": 150, "height_z": 168 },
+      "cooling_spec": {
+        "max_tdp_w": 290,
+        "thermal_resistance_c_per_w": 0.160,
+        "fan_count": 2,
+        "fan_size_mm": 140,
+        "max_cfm_total": 178,
+        "airflow_blockage_factor": 0.85
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "bequiet_dark_rock_pro_5",
+      "name": "be quiet! Dark Rock Pro 5",
+      "brand": "be quiet!",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 145, "depth_y": 136, "height_z": 168 },
+      "cooling_spec": {
+        "max_tdp_w": 270,
+        "thermal_resistance_c_per_w": 0.178,
+        "fan_count": 2,
+        "fan_size_mm": 135,
+        "max_cfm_total": 140,
+        "airflow_blockage_factor": 0.82
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "deepcool_ak400",
+      "name": "DeepCool AK400",
+      "brand": "DeepCool",
+      "type": "air",
+      "style": "single_tower",
+      "dimensions_mm": { "width_x": 97, "depth_y": 127, "height_z": 155 },
+      "cooling_spec": {
+        "max_tdp_w": 220,
+        "thermal_resistance_c_per_w": 0.245,
+        "fan_count": 1,
+        "fan_size_mm": 120,
+        "max_cfm_total": 66.5,
+        "airflow_blockage_factor": 0.42
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "arctic_lf3_360",
+      "name": "Arctic Liquid Freezer III 360",
+      "brand": "Arctic",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 38,
+        "total_thickness_mm": 63,
+        "fin_impedance": 0.32,
+        "pump_block_mm": { "w": 92, "h": 92 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 350,
+        "thermal_resistance_c_per_w": 0.132,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 168.9,
+        "airflow_blockage_factor": 0.12
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "nzxt_kraken_elite_360",
+      "name": "NZXT Kraken Elite 360",
+      "brand": "NZXT",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 53,
+        "fin_impedance": 0.25,
+        "pump_block_mm": { "w": 82, "h": 82 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 320,
+        "thermal_resistance_c_per_w": 0.146,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 225,
+        "airflow_blockage_factor": 0.10
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "lian_li_hydroshift_360",
+      "name": "Lian Li HydroShift LCD 360",
+      "brand": "Lian Li",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 55,
+        "fin_impedance": 0.26,
+        "pump_block_mm": { "w": 72, "h": 72 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 330,
+        "thermal_resistance_c_per_w": 0.142,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 239,
+        "airflow_blockage_factor": 0.10
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "corsair_titan_360_rx",
+      "name": "Corsair iCUE LINK TITAN 360 RX",
+      "brand": "Corsair",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 52,
+        "fin_impedance": 0.25,
+        "pump_block_mm": { "w": 76, "h": 76 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 330,
+        "thermal_resistance_c_per_w": 0.144,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 220,
+        "airflow_blockage_factor": 0.10
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "arctic_lf3_240",
+      "name": "Arctic Liquid Freezer III 240",
+      "brand": "Arctic",
+      "type": "aio",
+      "style": "aio_240",
+      "radiator_spec": {
+        "size_mm": 240,
+        "radiator_thickness_mm": 38,
+        "total_thickness_mm": 63,
+        "fin_impedance": 0.32,
+        "pump_block_mm": { "w": 92, "h": 92 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 280,
+        "thermal_resistance_c_per_w": 0.162,
+        "fan_count": 2,
+        "fan_size_mm": 120,
+        "max_cfm_total": 112.6,
+        "airflow_blockage_factor": 0.12
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "front", "side"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+{
+      "id": "noctua_nh_d15",
+      "name": "Noctua NH-D15",
+      "brand": "Noctua",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 150, "depth_y": 161, "height_z": 165 },
+      "cooling_spec": {
+        "max_tdp_w": 250,
+        "thermal_resistance_c_per_w": 0.170,
+        "fan_count": 2,
+        "fan_size_mm": 140,
+        "max_cfm_total": 165.0,
+        "airflow_blockage_factor": 0.84
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "thermalright_ps120_evo",
+      "name": "Thermalright Phantom Spirit 120 EVO",
+      "brand": "Thermalright",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 125, "depth_y": 138, "height_z": 158 },
+      "cooling_spec": {
+        "max_tdp_w": 280,
+        "thermal_resistance_c_per_w": 0.162,
+        "fan_count": 2,
+        "fan_size_mm": 120,
+        "max_cfm_total": 138.2,
+        "airflow_blockage_factor": 0.80
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "bequiet_dark_rock_elite",
+      "name": "be quiet! Dark Rock Elite",
+      "brand": "be quiet!",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 136, "depth_y": 145, "height_z": 168 },
+      "cooling_spec": {
+        "max_tdp_w": 280,
+        "thermal_resistance_c_per_w": 0.164,
+        "fan_count": 2,
+        "fan_size_mm": 135,
+        "max_cfm_total": 140.0,
+        "airflow_blockage_factor": 0.82
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "scythe_fuma_3",
+      "name": "Scythe Fuma 3",
+      "brand": "Scythe",
+      "type": "air",
+      "style": "dual_tower",
+      "dimensions_mm": { "width_x": 125, "depth_y": 138, "height_z": 154 },
+      "cooling_spec": {
+        "max_tdp_w": 240,
+        "thermal_resistance_c_per_w": 0.185,
+        "fan_count": 2,
+        "fan_size_mm": 120,
+        "max_cfm_total": 130.0,
+        "airflow_blockage_factor": 0.76
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "idcooling_se214_xt",
+      "name": "ID-COOLING SE-214-XT",
+      "brand": "ID-COOLING",
+      "type": "air",
+      "style": "single_tower",
+      "dimensions_mm": { "width_x": 125, "depth_y": 76, "height_z": 154 },
+      "cooling_spec": {
+        "max_tdp_w": 180,
+        "thermal_resistance_c_per_w": 0.255,
+        "fan_count": 1,
+        "fan_size_mm": 120,
+        "max_cfm_total": 65.2,
+        "airflow_blockage_factor": 0.40
+      },
+      "airflow_options": {
+        "directions": ["right_to_left", "left_to_right"],
+        "default_direction": "right_to_left"
+      }
+    },
+    {
+      "id": "arctic_lf3_420",
+      "name": "Arctic Liquid Freezer III 420",
+      "brand": "Arctic",
+      "type": "aio",
+      "style": "aio_420",
+      "radiator_spec": {
+        "size_mm": 420,
+        "radiator_thickness_mm": 38,
+        "total_thickness_mm": 63,
+        "fin_impedance": 0.32,
+        "pump_block_mm": { "w": 92, "h": 92 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 400,
+        "thermal_resistance_c_per_w": 0.118,
+        "fan_count": 3,
+        "fan_size_mm": 140,
+        "max_cfm_total": 218.4,
+        "airflow_blockage_factor": 0.12
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "corsair_nautilus_360_rs",
+      "name": "Corsair Nautilus 360 RS",
+      "brand": "Corsair",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 52,
+        "fin_impedance": 0.25,
+        "pump_block_mm": { "w": 80, "h": 80 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 300,
+        "thermal_resistance_c_per_w": 0.148,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 195.0,
+        "airflow_blockage_factor": 0.10
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "coolermaster_masterliquid_360_atmos",
+      "name": "Cooler Master MasterLiquid 360 Atmos",
+      "brand": "Cooler Master",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 52,
+        "fin_impedance": 0.25,
+        "pump_block_mm": { "w": 84, "h": 84 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 320,
+        "thermal_resistance_c_per_w": 0.145,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 215.7,
+        "airflow_blockage_factor": 0.10
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "thermaltake_th360_v2_argb",
+      "name": "Thermaltake TH360 V2 ARGB",
+      "brand": "Thermaltake",
+      "type": "aio",
+      "style": "aio_360",
+      "radiator_spec": {
+        "size_mm": 360,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 52,
+        "fin_impedance": 0.26,
+        "pump_block_mm": { "w": 80, "h": 80 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 300,
+        "thermal_resistance_c_per_w": 0.150,
+        "fan_count": 3,
+        "fan_size_mm": 120,
+        "max_cfm_total": 172.3,
+        "airflow_blockage_factor": 0.11
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "side", "front"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    },
+    {
+      "id": "bequiet_pure_loop_2_280",
+      "name": "be quiet! Pure Loop 2 280",
+      "brand": "be quiet!",
+      "type": "aio",
+      "style": "aio_280",
+      "radiator_spec": {
+        "size_mm": 280,
+        "radiator_thickness_mm": 27,
+        "total_thickness_mm": 52,
+        "fin_impedance": 0.24,
+        "pump_block_mm": { "w": 76, "h": 76 }
+      },
+      "cooling_spec": {
+        "max_tdp_w": 300,
+        "thermal_resistance_c_per_w": 0.150,
+        "fan_count": 2,
+        "fan_size_mm": 140,
+        "max_cfm_total": 145.0,
+        "airflow_blockage_factor": 0.11
+      },
+      "airflow_options": {
+        "mount_preference": ["top", "front", "side"],
+        "fan_modes": ["exhaust", "intake"],
+        "default_fan_mode": "exhaust"
+      }
+    }
+  ]
+}

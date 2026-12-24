@@ -1,0 +1,275 @@
+import type { Cooler, Gpu, PcCase, SimConfig, ThermalResult } from '../../types/hardware';
+import type { FlowField } from '../airflowSim';
+import type { Geometry } from '../geometry';
+import type { CfdWorkerInit, CfdWorkerSnapshot } from './cfdWorker';
+import { CFD_HEAT_REF, CFD_VEL_TO_SIM, type CfdMask } from './cfdTypes';
+import { buildCfdMask, packCfdSnapshot } from './maskBuilder';
+import { WebGpuCfdSolver } from './webgpuSolver';
+
+export interface CfdSceneInput {
+  geo: Geometry;
+  thermal: ThermalResult;
+  pcCase: PcCase;
+  cooler: Cooler;
+  gpu: Gpu;
+  config: SimConfig;
+}
+
+export type CfdBackend = 'init' | 'webgpu' | 'cpu' | 'heuristic';
+
+export interface CfdStatus {
+  backend: CfdBackend;
+  cols: number;
+  rows: number;
+  msPerStep: number;
+  steps: number;
+}
+
+export interface CfdClientOptions {
+  onSnapshot: (field: FlowField, status: CfdStatus) => void;
+  onStatus: (status: CfdStatus) => void;
+}
+
+const GPU_ROWS = 144;
+const CPU_ROWS = 88;
+const GPU_STEPS_PER_FRAME = 8;
+const STATUS_INTERVAL_MS = 700;
+const SCENE_DEBOUNCE_MS = 90;
+
+/**
+ * Main-thread coordinator for the 2D CFD pipeline:
+ *   WebGPU compute (preferred) → CPU Lattice-Boltzmann Web Worker fallback → heuristic field.
+ * Emits FlowField snapshots consumed by the particle system and canvas renderer.
+ */
+export class CfdClient {
+  private readonly opts: CfdClientOptions;
+  private runId = 0;
+  private worker: Worker | null = null;
+  private solver: WebGpuCfdSolver | null = null;
+  private raf = 0;
+  private stopped = true;
+  private sceneTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastInput: CfdSceneInput | null = null;
+  private lastStatusAt = 0;
+
+  constructor(opts: CfdClientOptions) {
+    this.opts = opts;
+  }
+
+  /** Schedule (debounced) a new CFD scene for the given hardware / fan configuration. */
+  setScene(input: CfdSceneInput): void {
+    this.lastInput = input;
+    if (this.sceneTimer !== null) clearTimeout(this.sceneTimer);
+    this.sceneTimer = setTimeout(() => {
+      this.sceneTimer = null;
+      void this.startScene(input);
+    }, SCENE_DEBOUNCE_MS);
+  }
+
+  private async startScene(input: CfdSceneInput): Promise<void> {
+    this.stopInternal();
+    this.stopped = false;
+    const id = ++this.runId;
+    this.opts.onStatus({ backend: 'init', cols: 0, rows: 0, msPerStep: 0, steps: 0 });
+
+    // 1) Preferred: WebGPU compute
+    if (WebGpuCfdSolver.isSupported()) {
+      try {
+        const mask = buildCfdMask(input.geo, input.thermal, input.pcCase, input.cooler, input.gpu, input.config, {
+          rows: GPU_ROWS,
+        });
+        const solver = await WebGpuCfdSolver.create(mask);
+        if (id !== this.runId || this.stopped) {
+          solver?.destroy();
+          return;
+        }
+        if (solver) {
+          this.solver = solver;
+          this.runWebGpu(id, solver, mask);
+          return;
+        }
+      } catch (err) {
+        console.warn('WebGPU CFD unavailable, falling back to CPU worker', err);
+      }
+    }
+    // 2) Fallback: CPU LBM in a Web Worker
+    if (id === this.runId && !this.stopped) this.startWorker(id, input);
+  }
+
+  private runWebGpu(id: number, solver: WebGpuCfdSolver, mask: CfdMask): void {
+    // Per-scene guard: an old scene's pending mapAsync must never block or unblock this scene's readback.
+    let readPending = false;
+    const tick = (): void => {
+      if (id !== this.runId || this.stopped || this.solver !== solver) return;
+      const t0 = performance.now();
+      solver.runSteps(GPU_STEPS_PER_FRAME);
+      const msPerStep = (performance.now() - t0) / GPU_STEPS_PER_FRAME;
+      this.raf = requestAnimationFrame(tick);
+      if (readPending) return;
+      readPending = true;
+      void (async () => {
+        try {
+          const m = await solver.readMacro();
+          if (!m || id !== this.runId || this.stopped || this.solver !== solver) return;
+          let maxSpeed = 0;
+          let maxTheta = 0;
+          let sumTheta = 0;
+          let fluid = 0;
+          for (let i = 0; i < solver.n; i++) {
+            if (mask.solid[i]) continue;
+            const s = Math.hypot(m.ux[i], m.uy[i]);
+            if (s > maxSpeed) maxSpeed = s;
+            const th = m.theta[i];
+            if (th > maxTheta) maxTheta = th;
+            sumTheta += th;
+            fluid++;
+          }
+          const packed = packCfdSnapshot(
+            mask.cols,
+            mask.rows,
+            mask.aspect,
+            m.ux,
+            m.uy,
+            m.theta,
+            CFD_VEL_TO_SIM,
+            CFD_HEAT_REF,
+            {
+              steps: solver.steps,
+              maxSpeed,
+              maxTheta,
+              meanTheta: fluid > 0 ? sumTheta / fluid : 0,
+              backend: 'webgpu',
+              msPerStep,
+            },
+            mask.solid,
+          );
+          const field: FlowField = {
+            cols: packed.cols,
+            rows: packed.rows,
+            aspect: packed.aspect,
+            vx: packed.vx,
+            vy: packed.vy,
+            heat: packed.heat,
+            solid: packed.solid,
+          };
+          const status: CfdStatus = {
+            backend: 'webgpu',
+            cols: mask.cols,
+            rows: mask.rows,
+            msPerStep,
+            steps: solver.steps,
+          };
+          this.opts.onSnapshot(field, status);
+          const now = performance.now();
+          if (now - this.lastStatusAt > STATUS_INTERVAL_MS) {
+            this.lastStatusAt = now;
+            this.opts.onStatus(status);
+          }
+        } catch (err) {
+          console.warn('WebGPU CFD readback failed; falling back to CPU worker', err);
+          if (id === this.runId && !this.stopped && this.solver === solver) {
+            if (this.raf) {
+              cancelAnimationFrame(this.raf);
+              this.raf = 0;
+            }
+            this.destroyGpu();
+            if (this.lastInput) this.startWorker(id, this.lastInput);
+          }
+        } finally {
+          readPending = false;
+        }
+      })();
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  private startWorker(id: number, input: CfdSceneInput): void {
+    try {
+      const worker = new Worker(new URL('./cfdWorker.ts', import.meta.url), { type: 'module' });
+      this.worker = worker;
+      worker.onmessage = (ev: MessageEvent<CfdWorkerSnapshot>) => {
+        const msg = ev.data;
+        if (!msg || msg.type !== 'snapshot' || msg.runId !== this.runId || this.stopped) return;
+        const f = msg.field;
+        const field: FlowField = {
+          cols: f.cols,
+          rows: f.rows,
+          aspect: f.aspect,
+          vx: f.vx,
+          vy: f.vy,
+          heat: f.heat,
+          solid: f.solid,
+        };
+        const status: CfdStatus = {
+          backend: 'cpu',
+          cols: f.cols,
+          rows: f.rows,
+          msPerStep: f.stats.msPerStep,
+          steps: f.stats.steps,
+        };
+        this.opts.onSnapshot(field, status);
+        const now = performance.now();
+        if (now - this.lastStatusAt > STATUS_INTERVAL_MS) {
+          this.lastStatusAt = now;
+          this.opts.onStatus(status);
+        }
+      };
+      worker.onerror = (err) => {
+        console.warn('CPU CFD worker failed; using heuristic field', err);
+        if (id === this.runId && !this.stopped) {
+          this.terminateWorker();
+          this.opts.onStatus({ backend: 'heuristic', cols: 0, rows: 0, msPerStep: 0, steps: 0 });
+        }
+      };
+      const init: CfdWorkerInit = {
+        type: 'init',
+        runId: id,
+        geo: input.geo,
+        thermal: input.thermal,
+        pcCase: input.pcCase,
+        cooler: input.cooler,
+        gpu: input.gpu,
+        config: input.config,
+        rows: CPU_ROWS,
+      };
+      worker.postMessage(init);
+    } catch (err) {
+      console.warn('CFD worker unavailable; using heuristic field', err);
+      this.opts.onStatus({ backend: 'heuristic', cols: 0, rows: 0, msPerStep: 0, steps: 0 });
+    }
+  }
+
+  private terminateWorker(): void {
+    if (!this.worker) return;
+    this.worker.onmessage = null;
+    this.worker.onerror = null;
+    this.worker.terminate();
+    this.worker = null;
+  }
+
+  private destroyGpu(): void {
+    if (!this.solver) return;
+    this.solver.destroy();
+    this.solver = null;
+  }
+
+  private stopInternal(): void {
+    this.stopped = true;
+    this.runId++;
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+    this.terminateWorker();
+    this.destroyGpu();
+  }
+
+  /** Stop everything (unmount / teardown). */
+  stop(): void {
+    if (this.sceneTimer !== null) {
+      clearTimeout(this.sceneTimer);
+      this.sceneTimer = null;
+    }
+    this.stopInternal();
+  }
+}

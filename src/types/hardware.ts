@@ -1,0 +1,412 @@
+/**
+ * Hardware JSON schema + simulation state types.
+ * Every field below mirrors the four JSON files in `src/data/` (schema_version 1.0.0).
+ */
+
+// ---------------------------------------------------------------------------
+// Shared enums
+// ---------------------------------------------------------------------------
+
+export type FanState = 'none' | 'intake' | 'exhaust';
+export type FanZone = 'top' | 'side' | 'bottom' | 'front' | 'rear';
+export type RadiatorZone = 'top' | 'side' | 'front' | 'bottom';
+export type FanSlotAxis = 'horizontal' | 'vertical' | 'z_plane' | 'angled';
+export type LoadMode = 'idle' | 'gaming' | 'stress';
+export type AirflowDirection = 'right_to_left' | 'left_to_right';
+export type AioFanMode = 'exhaust' | 'intake';
+export type CoolerType = 'air' | 'aio';
+
+// ---------------------------------------------------------------------------
+// cases.json
+// ---------------------------------------------------------------------------
+
+export interface CaseDimensionsMM {
+  depth: number;
+  width: number;
+  height: number;
+}
+
+export interface CaseClearancesMM {
+  max_gpu_length: number;
+  max_cooler_height: number;
+}
+
+export interface CaseLayout {
+  psu_shroud_y: number | null;
+  vertical_gpu_only: boolean;
+  supports_top_glass_mode: boolean;
+  cpu_socket_xy: { x: number; y: number };
+  gpu_slot_xy: { x: number; y: number };
+}
+
+export interface RadiatorMount {
+  zone: RadiatorZone;
+  sizes_mm: number[];
+  max_thickness_mm: number;
+  slot_ids: string[];
+}
+
+export interface FanSlot {
+  id: string;
+  zone: FanZone;
+  label: string;
+  size_mm: number;
+  pos: { x: number; y: number };
+  axis: FanSlotAxis;
+  panel_impedance: number;
+  default_state: FanState;
+  default_rpm_pct: number;
+  max_cfm: number;
+}
+
+export interface PcCase {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  dimensions_mm: CaseDimensionsMM;
+  volume_liters: number;
+  clearances_mm: CaseClearancesMM;
+  layout: CaseLayout;
+  radiator_mounts: RadiatorMount[];
+  fan_slots: FanSlot[];
+}
+
+export interface CasesFile {
+  schema_version: string;
+  cases: PcCase[];
+}
+
+// ---------------------------------------------------------------------------
+// coolers.json
+// ---------------------------------------------------------------------------
+
+export interface CoolerDimensionsMM {
+  width_x: number;
+  depth_y: number;
+  height_z: number;
+}
+
+export interface CoolerCoolingSpec {
+  max_tdp_w: number;
+  thermal_resistance_c_per_w: number;
+  fan_count: number;
+  fan_size_mm: number;
+  max_cfm_total: number;
+  airflow_blockage_factor: number;
+}
+
+export interface AirCoolerAirflowOptions {
+  directions: AirflowDirection[];
+  default_direction: AirflowDirection;
+}
+
+export interface AirCooler {
+  id: string;
+  name: string;
+  brand: string;
+  type: 'air';
+  style: string;
+  dimensions_mm: CoolerDimensionsMM;
+  cooling_spec: CoolerCoolingSpec;
+  airflow_options: AirCoolerAirflowOptions;
+}
+
+export interface RadiatorSpec {
+  size_mm: number;
+  radiator_thickness_mm: number;
+  total_thickness_mm: number;
+  fin_impedance: number;
+  pump_block_mm: { w: number; h: number };
+}
+
+export interface AioCoolerAirflowOptions {
+  mount_preference: RadiatorZone[];
+  fan_modes: AioFanMode[];
+  default_fan_mode: AioFanMode;
+}
+
+export interface AioCooler {
+  id: string;
+  name: string;
+  brand: string;
+  type: 'aio';
+  style: string;
+  radiator_spec: RadiatorSpec;
+  cooling_spec: CoolerCoolingSpec;
+  airflow_options: AioCoolerAirflowOptions;
+}
+
+export type Cooler = AirCooler | AioCooler;
+
+export interface CoolersFile {
+  schema_version: string;
+  coolers: Cooler[];
+}
+
+// ---------------------------------------------------------------------------
+// cpus.json
+// ---------------------------------------------------------------------------
+
+export type PowerByLoad = Record<LoadMode, number>;
+
+export interface CpuThermalSpec {
+  die_to_ihs_resistance_c_per_w: number;
+  base_hotspot_offset_c: number;
+  tj_max_c: number;
+}
+
+export interface Cpu {
+  id: string;
+  name: string;
+  brand: string;
+  socket: string;
+  power_w: PowerByLoad;
+  thermal_spec: CpuThermalSpec;
+}
+
+export interface CpusFile {
+  schema_version: string;
+  cpus: Cpu[];
+}
+
+// ---------------------------------------------------------------------------
+// gpus.json
+// ---------------------------------------------------------------------------
+
+export interface GpuDimensionsMM {
+  length: number;
+  thickness_mm: number;
+  slots: number;
+}
+
+export interface GpuThermalSpec {
+  cooler_resistance_c_per_w: number;
+  base_temp_offset_c: number;
+  flow_through_ratio: number;
+  rear_bracket_exhaust_ratio: number;
+  tj_max_c: number;
+}
+
+export interface Gpu {
+  id: string;
+  name: string;
+  brand: string;
+  architecture: string;
+  dimensions_mm: GpuDimensionsMM;
+  power_w: PowerByLoad;
+  thermal_spec: GpuThermalSpec;
+}
+
+export interface GpusFile {
+  schema_version: string;
+  gpus: Gpu[];
+}
+
+// ---------------------------------------------------------------------------
+// Simulation state
+// ---------------------------------------------------------------------------
+
+export interface FanSetting {
+  state: FanState;
+  /** Requested speed 0–100. Ignored (treated as 0 CFM) while state === 'none'. */
+  rpm_pct: number;
+}
+
+export interface SimConfig {
+  caseId: string;
+  cpuId: string;
+  gpuId: string;
+  coolerId: string;
+  /** Ambient temperature in °C, clamped to 15–35. */
+  ambientC: number;
+  load: LoadMode;
+  /** Only meaningful when the case supports top-glass mode. */
+  topGlass: boolean;
+  airDirection: AirflowDirection;
+  aioZone: RadiatorZone | null;
+  aioFanMode: AioFanMode;
+  aioRpmPct: number;
+  /** Per-slot settings for non-radiator case fans (defaults follow the case). */
+  fans: Record<string, FanSetting>;
+}
+
+export type Severity = 'ok' | 'warn' | 'danger';
+export type PressureState = 'positive' | 'balanced' | 'negative' | 'none';
+export type DustLevel = 'low' | 'moderate' | 'high';
+
+export type MountStatus = 'ok' | 'tight' | 'conflict' | 'unavailable';
+export type MountReason =
+  | 'zone_not_supported'
+  | 'top_glass_disabled'
+  | 'size_unsupported'
+  | 'too_thick';
+
+export interface MountOption {
+  zone: RadiatorZone;
+  available: boolean;
+  status: MountStatus;
+  reason?: MountReason;
+  /** Total radiator+fan thickness of the selected AIO. */
+  thickness_mm: number;
+  max_thickness_mm: number;
+  /** How far the radiator exceeds the slot limit (0 when within limit). */
+  over_mm: number;
+  /** max_thickness_mm - thickness_mm (negative when over). */
+  remaining_mm: number;
+  size_mm: number;
+  supported_sizes_mm: number[];
+  /** Fan slots bound to the radiator (intersection of mount.slot_ids and case.fan_slots). */
+  bound_slot_ids: string[];
+}
+
+export interface CompatibilityIssue {
+  /** i18n key (compat.*). */
+  code: string;
+  severity: 'warning' | 'danger';
+  params: Record<string, string | number>;
+}
+
+export interface Diagnostic {
+  /** i18n key (diag.*). */
+  code: string;
+  severity: Severity;
+  params?: Record<string, string | number>;
+}
+
+/** Fully resolved state of a single case fan slot after AIO binding / glass-top logic. */
+export interface FanCalc {
+  slot: FanSlot;
+  state: FanState;
+  rpm_pct: number;
+  /** CFM_eff — see thermalCalc.ts */
+  effective_cfm: number;
+  /** Per-fan rated CFM used in the formula (split radiator total for AIO slots). */
+  max_cfm: number;
+  is_radiator: boolean;
+  disabled: boolean;
+  panel_impedance: number;
+  fin_impedance: number;
+}
+
+export interface DerateBreakdown {
+  short_circuit: number;
+  rear_collision: number;
+  side_collision: number;
+  top_steal: number;
+}
+
+export interface ThermalResult {
+  fans: FanCalc[];
+  // Airflow & pressure
+  total_intake_cfm: number;
+  total_exhaust_cfm: number;
+  pressure: PressureState;
+  /** total_intake - total_exhaust (CFM) */
+  pressure_delta_cfm: number;
+  /** |delta| / max(intake, exhaust) * 100 */
+  pressure_pct: number;
+  derate_factor: number;
+  derate_breakdown: DerateBreakdown;
+  short_circuit_wasted_cfm: number;
+  /** Airflow-weighted exchange rate after derating (CFM). */
+  effective_exchange_cfm: number;
+  radiator_cfm: number;
+  // Power & heat
+  power_cpu_w: number;
+  power_gpu_w: number;
+  ambient_c: number;
+  dT_bulk_c: number;
+  dT_cpu_intake_c: number;
+  dT_gpu_intake_c: number;
+  /** GPU flow-through heat contribution to CPU intake (°C). */
+  gpu_plume_to_cpu_c: number;
+  /** CPU waste heat routed into the GPU intake by an intake radiator (°C). */
+  cpu_dump_to_gpu_c: number;
+  dT_negative_recirc_c: number;
+  // Predicted temperatures
+  cpu_temp_c: number;
+  gpu_temp_c: number;
+  cpu_temp_raw_c: number;
+  gpu_temp_raw_c: number;
+  cpu_throttled: boolean;
+  gpu_throttled: boolean;
+  case_avg_temp_c: number;
+  /** Estimated RAM (DIMM) temperature in °C and its rise above ambient. */
+  ram_temp_c: number;
+  ram_rise_c: number;
+  cpu_headroom_c: number;
+  gpu_headroom_c: number;
+  // Dust ingress estimate
+  /** 0–100 (higher = more unfiltered dust pulled in through gaps). */
+  dust_index: number;
+  dust_level: DustLevel;
+  /** Unfiltered airflow seeping in through gaps: max(0, exhaust − intake) in CFM. */
+  gap_leak_cfm: number;
+  // Heat retention / recirculation (closed-loop 1/(1−ρ) gain on intake rises)
+  recirculation_ratio: number;
+  recirculation_breakdown: {
+    /** Top-panel intake fans blowing down (share of total intake × weight). */
+    top_intake: number;
+    /** Low effective exchange — air lingers inside. */
+    stagnation: number;
+  };
+  /** Extra intake temperature rise caused by heat retention (°C, max of CPU / GPU intake). */
+  retention_extra_c: number;
+  /** Solved air-zone temperature rises above ambient (°C). */
+  zone_rises_c: {
+    top: number;
+    cpu: number;
+    gpu: number;
+    bottom: number;
+  };
+  // Diagnostics
+  diagnostics: Diagnostic[];
+  // Resolved AIO binding
+  aio_bound: boolean;
+  bound_slot_ids: string[];
+  aio_zone: RadiatorZone | null;
+}
+
+/** A single concrete change proposed by the fan-setup advisor. */
+export type AdviceChange =
+  | { type: 'state'; slotId: string; from: FanState; to: FanState }
+  | { type: 'rpm'; slotId: string; from: number; to: number }
+  | { type: 'airDirection'; from: AirflowDirection; to: AirflowDirection }
+  | { type: 'aioMode'; from: AioFanMode; to: AioFanMode }
+  | { type: 'aioRpm'; from: number; to: number }
+  | { type: 'aioZone'; from: RadiatorZone; to: RadiatorZone };
+
+export interface AdviceSuggestion {
+  id: string;
+  changes: AdviceChange[];
+  /** Complete config after applying this suggestion. */
+  nextConfig: SimConfig;
+  /** Optional one-line headline for preset-style suggestions (e.g. "Max cooling"). */
+  headlineKey?: string;
+  headlineParams?: Record<string, string | number>;
+  /** When true the UI shows only the headline (changes are implicit, e.g. every fan → 100%). */
+  hideChanges?: boolean;
+  predicted: {
+    cpu_temp_c: number;
+    gpu_temp_c: number;
+    ram_temp_c: number;
+    case_avg_temp_c: number;
+    dust_index: number;
+    dust_level: DustLevel;
+    pressure: PressureState;
+    pressure_pct: number;
+    effective_exchange_cfm: number;
+    derate_factor: number;
+  };
+  /** candidate − current (negative temperature / dust delta = improvement). */
+  delta_cpu: number;
+  delta_gpu: number;
+  delta_ram: number;
+  delta_case: number;
+  delta_dust: number;
+  /** Improvement in the advisor objective (higher is better). */
+  improvement: number;
+}
+
+export type Locale = 'en' | 'zh-HK';

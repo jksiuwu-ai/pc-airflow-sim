@@ -1,0 +1,413 @@
+import { CONTACT_EMAIL, INFO_UPDATED_ISO, SITE_VERSION } from '../config/site';
+import type { Locale } from '../types/hardware';
+
+/**
+ * Bilingual content for the in-app information pages (About / Privacy / Disclaimer / Contact).
+ * Opened from the footer nav and deep-linkable with `?page=<id>`; never uses the share-hash format.
+ */
+
+export type InfoPageId = 'about' | 'privacy' | 'terms' | 'contact';
+
+export const INFO_PAGE_IDS: readonly InfoPageId[] = ['about', 'privacy', 'terms', 'contact'];
+
+export interface InfoBlock {
+  heading: string;
+  paragraphs?: string[];
+  bullets?: string[];
+}
+
+export interface InfoPageContent {
+  kicker: string;
+  title: string;
+  blocks: InfoBlock[];
+}
+
+export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
+  about: {
+    en: {
+      kicker: 'About this tool',
+      title: 'About PC Airflow & Thermal Simulator',
+      blocks: [
+        {
+          heading: 'What is this?',
+          paragraphs: [
+            'A free, browser-based PC case airflow and thermal simulator. Pick your case, CPU, cooler, GPU and fans, then see a real-time 2D CFD heatmap and airflow particles, a ranked list of fan-layout improvements, clearance warnings and estimated CPU / GPU / RAM / case temperatures.',
+            'Everything runs locally in your browser: no installation, no sign-up, no backend. Your configuration is encoded in the share link, so you can send an exact build to a friend or a forum thread.',
+          ],
+        },
+        {
+          heading: "What's inside",
+          bullets: [
+            '80 hardware entries: 20 cases, 20 CPU coolers (10 air + 10 AIO), 20 CPUs and 20 GPUs, sorted A → Z.',
+            '2D CFD solver: D2Q9 Lattice-Boltzmann flow with Boussinesq buoyancy and a D2Q5 temperature field. WebGPU compute is used when available, with an automatic CPU Web Worker fallback and a heuristic field as the final fallback.',
+            '4-zone thermal model with pressure state, airflow derating, heat-retention ratio, dust-ingress index and RAM estimate.',
+            'Fan-layout advisor: up to 6 one-click suggestions scored by CPU / GPU / RAM / case temperature, dust and RPM.',
+            'Horizontal or vertical GPU mounting, glass-top mode, radiator mount checks and a bilingual (English / 繁體中文) interface.',
+            'PNG diagnostic card export and shareable configuration links.',
+          ],
+        },
+        {
+          heading: 'How to use it',
+          bullets: [
+            'Choose your case, CPU, cooler and GPU on the left; incompatible mounts and tight clearances are flagged automatically.',
+            'Click a fan slot on the canvas (or a fan chip below it) to cycle no fan → intake → exhaust. Select a fan to fine-tune its RPM on the slider.',
+            'Click an air-cooler tower to flip its airflow direction.',
+            'Watch the 2D CFD heatmap, vector arrows and particles react to every change. Use the toolbar to toggle the heatmap or vectors.',
+            'Check the right-hand panel for temperature estimates and diagnostics, then try the advisor suggestions and share or export the result.',
+          ],
+        },
+        {
+          heading: 'Models & limitations',
+          paragraphs: [
+            'All temperature, dust and airflow numbers are model estimates for comparison and education — they are not laboratory measurements. The CFD view is a qualitative 2D side-slice of the case, not a 3D engineering simulation.',
+            'Hardware specifications were compiled from public manufacturer and retailer information and may contain errors or become outdated. Always verify cooler height, radiator thickness and GPU length against the official product documentation before buying.',
+          ],
+        },
+        {
+          heading: 'Version & feedback',
+          paragraphs: [
+            `Version ${SITE_VERSION} · static site, bilingual EN / 繁體中文. Found a bug, a wrong hardware spec or have an idea? Head to the Contact page — every message helps.`,
+          ],
+        },
+      ],
+    },
+    'zh-HK': {
+      kicker: '關於這個工具',
+      title: '關於 PC 機箱風道與溫度模擬器',
+      blocks: [
+        {
+          heading: '呢個係咩？',
+          paragraphs: [
+            '一個免費、喺瀏覽器直接運行嘅 PC 機箱風道與散熱模擬器。揀好機箱、CPU、散熱器、顯示卡同風扇之後，可以即時睇到 2D CFD 熱力圖同氣流粒子、按評分排列嘅風扇配置改善建議、尺寸相容性警示，以及 CPU／GPU／RAM／機箱平均溫度估算。',
+            '所有運算都喺你部電腦嘅瀏覽器入面完成：唔使安裝、唔使註冊、冇後端伺服器。你嘅配置會編碼成分享連結，可以原汁原味咁傳畀朋友或者貼上論壇。',
+          ],
+        },
+        {
+          heading: '入面有咩功能',
+          bullets: [
+            '80 款硬件資料：20 個機箱、20 款 CPU 散熱器（10 風冷 + 10 一體式水冷）、20 款 CPU、20 款 GPU，全部按名稱 A → Z 排序。',
+            '2D CFD 求解器：D2Q9 Lattice-Boltzmann 流場（含 Boussinesq 浮力）＋ D2Q5 溫度場。支援 WebGPU 運算時會優先使用，否則自動改用 CPU Web Worker，最後以 heuristic 場作後備。',
+            '四區熱力模型：氣壓狀態、氣流折減、熱滯留率、入塵指數與 RAM 溫度估算。',
+            '風扇配置顧問：最多 6 個一鍵套用建議，按 CPU／GPU／RAM／機箱溫度、入塵量同轉速評分排序。',
+            '支援顯卡豎裝／橫裝、玻璃頂模式、水冷冷排安裝位與厚度檢查，以及 English／繁體中文雙語介面。',
+            '可匯出 PNG 風道診斷卡，並以連結分享完整配置。',
+          ],
+        },
+        {
+          heading: '點樣用',
+          bullets: [
+            '在左邊揀機箱、CPU、散熱器同顯示卡；安裝位唔相容或空間緊湊會自動標示。',
+            '在畫布上點擊風扇槽位（或下面嘅風扇晶片），可循環切換：無風扇 → 入風 → 出風。選取風扇後可用滑桿微調轉速。',
+            '點擊風冷塔可以即時反轉吹風方向。',
+            '觀察 2D CFD 熱力圖、氣流箭咀同粒子嘅變化，並用畫布下方工具列開關熱力圖或氣流向量。',
+            '睇右邊面板嘅溫度估算與診斷，試下套用顧問建議，再分享或匯出結果。',
+          ],
+        },
+        {
+          heading: '模型與限制',
+          paragraphs: [
+            '所有溫度、入塵同風量數字都係用嚟比較同教學嘅模型估算，並非實驗室測量結果。CFD 畫面係機箱嘅 2D 側視切片，只作定性視覺化，唔係 3D 工程級模擬。',
+            '硬件規格整理自公開嘅官方及零售商資料，可能有錯漏或過時。購買前請務必對照官方產品文件，確認散熱器高度、冷排厚度同顯示卡長度。',
+          ],
+        },
+        {
+          heading: '版本與意見',
+          paragraphs: [
+            `版本 ${SITE_VERSION} · 純靜態網站，English／繁體中文雙語。發現 bug、硬件規格有錯，或者有咩想加？歡迎去「聯絡」頁話我知，每一則意見都有幫助。`,
+          ],
+        },
+      ],
+    },
+  },
+
+  privacy: {
+    en: {
+      kicker: 'Privacy policy',
+      title: 'Privacy Policy',
+      blocks: [
+        {
+          heading: 'The short version',
+          paragraphs: [
+            'There is no account, no sign-up and no backend server. Your build configuration stays in your browser and in the URL hash of the page; it is only shared with someone if you send them the share link.',
+            'We do not sell personal data, and the site ships with no advertising cookies or cross-site trackers.',
+          ],
+        },
+        {
+          heading: 'Data stored on your device',
+          bullets: [
+            'Local storage: the only key written today is `pc-airflow-locale`, which remembers your language choice (English or 繁體中文).',
+            'URL hash: the selected hardware, fan states, RPM, ambient temperature, load mode and cooler mount are encoded in the address bar (after the `#`) so a reload or shared link restores the exact build. Treat a share link like any other shared document.',
+            'You can clear both at any time by clearing site data in your browser settings.',
+          ],
+        },
+        {
+          heading: 'Traffic analytics',
+          paragraphs: [
+            'The default build makes no third-party analytics requests. If the operator enables privacy-friendly, cookieless analytics (for example Cloudflare Web Analytics), only aggregate page views and anonymous interaction events are recorded — such as language switches, share-link copies, PNG exports, advisor suggestions applied and which CFD backend (WebGPU or CPU) was used.',
+            'These events never include your name, e-mail address, IP-based profile or hardware configuration contents, and are not used to build advertising profiles.',
+          ],
+        },
+        {
+          heading: 'Hosting & server logs',
+          paragraphs: [
+            'This site is served as static files by a hosting provider (for example Cloudflare Pages or Vercel). Like any web host, the provider may process technical request data — IP address, user agent, requested URL and timestamp — in standard logs for security, abuse prevention and performance, under its own privacy policy.',
+          ],
+        },
+        {
+          heading: 'Advertising & affiliate links (future)',
+          paragraphs: [
+            'This version shows no third-party ads and no active affiliate links. If advertising or affiliate links are introduced later, this policy will be updated to name the partners and explain any cookies or device identifiers they use. Where required by law (for example in the EEA, UK or Switzerland), a consent banner will ask for your permission before non-essential cookies or identifiers are set.',
+          ],
+        },
+        {
+          heading: 'Your rights & contacting us',
+          paragraphs: [
+            `We do not maintain a user database. If you e-mail us (${CONTACT_EMAIL}), your message is used only to reply and is not added to any mailing list. Under the Personal Data (Privacy) Ordinance of Hong Kong you may ask what personal data we hold about you, request correction or deletion, and we will respond within a reasonable time.`,
+          ],
+        },
+        {
+          heading: 'Changes',
+          paragraphs: ['When this policy changes, the "last updated" date on this page will be revised. Significant changes will be mentioned in the site footer or release notes.'],
+        },
+      ],
+    },
+    'zh-HK': {
+      kicker: '私隱政策',
+      title: '私隱政策',
+      blocks: [
+        {
+          heading: '簡短版',
+          paragraphs: [
+            '呢個網站冇帳戶、冇註冊、冇後端伺服器。你嘅砌機配置只會留喺你部裝置嘅瀏覽器同網址 `#` 後面嘅 hash 入面；只有你主動傳送分享連結，對方先會睇到。',
+            '我哋唔會出售個人資料，網站亦冇廣告 cookie 或跨站追蹤器。',
+          ],
+        },
+        {
+          heading: '儲存在你裝置上嘅資料',
+          bullets: [
+            '本機儲存（localStorage）：目前只會寫入 `pc-airflow-locale`，用嚟記住你揀嘅語言（English 或 繁體中文）。',
+            '網址 hash：所選硬件、風扇狀態、轉速、環境溫度、負載模式同水冷安裝位會編碼喺網址 `#` 後面，令重新載入或分享連結可以還原同一個配置。分享連結請當作一般共享文件處理。',
+            '你隨時可以喺瀏覽器設定清除網站資料，移除以上兩項。',
+          ],
+        },
+        {
+          heading: '流量分析',
+          paragraphs: [
+            '預設版本唔會發出任何第三方分析請求。如果營運者啟用私隱友善、無 cookie 嘅分析工具（例如 Cloudflare Web Analytics），只會記錄彙總頁面瀏覽量同匿名互動事件——例如切換語言、複製分享連結、匯出 PNG、套用顧問建議，以及用咗邊個 CFD 後端（WebGPU 或 CPU）。',
+            '呢啲事件唔包含你嘅姓名、電郵、以 IP 建立嘅個人檔案或硬件配置內容，亦唔會用嚟建立廣告個人檔案。',
+          ],
+        },
+        {
+          heading: '寄存與伺服器日誌',
+          paragraphs: [
+            '本網站以靜態檔案形式寄存喺第三方平台（例如 Cloudflare Pages 或 Vercel）。同一般網站一樣，平台可能喺標準日誌處理技術請求資料（IP 位址、瀏覽器 User-Agent、請求網址、時間），用於保安、防止濫用同效能分析，並受平台本身嘅私隱政策規管。',
+          ],
+        },
+        {
+          heading: '廣告與聯盟連結（日後）',
+          paragraphs: [
+            '目前版本冇第三方廣告，亦未有任何生效嘅聯盟連結。如果日後加入廣告或聯盟連結，本政策會更新，列明合作夥伴同佢哋使用嘅 cookie／裝置識別碼。喺法律要求嘅地區（例如歐洲經濟區、英國或瑞士），會先以同意聲明（consent banner）取得你嘅同意，先至設定非必要 cookie 或識別碼。',
+          ],
+        },
+        {
+          heading: '你嘅權利與聯絡',
+          paragraphs: [
+            `我哋冇用戶資料庫。如果你電郵我哋（${CONTACT_EMAIL}），你嘅內容只會用嚟回覆，唔會加入任何通訊名單。根據香港《個人資料（私隱）條例》，你有權查詢我哋持有嘅個人資料、要求更正或刪除，我哋會喺合理時間內回覆。`,
+          ],
+        },
+        {
+          heading: '政策更新',
+          paragraphs: ['本政策有修改時，會更新本頁嘅「最後更新」日期；重大改動會喺網站頁尾或更新記錄提及。'],
+        },
+      ],
+    },
+  },
+
+  terms: {
+    en: {
+      kicker: 'Disclaimer & terms of use',
+      title: 'Disclaimer & Terms of Use',
+      blocks: [
+        {
+          heading: 'Estimates, not measurements',
+          paragraphs: [
+            'All temperatures, airflow figures, dust scores, noise proxies and compatibility hints are model estimates for comparison and education. They are not laboratory measurements, guarantees of real-world performance or professional engineering advice.',
+            'Actual results vary with CPU and GPU power limits, ambient temperature, thermal paste and mounting pressure, fan curves, case sample variance and dust build-up. Always leave margin and check official specifications before buying.',
+          ],
+        },
+        {
+          heading: '2D CFD is qualitative',
+          paragraphs: [
+            'The canvas heatmap, vectors and particles come from a 2D side-slice Lattice-Boltzmann simulation where front/side fans are projected onto slice boundaries, the GPU is a porous block and coolers/radiators are simplified heat sources. It is designed to show relative flow direction, plumes and heat pooling — it is not a 3D CFD package and must not be used for thermal engineering decisions.',
+          ],
+        },
+        {
+          heading: 'Hardware data',
+          paragraphs: [
+            'Specifications for cases, coolers, CPUs and GPUs were compiled from public manufacturer and retailer information and may contain errors, omissions or outdated values. Clearance and compatibility checks are advisory only; the manufacturer’s official documentation always prevails.',
+          ],
+        },
+        {
+          heading: 'No warranty & limitation of liability',
+          paragraphs: [
+            'The site is provided "as is" and "as available", without warranties of any kind, express or implied. To the fullest extent permitted by law, the operator is not liable for any direct, indirect or consequential loss — including purchase decisions, hardware damage, downtime or data loss — arising from use of or reliance on the site. Nothing in these terms excludes liability that cannot be excluded under applicable law.',
+          ],
+        },
+        {
+          heading: 'Trademarks & affiliation',
+          paragraphs: [
+            'All product names, brands, logos and trademarks belong to their respective owners and are used for identification only. This is an independent project and is not affiliated with, sponsored or endorsed by any hardware manufacturer unless explicitly stated.',
+          ],
+        },
+        {
+          heading: 'Advertising & affiliate disclosure',
+          paragraphs: [
+            'Sponsored placements and affiliate links may be shown in clearly labelled slots. If you buy through an affiliate link, the operator may earn a commission at no extra cost to you; it never affects rankings or model results. Advertising will always be clearly marked and kept separate from the simulator canvas.',
+          ],
+        },
+        {
+          heading: 'Acceptable use',
+          paragraphs: [
+            'You may use, share links to, and export images from the simulator freely for personal and community use. Please do not misrepresent estimated numbers as measured results, or attempt to disrupt the site or its hosting.',
+          ],
+        },
+      ],
+    },
+    'zh-HK': {
+      kicker: '免責聲明與使用條款',
+      title: '免責聲明與使用條款',
+      blocks: [
+        {
+          heading: '估算，並非實測',
+          paragraphs: [
+            '所有溫度、風量、入塵分數、噪音近似同相容性提示都係用嚟比較同教學嘅模型估算，並非實驗室測量、實際效能保證或專業工程意見。',
+            '實際表現會受 CPU／GPU 功耗上限、室溫、散熱膏同安裝壓力、風扇曲線、機箱個體差異同積塵影響。購買前請預留空間並核對官方規格。',
+          ],
+        },
+        {
+          heading: '2D CFD 只作定性參考',
+          paragraphs: [
+            '畫布上嘅熱力圖、向量同粒子嚟自 2D 側視切片 Lattice-Boltzmann 模擬：前／側風扇投影到切片邊界、GPU 當作多孔區、散熱器同冷排簡化為熱源。佢嘅用途係顯示相對流向、羽流同熱空氣積聚，唔係 3D CFD 軟件，唔應該用嚟做散熱工程決策。',
+          ],
+        },
+        {
+          heading: '硬件資料',
+          paragraphs: [
+            '機箱、散熱器、CPU 同 GPU 規格整理自公開嘅官方及零售商資料，可能有錯漏、遺漏或過時。尺寸與相容性檢查只供參考，一切以製造商官方文件為準。',
+          ],
+        },
+        {
+          heading: '不作保證與責任限制',
+          paragraphs: [
+            '本網站按「現狀」及「現有」提供，唔附帶任何明示或默示保證。喺法律容許嘅最大範圍內，營運者唔會就使用或依賴本網站而引致嘅任何直接、間接或後果性損失（包括購買決定、硬件損壞、停機或資料損失）承擔責任。本條款唔排除依法唔可以排除嘅責任。',
+          ],
+        },
+        {
+          heading: '商標與隸屬',
+          paragraphs: [
+            '所有產品名稱、品牌、標誌同商標均屬各自擁有者所有，只作識別用途。本項目為獨立開發，除非另有明確聲明，否則與任何硬件製造商並無隸屬、贊助或背書關係。',
+          ],
+        },
+        {
+          heading: '廣告與聯盟連結披露',
+          paragraphs: [
+            '贊助內容同聯盟連結只會出現喺有清晰標示嘅位置。如果你經聯盟連結購買，營運者可能會獲得佣金，你唔需要額外付費；佣金唔會影響顧問建議嘅排名或模型結果。廣告會清楚標明，並同模擬器畫布保持距離。',
+          ],
+        },
+        {
+          heading: '合理使用',
+          paragraphs: [
+            '你可以自由使用模擬器、分享連結同匯出圖片作個人及社群用途。請唔好將估算數字當作實測結果發表，亦唔好試圖干擾本網站或其寄存平台。',
+          ],
+        },
+      ],
+    },
+  },
+
+  contact: {
+    en: {
+      kicker: 'Contact',
+      title: 'Contact & Feedback',
+      blocks: [
+        {
+          heading: 'Email us',
+          paragraphs: [`The best way to reach us is by e-mail: ${CONTACT_EMAIL}. We usually reply within a few days.`],
+        },
+        {
+          heading: 'Bug reports & hardware corrections',
+          bullets: [
+            'Include the case / cooler / CPU / GPU name and what looks wrong (for example a height, thickness or length value).',
+            'For data corrections, a link to the official product specification page helps a lot.',
+            'For visual or CFD bugs, mention your browser (Chrome, Edge, Safari, Firefox), device and whether the CFD badge showed WebGPU or CPU Worker.',
+          ],
+        },
+        {
+          heading: 'Business, sponsorship & partnerships',
+          paragraphs: [
+            'Interested in a clearly labelled sponsored slot, affiliate partnership or embedding the simulator for your shop or channel? Send a short e-mail with your idea and expected volumes. Sponsored content is always labelled and never disguised as a model result.',
+          ],
+        },
+        {
+          heading: 'Privacy note',
+          paragraphs: ['We only use your e-mail to reply to your message. Nothing is added to a mailing list.'],
+        },
+      ],
+    },
+    'zh-HK': {
+      kicker: '聯絡我們',
+      title: '聯絡與意見',
+      blocks: [
+        {
+          heading: '電郵聯絡',
+          paragraphs: [`最直接嘅方法係電郵：${CONTACT_EMAIL}。我哋通常會喺幾日內回覆。`],
+        },
+        {
+          heading: '錯誤回報與硬件資料修正',
+          bullets: [
+            '請寫明機箱／散熱器／CPU／GPU 型號，同埋邊一項資料唔正確（例如高度、厚度或長度數值）。',
+            '如果係資料修正，附上官方產品規格頁面連結會幫到好多。',
+            '如果係畫面或 CFD 問題，請講埋用緊邊個瀏覽器（Chrome、Edge、Safari、Firefox）、裝置，以及 CFD 徽章顯示 WebGPU 定 CPU Worker。',
+          ],
+        },
+        {
+          heading: '商業合作、贊助與聯盟',
+          paragraphs: [
+            '想喺有清晰標示嘅位置落贊助、做聯盟合作，或者將模擬器嵌入你嘅砌機店／頻道？歡迎電郵簡短講下你嘅諗法同大約流量。贊助內容一定會標明，唔會扮成模型結果。',
+          ],
+        },
+        {
+          heading: '私隱小提示',
+          paragraphs: ['你嘅電郵只會用嚟回覆你嘅查詢，唔會加入任何通訊名單。'],
+        },
+      ],
+    },
+  },
+};
+
+export function isInfoPageId(value: string | null | undefined): value is InfoPageId {
+  return value === 'about' || value === 'privacy' || value === 'terms' || value === 'contact';
+}
+
+/** Read `?page=<id>` from a query string (`location.search`); returns null for anything unknown. */
+export function parseInfoPage(search: string): InfoPageId | null {
+  try {
+    const value = new URLSearchParams(search).get('page');
+    return isInfoPageId(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Human-friendly "last updated" date for the legal pages. */
+export function formatInfoDate(locale: Locale): string {
+  try {
+    return new Intl.DateTimeFormat(locale === 'zh-HK' ? 'zh-HK' : 'en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${INFO_UPDATED_ISO}T00:00:00Z`));
+  } catch {
+    return INFO_UPDATED_ISO;
+  }
+}

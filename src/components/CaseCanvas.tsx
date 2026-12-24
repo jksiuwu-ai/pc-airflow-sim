@@ -1,0 +1,490 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { JSX, MouseEvent as ReactMouseEvent, RefObject } from 'react';
+import type {
+  Cooler,
+  Cpu,
+  FanState,
+  Gpu,
+  Locale,
+  PcCase,
+  SimConfig,
+  ThermalResult,
+} from '../types/hardware';
+import { buildGeometry, hitTest } from '../engine/geometry';
+import type { HitTarget } from '../engine/geometry';
+import { AirflowSimulation } from '../engine/airflowSim';
+import { CfdClient, type CfdStatus } from '../engine/cfd/cfdClient';
+import { track } from '../utils/analytics';
+import { computeCanvasLayout, drawScene } from './canvas/renderer';
+import type { RenderScene } from './canvas/renderer';
+import { fanLabel, translate } from '../i18n/translations';
+
+export interface CaseCanvasProps {
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
+  pcCase: PcCase;
+  cpu: Cpu;
+  gpu: Gpu;
+  cooler: Cooler;
+  config: SimConfig;
+  thermal: ThermalResult;
+  locale: Locale;
+  selectedFanId: string | null;
+  onSelectFan: (id: string | null) => void;
+  onCycleFan: (id: string) => void;
+  onSetFanState: (id: string, state: FanState) => void;
+  onSetFanRpm: (id: string, rpm: number) => void;
+  onSetAioRpm: (rpm: number) => void;
+  onToggleAirDirection: () => void;
+  onResetFans: () => void;
+}
+
+const FAN_STATES: FanState[] = ['none', 'intake', 'exhaust'];
+
+function HeatIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M10 3v9" />
+      <circle cx="10" cy="14" r="2.2" />
+      <path d="M5 5l1.4 1.4M15 5l-1.4 1.4M3 10h1.8M15.2 10H17" />
+    </svg>
+  );
+}
+
+function VectorIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 6h8M8 3l3 3-3 3" />
+      <path d="M17 14h-8M12 11l-3 3 3 3" />
+      <path d="M3 13h4M13 7h4" />
+    </svg>
+  );
+}
+
+function ResetIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 10a6 6 0 1 0 1.8-4.3" />
+      <path d="M4 4v3.2h3.2" />
+    </svg>
+  );
+}
+
+function LockIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <rect x="4.5" y="9" width="11" height="8" rx="2" />
+      <path d="M7 9V6.8a3 3 0 0 1 6 0V9" />
+    </svg>
+  );
+}
+
+export default function CaseCanvas(props: CaseCanvasProps) {
+  const {
+    canvasRef: externalCanvasRef,
+    pcCase,
+    cpu,
+    gpu,
+    cooler,
+    config,
+    thermal,
+    locale,
+    selectedFanId,
+    onSelectFan,
+    onCycleFan,
+    onSetFanState,
+    onSetFanRpm,
+    onSetAioRpm,
+    onToggleAirDirection,
+    onResetFans,
+  } = props;
+  const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
+
+  const [showHeatmap, setShowHeatmap] = useState(true);
+  const [showVectors, setShowVectors] = useState(false);
+  const [cfdStatus, setCfdStatus] = useState<CfdStatus>({ backend: 'init', cols: 0, rows: 0, msPerStep: 0, steps: 0 });
+  const cfdStatusMeta = useRef<{ key: string; time: number }>({ key: '', time: 0 });
+  const cfdTrackedKey = useRef('');
+  const pushCfdStatus = useCallback((status: CfdStatus, force = false): void => {
+    const key = `${status.backend}:${status.cols}x${status.rows}`;
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const meta = cfdStatusMeta.current;
+    if (force || key !== meta.key || now - meta.time > 1500) {
+      cfdStatusMeta.current = { key, time: now };
+      setCfdStatus(status);
+    }
+    // Anonymous product event: which CFD backend actually resolved for this scene.
+    if (status.backend !== 'init' && cfdTrackedKey.current !== key) {
+      cfdTrackedKey.current = key;
+      track('cfd_backend', { backend: status.backend, cols: status.cols, rows: status.rows });
+    }
+  }, []);
+
+  const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef: RefObject<HTMLCanvasElement | null> = externalCanvasRef ?? localCanvasRef;
+  const simRef = useRef<AirflowSimulation | null>(null);
+  if (!simRef.current) simRef.current = new AirflowSimulation();
+  const cfdRef = useRef<CfdClient | null>(null);
+  const hoveredRef = useRef<HitTarget>(null);
+  const sceneRef = useRef<RenderScene | null>(null);
+
+  const geo = useMemo(
+    () => buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass),
+    [pcCase, cooler, gpu, config.aioZone, config.topGlass],
+  );
+
+  // Keep the renderer's scene description in sync with React state each render.
+  sceneRef.current = {
+    geo,
+    thermal,
+    pcCase,
+    cpu,
+    gpu,
+    cooler,
+    config,
+    locale,
+    selectedFanId,
+    hovered: hoveredRef.current,
+    showHeatmap,
+    showVectors,
+  };
+
+  // Rebuild particle sources + hand the scene to the 2D CFD pipeline whenever the model changes.
+  // (The built-in heuristic field is created immediately as a fallback; CFD snapshots override it.)
+  useEffect(() => {
+    simRef.current?.setModel({ geo, thermal, pcCase, cooler, gpu, config });
+    if (!cfdRef.current) {
+      cfdRef.current = new CfdClient({
+        onSnapshot: (field, status) => {
+          simRef.current?.setExternalField(field);
+          pushCfdStatus(status);
+        },
+        onStatus: (status) => pushCfdStatus(status, true),
+      });
+    }
+    cfdRef.current.setScene({ geo, thermal, pcCase, cooler, gpu, config });
+  }, [geo, thermal, pcCase, cooler, gpu, config, pushCfdStatus]);
+
+  useEffect(
+    () => () => {
+      cfdRef.current?.stop();
+      cfdRef.current = null;
+    },
+    [],
+  );
+
+  // 60 fps render + particle loop
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number): void => {
+      raf = requestAnimationFrame(loop);
+      const canvas = canvasRef.current;
+      const scene = sceneRef.current;
+      const sim = simRef.current;
+      if (!canvas || !scene || !sim) return;
+      const cssW = canvas.clientWidth;
+      if (cssW <= 0) return;
+      const layout = computeCanvasLayout(cssW, scene.geo.aspect);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const bw = Math.round(layout.cssW * dpr);
+      const bh = Math.round(layout.cssH * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+      }
+      const expectedH = `${Math.round(layout.cssH)}px`;
+      if (canvas.style.height !== expectedH) canvas.style.height = expectedH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      sim.step(dt);
+      drawScene(ctx, layout, scene, sim, now);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const eventToHit = (e: ReactMouseEvent<HTMLCanvasElement>): HitTarget => {
+    const canvas = canvasRef.current;
+    const scene = sceneRef.current;
+    if (!canvas || !scene) return null;
+    const rect = canvas.getBoundingClientRect();
+    const layout = computeCanvasLayout(rect.width, scene.geo.aspect);
+    const px = ((e.clientX - rect.left) / rect.width) * layout.cssW;
+    const py = ((e.clientY - rect.top) / rect.height) * layout.cssH;
+    const sx = (px - layout.caseX) / layout.scale;
+    const sy = (py - layout.caseY) / layout.scale;
+    if (sx < 0 || sy < 0 || sx > scene.geo.aspect || sy > 1) return null;
+    return hitTest(scene.geo, sx, sy, 7 / layout.scale);
+  };
+
+  const handleMouseMove = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
+    const hit = eventToHit(e);
+    hoveredRef.current = hit;
+    if (sceneRef.current) sceneRef.current.hovered = hit;
+    if (canvasRef.current) canvasRef.current.style.cursor = hit ? 'pointer' : 'default';
+  };
+
+  const handleMouseLeave = (): void => {
+    hoveredRef.current = null;
+    if (sceneRef.current) sceneRef.current.hovered = null;
+    if (canvasRef.current) canvasRef.current.style.cursor = 'default';
+  };
+
+  const handleClick = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
+    const hit = eventToHit(e);
+    if (!hit) {
+      onSelectFan(null);
+      return;
+    }
+    if (hit.type === 'cooler') {
+      if (cooler.type === 'air') onToggleAirDirection();
+      return;
+    }
+    const fc = thermal.fans.find((f) => f.slot.id === hit.id);
+    if (!fc || fc.disabled) return;
+    onSelectFan(hit.id);
+    if (!fc.is_radiator) onCycleFan(hit.id);
+  };
+
+  const handleContextMenu = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
+    e.preventDefault();
+    const hit = eventToHit(e);
+    if (hit && hit.type === 'fan') {
+      onSelectFan(hit.id);
+    }
+  };
+
+  const selected = selectedFanId ? thermal.fans.find((f) => f.slot.id === selectedFanId) ?? null : null;
+  const selectedSetting = selected ? config.fans[selected.slot.id] : undefined;
+
+  return (
+    <section className="panel overflow-hidden">
+      <div className="relative">
+        <canvas
+          ref={canvasRef}
+          className="block w-full touch-manipulation select-none"
+          style={{ height: 320 }}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
+          onClick={handleClick}
+          onContextMenu={handleContextMenu}
+          aria-label={t('app.title')}
+        />
+      </div>
+
+      <div className="space-y-3 border-t border-white/5 p-3 sm:p-4">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] font-semibold ${
+              cfdStatus.backend === 'webgpu'
+                ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                : cfdStatus.backend === 'cpu'
+                  ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                  : cfdStatus.backend === 'init'
+                    ? 'border-cyan-300/25 bg-cyan-400/10 text-cyan-200'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400'
+            }`}
+            title={t('cfd.title')}
+            data-cfd-backend={cfdStatus.backend}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                cfdStatus.backend === 'webgpu'
+                  ? 'bg-emerald-400'
+                  : cfdStatus.backend === 'cpu'
+                    ? 'bg-amber-400'
+                    : cfdStatus.backend === 'init'
+                      ? 'animate-pulse bg-cyan-300'
+                      : 'bg-slate-500'
+              }`}
+            />
+            {t('cfd.badge')} ·{' '}
+            {cfdStatus.backend === 'webgpu'
+              ? 'WebGPU'
+              : cfdStatus.backend === 'cpu'
+                ? 'CPU Worker'
+                : cfdStatus.backend === 'init'
+                  ? t('cfd.init')
+                  : t('cfd.fallback')}
+            {cfdStatus.cols > 0 ? ` · ${cfdStatus.cols}×${cfdStatus.rows}` : ''}
+          </span>
+          <button
+            type="button"
+            className={`tool-btn ${showHeatmap ? 'tool-btn-active' : ''}`}
+            aria-pressed={showHeatmap}
+            onClick={() => setShowHeatmap((v) => !v)}
+          >
+            <HeatIcon />
+            {t('canvas.heatmap')}
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${showVectors ? 'tool-btn-active' : ''}`}
+            aria-pressed={showVectors}
+            onClick={() => setShowVectors((v) => !v)}
+          >
+            <VectorIcon />
+            {t('canvas.vectors')}
+          </button>
+          <span className="flex-1" />
+          <button type="button" className="tool-btn" onClick={onResetFans}>
+            <ResetIcon />
+            {t('canvas.resetFans')}
+          </button>
+        </div>
+        <p className="text-[11px] leading-relaxed text-slate-500">{t('canvas.hint')}</p>
+
+        {/* Fan slots list + selected fan tuning */}
+        <div className="space-y-2.5 border-t border-white/5 pt-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              {t('fans.title')}
+            </h3>
+            <span className="hidden text-[11px] text-slate-500 sm:inline">{t('fans.hint')}</span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {thermal.fans.map((fc) => {
+              const isSelected = fc.slot.id === selectedFanId;
+              const dotColor = fc.disabled
+                ? '#475569'
+                : fc.state === 'intake'
+                  ? '#22d3ee'
+                  : fc.state === 'exhaust'
+                    ? '#fb923c'
+                    : fc.is_radiator
+                      ? '#a78bfa'
+                      : '#64748b';
+              return (
+                <button
+                  key={fc.slot.id}
+                  type="button"
+                  onClick={() => onSelectFan(fc.slot.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition ${
+                    isSelected
+                      ? 'border-cyan-400/70 bg-cyan-400/10 text-white shadow-[0_0_0_1px_rgba(34,211,238,0.25)]'
+                      : 'border-white/8 bg-white/[0.03] text-slate-300 hover:border-white/15 hover:bg-white/[0.06]'
+                  } ${fc.disabled ? 'opacity-50' : ''}`}
+                  title={fc.is_radiator ? t('fans.linked') : undefined}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
+                  <span className={fc.disabled ? 'line-through' : ''}>{fanLabel(locale, fc.slot)}</span>
+                  {fc.disabled ? (
+                    <span className="text-[9.5px] text-slate-500">{t('fans.glassDisabled')}</span>
+                  ) : fc.state === 'none' ? (
+                    <span className="text-[9.5px] text-slate-500">—</span>
+                  ) : (
+                    <span className="font-mono text-[10px]" style={{ color: fc.is_radiator ? '#c4b5fd' : dotColor }}>
+                      {Math.round(fc.rpm_pct)}%
+                    </span>
+                  )}
+                  {fc.is_radiator && (
+                    <span className="rounded bg-violet-400/15 px-1 text-[8.5px] font-bold tracking-wide text-violet-300">
+                      AIO
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rounded-xl border border-white/5 bg-black/25 px-3 py-2.5">
+            {!selected && <p className="text-xs text-slate-500">{t('fans.selectedNone')}</p>}
+
+            {selected && selected.disabled && (
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <LockIcon />
+                <span className="font-semibold text-slate-300">{fanLabel(locale, selected.slot)}</span>
+                <span>{t('fans.glassDisabledNote')}</span>
+              </div>
+            )}
+
+            {selected && !selected.disabled && selected.is_radiator && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-100">{fanLabel(locale, selected.slot)}</span>
+                  <span className="inline-flex items-center gap-1 rounded-md border border-violet-400/30 bg-violet-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                    {t('fans.linked')}
+                  </span>
+                  <span className="text-slate-400">{t('aio.' + config.aioFanMode)}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="text-[11px] text-slate-400" htmlFor="selected-fan-rpm">
+                    {t('fans.linkedRpm')}
+                  </label>
+                  <input
+                    id="selected-fan-rpm"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={config.aioRpmPct}
+                    onChange={(e) => onSetAioRpm(Number(e.target.value))}
+                    className="slider flex-1"
+                  />
+                  <span className="w-11 text-right font-mono text-xs text-violet-200">{config.aioRpmPct}%</span>
+                </div>
+                <p className="text-[11px] text-slate-500">{t('fans.linkedNote')}</p>
+              </div>
+            )}
+
+            {selected && !selected.disabled && !selected.is_radiator && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-xs font-semibold text-slate-100">{fanLabel(locale, selected.slot)}</span>
+                  {FAN_STATES.map((st) => {
+                    const active = (selectedSetting?.state ?? selected.state) === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => onSetFanState(selected.slot.id, st)}
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? st === 'intake'
+                              ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-200'
+                              : st === 'exhaust'
+                                ? 'border-orange-400/60 bg-orange-400/15 text-orange-200'
+                                : 'border-slate-500/60 bg-slate-500/15 text-slate-200'
+                            : 'border-white/8 bg-white/[0.02] text-slate-400 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {t('fanState.' + st)}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(selectedSetting?.state ?? selected.state) === 'none' ? (
+                  <p className="text-[11px] text-slate-500">{t('fans.noFanHint')}</p>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <label className="text-[11px] text-slate-400" htmlFor="selected-fan-rpm">
+                      {t('fans.speed')}
+                    </label>
+                    <input
+                      id="selected-fan-rpm"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={selectedSetting?.rpm_pct ?? 0}
+                      onChange={(e) => onSetFanRpm(selected.slot.id, Number(e.target.value))}
+                      className="slider flex-1"
+                    />
+                    <span className="w-11 text-right font-mono text-xs text-cyan-200">
+                      {selectedSetting?.rpm_pct ?? 0}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
