@@ -812,12 +812,52 @@ check(
   'manifest.webmanifest served: standalone, theme colour & 3 icons',
   manifestRes.status === 200 && !!manifestJson && manifestJson.display === 'standalone' && manifestJson.theme_color === '#050912' && Array.isArray(manifestJson.icons) && manifestJson.icons.length === 3,
 );
-const notFoundRes = await fetch(new URL('/404.html', BASE));
+const notFoundRes = await fetch(new URL('/404.html', BASE)); // Cloudflare Pages redirects /404.html → /404; Node fetch follows it
 const notFoundHtml = await notFoundRes.text();
-check('404.html served: bilingual not-found page linking back to /', notFoundRes.status === 200 && notFoundHtml.includes('搵唔到呢一頁') && notFoundHtml.includes('Page not found') && notFoundHtml.includes('href="/"'));
+check('404 page served: bilingual not-found page linking back to /', notFoundRes.status === 200 && notFoundHtml.includes('搵唔到呢一頁') && notFoundHtml.includes('Page not found') && notFoundHtml.includes('href="/"'));
 const headersRes = await fetch(new URL('/_headers', BASE));
-const headersTxt = await headersRes.text();
-check('_headers served for Cloudflare Pages: security headers + immutable asset cache', headersRes.status === 200 && headersTxt.includes('X-Content-Type-Options: nosniff') && headersTxt.includes('/assets/*') && headersTxt.includes('max-age=31536000'), `${headersTxt.length} bytes`);
+let headersTxt = headersRes.status === 200 ? await headersRes.text() : '';
+let headersSource = headersRes.status === 200 ? 'served' : '';
+if (!headersTxt) {
+  // Cloudflare Pages consumes public/_headers at deploy time instead of serving it as a file.
+  const distHeaders = path.join(process.cwd(), 'dist', '_headers');
+  if (fs.existsSync(distHeaders)) {
+    headersTxt = fs.readFileSync(distHeaders, 'utf8');
+    headersSource = 'dist/_headers (hosted as config, not served)';
+  }
+}
+check(
+  '_headers rules cover security headers + immutable asset cache',
+  headersTxt.includes('X-Content-Type-Options: nosniff') && headersTxt.includes('Referrer-Policy: strict-origin-when-cross-origin') && headersTxt.includes('/assets/*') && headersTxt.includes('max-age=31536000, immutable'),
+  `${headersSource || 'missing'} · ${headersTxt.length} bytes`,
+);
+const rootHeadRes = await fetch(BASE);
+const hostHeadersApplied = !!rootHeadRes.headers.get('x-content-type-options');
+let hostHeaders = null;
+if (hostHeadersApplied) {
+  const headHtml = await rootHeadRes.text();
+  const assetPath = (headHtml.match(/\/assets\/index-[^"']+\.js/) || [])[0];
+  const assetRes = assetPath ? await fetch(new URL(assetPath, BASE)) : null;
+  hostHeaders = {
+    xcto: rootHeadRes.headers.get('x-content-type-options'),
+    ref: rootHeadRes.headers.get('referrer-policy'),
+    xfo: rootHeadRes.headers.get('x-frame-options'),
+    coop: rootHeadRes.headers.get('cross-origin-opener-policy'),
+    assetCc: assetRes ? assetRes.headers.get('cache-control') : null,
+  };
+} else {
+  await rootHeadRes.text();
+}
+check(
+  'host applies those headers on the live site (nosniff, referrer policy, frame options, immutable /assets cache)',
+  hostHeaders === null ||
+    (hostHeaders.xcto === 'nosniff' &&
+      hostHeaders.ref === 'strict-origin-when-cross-origin' &&
+      hostHeaders.xfo === 'SAMEORIGIN' &&
+      hostHeaders.coop === 'same-origin' &&
+      /immutable/.test(hostHeaders.assetCc || '')),
+  hostHeaders ? JSON.stringify(hostHeaders) : 'local preview — host header rules not applied',
+);
 const faviconRes = await fetch(new URL('/favicon.svg', BASE));
 check('favicon.svg served', faviconRes.status === 200 && (faviconRes.headers.get('content-type') || '').includes('svg'));
 

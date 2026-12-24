@@ -24,7 +24,7 @@ npm run build      # tsc -b && vite build → dist/
 npm run preview    # 預覽 dist/
 npm run typecheck  # 只跑 TypeScript 檢查
 npm run verify     # 引擎＋上線包驗證腳本（255 項 assertion，無需瀏覽器）
-npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（114 項檢查；使用系統 Chrome/Edge，指向 preview 或 dev）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（115 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
 ```
 
 ## 目錄結構
@@ -266,9 +266,11 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
 | 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.036、頂部熱通量 0.21）令無風扇平均 θ 比開風扇高 40%；風扇方向、玻璃頂封閉頂部通風口、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、熱量按 rows 線性縮放全部通過；20 機箱 mask 全數有效 |
 | CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、126 粒升溫（> 0.25）、247/250 有位移；headless Chrome：WebGPU `144×144` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `88×88` 自動後備，切換機箱自動重啟，無 console error |
-| 上線包（Launch package） | verify 255 項 assertion（+22：4 個雙語資訊頁結構對稱、私隱／免責關鍵內容、`?page=` 解析、i18n keys、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全）；E2E 114 項（+23：語言切換即時更新 `<html lang>`／title／OG、頁尾四頁對話框、`?page=privacy` 開啟＋Esc 關閉＋hash 保留、`?page=terms` 深層連結、analytics 事件緩衝、robots／sitemap／og-image／icons／manifest／404／`_headers` 經 HTTP 全部 200、ErrorBoundary 復原卡＋`app_error` 事件）；`npm run build` 無警告 |
+| 上線包（Launch package） | verify 255 項 assertion（+22：4 個雙語資訊頁結構對稱、私隱／免責關鍵內容、`?page=` 解析、i18n keys、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全）；E2E 115 項（+24：語言切換即時更新 `<html lang>`／title／OG、頁尾四頁對話框、`?page=privacy` 開啟＋Esc 關閉＋hash 保留、`?page=terms` 深層連結、analytics 事件緩衝、robots／sitemap／og-image／icons／manifest／404／`_headers` 經 HTTP 全部可用、ErrorBoundary 復原卡＋`app_error` 事件；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 nosniff／Referrer-Policy／X-Frame-Options／COOP 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
 
 ## 上線與部署（Launch checklist）
+
+> **現時部署**：https://pc-airflow-sim-a7b.pages.dev — Cloudflare Pages project `pc-airflow-sim`，已 Connect to Git 至 https://github.com/jksiuwu-ai/pc-airflow-sim（production branch `main`）。Push 到 `main` 會自動 build（`npm run build` → `dist`，Node 22〔`.nvmrc` + `NODE_VERSION=22`〕）並部署。`pc-airflow-sim.pages.dev` 已被其他帳戶佔用，所以 Cloudflare 自動分配 `-a7b` 後綴。
 
 ### 1. 上線前只需改一個檔案：`src/config/site.ts`
 
