@@ -8,7 +8,7 @@
  */
 
 /** Public origin of the deployed site, without a trailing slash. Change this when you attach a custom domain. */
-export const SITE_URL = 'https://pc-airflow-sim.pages.dev';
+export const SITE_URL = 'https://pc-airflow-sim-a7b.pages.dev';
 
 /** Hostname shown on the exported PNG card (derived from SITE_URL). */
 export const SITE_HOST = SITE_URL.replace(/^https?:\/\//, '').replace(/\/.*$/, '');

@@ -274,7 +274,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 | 常數 | 用途 | 現時設定 |
 | --- | --- | --- |
-| `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代 `index.html` 內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim.pages.dev`（免費 `*.pages.dev` 子網域，對應 Cloudflare Pages project 名 `pc-airflow-sim`） |
+| `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代 `index.html` 內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim-a7b.pages.dev`（Cloudflare 自動分配嘅免費 `*.pages.dev` 子網域：`pc-airflow-sim` 已被佔用，所以專案 `pc-airflow-sim` 獲分配 `-a7b` 後綴） |
 | `CONTACT_EMAIL` | 私隱政策、免責聲明、聯絡頁同 mailto 按鈕顯示嘅電郵 | `jksiuwu@gmail.com` |
 | `INFO_UPDATED_ISO` | 法律頁「最後更新」日期；改內容時同步更新 | `2026-12-25` |
 | `CF_BEACON_TOKEN` | 可選：Cloudflare Web Analytics site token（cookieless beacon，留空即唔載入任何第三方 script） | `''` |
@@ -294,10 +294,10 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 - **Cloudflare Pages（推薦）**
   - Git 整合：push 上 GitHub → Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git → Build command `npm run build`、Output directory `dist`、環境變數 `NODE_VERSION=22`（Vite 8 要 Node ≥ 20.19／22.12）；之後每次 push 自動部署。
   - 直接上傳：`npm run build` → Pages → Upload assets → 拖整個 `dist` 資料夾。
-  - CLI（可選）：`npx wrangler pages deploy dist --project-name=pc-airflow-sim`（**project 名必須係 `pc-airflow-sim`**，網址先會係 `https://pc-airflow-sim.pages.dev`）。
-  - 自訂域名：Pages → Custom domains → 加 domain（同一個 Cloudflare 帳戶會自動設 DNS；否則喺域名商加 CNAME 指去 `pc-airflow-sim.pages.dev`）→ 改 `src/config/site.ts` 嘅 `SITE_URL` → 重新 build + 部署。
+  - CLI（可選）：`npx wrangler pages deploy dist --project-name=pc-airflow-sim`（project 名 `pc-airflow-sim`；Cloudflare 分配嘅網址係 `https://pc-airflow-sim-a7b.pages.dev`，如後台顯示另一個網址請同步更新 `SITE_URL`）。
+  - 自訂域名：Pages → Custom domains → 加 domain（同一個 Cloudflare 帳戶會自動設 DNS；否則喺域名商加 CNAME 指去 `pc-airflow-sim-a7b.pages.dev`）→ 改 `src/config/site.ts` 嘅 `SITE_URL` → 重新 build + 部署。
 - **Vercel**：Import Git repo → Framework preset「Vite」→ Build `npm run build`、Output `dist`；`vercel.json` 已鏡像安全標頭與快取規則。自訂域名後同樣更新 `SITE_URL` 再部署。
-- **部署後檢查**：Google Search Console／Bing Webmaster 驗證網域並提交 `https://pc-airflow-sim.pages.dev/sitemap.xml`；用 Facebook Sharing Debugger／X Card Validator 預覽 `og-image.png`；跑一次 Lighthouse；用手機開一次分享連結。Cloudflare Pages／Vercel 會自動用 `404.html` 處理未知路徑（`vite preview` 會 fallback 去 index.html，所以 E2E 直接 fetch `/404.html` 驗證）。
+- **部署後檢查**：Google Search Console／Bing Webmaster 驗證網域並提交 `https://pc-airflow-sim-a7b.pages.dev/sitemap.xml`；用 Facebook Sharing Debugger／X Card Validator 預覽 `og-image.png`；跑一次 Lighthouse；用手機開一次分享連結。Cloudflare Pages／Vercel 會自動用 `404.html` 處理未知路徑（`vite preview` 會 fallback 去 index.html，所以 E2E 直接 fetch `/404.html` 驗證）。
 
 ### 4. 上線包已包含
 
