@@ -294,17 +294,20 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   const warmth = Math.min(1, thermal.psu_heat_w / 75);
 
   ctx.save();
+  const body = ctx.createLinearGradient(0, y, 0, y + h);
+  body.addColorStop(0, 'rgba(36,52,79,0.32)');
+  body.addColorStop(1, 'rgba(10,19,34,0.25)');
   rr(ctx, x, y, w, h, 5);
-  ctx.fillStyle = 'rgba(12,23,36,0.86)';
+  ctx.fillStyle = body;
   ctx.fill();
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = `rgba(251,146,60,${0.28 + warmth * 0.65})`;
+  ctx.strokeStyle = `rgba(251,146,60,${0.24 + warmth * 0.5})`;
   ctx.stroke();
 
   // A dark circular intake and concentric grille identify the PSU at a glance.
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#050b14';
+  ctx.fillStyle = 'rgba(5,11,20,0.22)';
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
