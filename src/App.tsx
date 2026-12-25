@@ -3,6 +3,7 @@ import Header from './components/Header';
 import ConfigPanel from './components/ConfigPanel';
 import CaseCanvas from './components/CaseCanvas';
 import ResultPanel from './components/ResultPanel';
+import SelectedPartsCard from './components/SelectedPartsCard';
 import { hardwareData } from './data';
 import type {
   AirflowDirection,
@@ -611,6 +612,9 @@ export default function App() {
             {mobileTab === 'config' ? configPanel : resultPanel}
           </div>
         )}
+
+        {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
+        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} locale={locale} />
       </main>
 
       <footer className="mt-2">

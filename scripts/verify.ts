@@ -2947,25 +2947,34 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     `en: ${translations.en['footer.affiliate']}`,
   );
 
-  // ---- Wiring audit: right-panel card, link rel/target, click tracking, footer disclosure ----
+  // ---- Wiring audit: bottom-of-page section, link rel/target, click tracking, footer disclosure ----
+  const partsSrc = readFileSync(resolve(process.cwd(), 'src/components/SelectedPartsCard.tsx'), 'utf8');
   const resultSrc = readFileSync(resolve(process.cwd(), 'src/components/ResultPanel.tsx'), 'utf8');
   const configSrc = readFileSync(resolve(process.cwd(), 'src/components/ConfigPanel.tsx'), 'utf8');
   const appSrc = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const partsIdx = appSrc.indexOf('<SelectedPartsCard');
+  const afterPanelsIdx = appSrc.indexOf('{mobileTab === \'config\' ? configPanel : resultPanel}');
+  const mainCloseIdx = appSrc.indexOf('</main>');
   const wiringOk =
-    resultSrc.includes('data-selected-parts-card') &&
-    resultSrc.includes('data-buy-link={offer.category}') &&
-    resultSrc.includes('data-buy-kind={offer.kind}') &&
-    resultSrc.includes('data-buy-id={offer.hardwareId}') &&
-    resultSrc.includes('rel="sponsored nofollow noopener noreferrer"') &&
-    resultSrc.includes('target="_blank"') &&
-    resultSrc.includes("track('buy_click'") &&
-    resultSrc.includes("t('buy.disclosure')") &&
+    partsSrc.includes('data-selected-parts-card') &&
+    partsSrc.includes('data-buy-link={offer.category}') &&
+    partsSrc.includes('data-buy-kind={offer.kind}') &&
+    partsSrc.includes('data-buy-id={offer.hardwareId}') &&
+    partsSrc.includes('rel="sponsored nofollow noopener noreferrer"') &&
+    partsSrc.includes('target="_blank"') &&
+    partsSrc.includes("track('buy_click'") &&
+    partsSrc.includes("t('buy.disclosure')") &&
+    partsSrc.includes('lg:grid-cols-4') &&
+    partsIdx > afterPanelsIdx &&
+    partsIdx < mainCloseIdx &&
+    !resultSrc.includes('data-selected-parts-card') &&
+    !resultSrc.includes('data-buy-link') &&
     !configSrc.includes('data-selected-parts-card') &&
     !configSrc.includes('data-buy-link') &&
     appSrc.includes('data-affiliate-disclosure') &&
     appSrc.includes("t('footer.affiliate')");
   check(
-    'selected-parts card wiring: right-hand ResultPanel card with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement (not rendered in ConfigPanel)',
+    'selected-parts section wiring: full-width SelectedPartsCard pinned at the very bottom of <main> (after the desktop grid / mobile tabs, before the footer), with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement — removed from ResultPanel & absent from ConfigPanel',
     wiringOk,
   );
 }

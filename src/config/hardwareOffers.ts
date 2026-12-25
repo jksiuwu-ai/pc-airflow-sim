@@ -1,5 +1,6 @@
 /**
- * Purchase links for the currently selected hardware (right-hand "Shop the selected parts" card).
+ * Purchase links for the currently selected hardware — rendered by SelectedPartsCard as a full-width
+ * "Shop the selected parts" section at the very bottom of the simulator page (above the footer).
  *
  * Monetization rules (see README):
  *   - Amazon Associates link: https://www.amazon.com/dp/<ASIN>?tag=<trackingId> when the exact

@@ -2051,7 +2051,7 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
   await pauseMobile.close();
 }
 
-console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, right panel only) ===');
+console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links, bottom of the page) ===');
 {
   const offersPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
   await gotoFreshDefault(offersPage);
@@ -2077,9 +2077,18 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
             text: (a.textContent || '').replace(/\s+/g, ' ').trim(),
           }))
         : [];
+      const main = card?.closest('main');
+      const grid = main?.firstElementChild;
+      const mainRect = main?.getBoundingClientRect();
+      const cardRect = card?.getBoundingClientRect();
       return {
         present: !!card,
+        inMain: !!main,
+        lastInMain: !!card && main?.lastElementChild === card,
         inAside: !!card?.closest('aside'),
+        belowPanels: !!(mainRect && cardRect && grid && cardRect.top >= grid.getBoundingClientRect().bottom - 2),
+        beforeFooter: main?.nextElementSibling?.tagName === 'FOOTER',
+        gridCols: card?.querySelector('div.grid') ? getComputedStyle(card.querySelector('div.grid')).gridTemplateColumns.split(' ').length : 0,
         containsSelect: card ? !!card.querySelector('select') : false,
         title: card?.querySelector('h2')?.textContent?.trim() || '',
         text: card ? (card.textContent || '').replace(/\s+/g, ' ').trim() : '',
@@ -2090,9 +2099,14 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
 
   const card0 = await readCard();
   check(
-    'right-hand “所選硬件選購” card renders inside the results aside only (not ConfigPanel): Sponsored badge, 4 links in order case → cooler → CPU → GPU with the default build ids',
+    'bottom of page: the full-width “所選硬件選購” section is the last block inside <main> (below the 3-column grid, right above the footer, not in the results sidebar): 4-across grid, Sponsored badge, links in order case → cooler → CPU → GPU with the default build ids',
     card0.present &&
-      card0.inAside &&
+      card0.inMain &&
+      card0.lastInMain &&
+      !card0.inAside &&
+      card0.belowPanels &&
+      card0.beforeFooter &&
+      card0.gridCols === 4 &&
       !card0.containsSelect &&
       card0.title === '所選硬件選購' &&
       card0.text.includes('贊助') &&
@@ -2101,7 +2115,7 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
       card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080' &&
       ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080'].every((n) => card0.text.includes(n)) &&
       card0.links.every((l) => /選購/.test(l.text)),
-    JSON.stringify({ title: card0.title, ids: card0.links.map((l) => l.id), kinds: card0.links.map((l) => l.kind) }),
+    JSON.stringify({ title: card0.title, lastInMain: card0.lastInMain, inAside: card0.inAside, belowPanels: card0.belowPanels, gridCols: card0.gridCols, ids: card0.links.map((l) => l.id), kinds: card0.links.map((l) => l.kind) }),
   );
 
   check(
@@ -2127,6 +2141,8 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
       card0.footerDisclosure.includes('合資格購買'),
     card0.footerDisclosure,
   );
+  await offersPage.evaluate(() => document.querySelector('[data-selected-parts-card]')?.scrollIntoView({ block: 'end' }));
+  await sleep(350);
   await offersPage.screenshot({ path: path.join(OUT, 'selected-parts-card-zh.png') });
 
   // Changing hardware updates the matching row immediately (verified ASIN direct links).
@@ -2209,22 +2225,25 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
   );
   await offersPage.close();
 
-  // Mobile 390px: card visible in the Live Results tab, fits the viewport, all links tagged.
+  // Mobile 390px: the section is at the bottom of the page, visible without switching tabs, fits the viewport.
   const offersMobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await gotoFreshDefault(offersMobile);
-  await offersMobile.waitForSelector('canvas');
+  await offersMobile.waitForSelector('[data-selected-parts-card]');
   await sleep(600);
-  await offersMobile.evaluate(() => {
-    const tabs = [...document.querySelectorAll('[role="tab"]')];
-    tabs[1]?.click();
-  });
-  await sleep(500);
   const mobileCard = await offersMobile.evaluate(() => {
     const card = document.querySelector('[data-selected-parts-card]');
     const r = card?.getBoundingClientRect();
+    const main = card?.closest('main');
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const tablist = document.querySelector('[role="tablist"]');
     const links = card ? [...card.querySelectorAll('a[data-buy-link]')] : [];
+    const topDoc = r ? r.top + window.scrollY : 0;
+    const tabBottomDoc = tablist ? tablist.getBoundingClientRect().bottom + window.scrollY : 0;
     return {
-      visible: !!card && card.offsetParent !== null && (r?.height || 0) > 100,
+      visible: !!card && card.offsetParent !== null && (r?.height || 0) > 200,
+      lastInMain: !!card && main?.lastElementChild === card,
+      belowTabs: topDoc > tabBottomDoc,
+      activeTab: (tabs.find((tb) => tb.getAttribute('aria-selected') === 'true')?.textContent || '').replace(/\s+/g, ' ').trim(),
       width: Math.round(r?.width || 0),
       left: Math.round(r?.left || 0),
       right: Math.round(r?.right || 0),
@@ -2235,8 +2254,11 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
     };
   });
   check(
-    'mobile 390px: the selected-parts card is visible in the results tab, 4 tagged links, fits inside the viewport with no horizontal overflow',
+    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 4 tagged links, fits inside the viewport with no horizontal overflow',
     mobileCard.visible &&
+      mobileCard.lastInMain &&
+      mobileCard.belowTabs &&
+      mobileCard.activeTab.length > 0 &&
       mobileCard.count === 4 &&
       mobileCard.allTagged &&
       mobileCard.left >= 0 &&
@@ -2244,6 +2266,8 @@ console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, ri
       mobileCard.overflow === 0,
     JSON.stringify(mobileCard),
   );
+  await offersMobile.evaluate(() => document.querySelector('[data-selected-parts-card]')?.scrollIntoView({ block: 'end' }));
+  await sleep(350);
   await offersMobile.screenshot({ path: path.join(OUT, 'selected-parts-card-mobile.png') });
   await offersMobile.close();
 }
