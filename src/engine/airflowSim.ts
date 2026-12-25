@@ -9,10 +9,12 @@ import type {
   ThermalResult,
 } from '../types/hardware';
 import type { FanVisual, Geometry, Point, Rect } from './geometry';
+import type { CfdBounds } from './cfd/cfdTypes';
 
 /**
  * 2D airflow vector field + particle physics (60 fps oriented).
- * All coordinates are "sim space": x ∈ [0, aspect], y ∈ [0, 1] (see geometry.ts).
+ * Coordinates are "sim space" (see geometry.ts): the case spans x ∈ [0, aspect], y ∈ [0, 1].
+ * 2D CFD fields may cover a larger domain (case + exterior halo) via `bounds`.
  */
 
 export interface SimModelInput {
@@ -34,6 +36,13 @@ export interface FlowField {
   heat: Float32Array;
   /** Optional 1 = solid cell mask (2D CFD fields): tracer particles are absorbed by solids/walls. */
   solid?: Uint8Array | null;
+  /** Sim-space domain covered by the grid; defaults to the case rectangle [0, aspect] × [0, 1]. */
+  bounds?: CfdBounds | null;
+}
+
+/** Sim-space bounds of a flow field (case rectangle unless the CFD field includes an exterior halo). */
+export function fieldBounds(field: FlowField): CfdBounds {
+  return field.bounds ?? { xMin: 0, xMax: field.aspect, yMin: 0, yMax: 1 };
 }
 
 export const FLOW_ROWS = 44;
@@ -470,8 +479,9 @@ function f_lerp(a: number, b: number, t: number): number {
 }
 
 export function sampleFlow(field: FlowField, x: number, y: number): [number, number] {
-  const gx = clamp((x / field.aspect) * field.cols - 0.5, 0, field.cols - 1);
-  const gy = clamp(y * field.rows - 0.5, 0, field.rows - 1);
+  const b = fieldBounds(field);
+  const gx = clamp(((x - b.xMin) / (b.xMax - b.xMin)) * field.cols - 0.5, 0, field.cols - 1);
+  const gy = clamp(((y - b.yMin) / (b.yMax - b.yMin)) * field.rows - 0.5, 0, field.rows - 1);
   return [
     bilinear(field.vx, field.cols, field.rows, gx, gy),
     bilinear(field.vy, field.cols, field.rows, gx, gy),
@@ -479,8 +489,9 @@ export function sampleFlow(field: FlowField, x: number, y: number): [number, num
 }
 
 export function sampleHeat(field: FlowField, x: number, y: number): number {
-  const gx = clamp((x / field.aspect) * field.cols - 0.5, 0, field.cols - 1);
-  const gy = clamp(y * field.rows - 0.5, 0, field.rows - 1);
+  const b = fieldBounds(field);
+  const gx = clamp(((x - b.xMin) / (b.xMax - b.xMin)) * field.cols - 0.5, 0, field.cols - 1);
+  const gy = clamp(((y - b.yMin) / (b.yMax - b.yMin)) * field.rows - 0.5, 0, field.rows - 1);
   return bilinear(field.heat, field.cols, field.rows, gx, gy);
 }
 
@@ -488,21 +499,22 @@ export function sampleHeat(field: FlowField, x: number, y: number): number {
 export function isSolidAt(field: FlowField, x: number, y: number): boolean {
   const solid = field.solid;
   if (!solid) return false;
-  const i = clamp(Math.floor((x / field.aspect) * field.cols), 0, field.cols - 1);
-  const j = clamp(Math.floor(y * field.rows), 0, field.rows - 1);
+  const b = fieldBounds(field);
+  const i = clamp(Math.floor(((x - b.xMin) / (b.xMax - b.xMin)) * field.cols), 0, field.cols - 1);
+  const j = clamp(Math.floor(((y - b.yMin) / (b.yMax - b.yMin)) * field.rows), 0, field.rows - 1);
   return solid[j * field.cols + i] === 1;
 }
 
 /** Find the nearest non-solid point to (x, y), spiralling outwards; null if none within reach. */
 function nearestFluidPoint(field: FlowField, x: number, y: number): Point | null {
   if (!isSolidAt(field, x, y)) return { x, y };
-  const aspect = field.aspect;
+  const b = fieldBounds(field);
   for (let rad = 0.012; rad <= 0.21; rad += 0.012) {
     for (let a = 0; a < 12; a++) {
       const ang = (a / 12) * Math.PI * 2 + rad * 13;
-      const nx = clamp(x + Math.cos(ang) * rad, 0.014, aspect - 0.014);
-      const ny = clamp(y + Math.sin(ang) * rad, 0.014, 0.986);
-      if (nx <= 0.015 || nx >= aspect - 0.015 || ny <= 0.015 || ny >= 0.985) continue;
+      const nx = clamp(x + Math.cos(ang) * rad, b.xMin + 0.014, b.xMax - 0.014);
+      const ny = clamp(y + Math.sin(ang) * rad, b.yMin + 0.014, b.yMax - 0.014);
+      if (nx <= b.xMin + 0.015 || nx >= b.xMax - 0.015 || ny <= b.yMin + 0.015 || ny >= b.yMax - 0.015) continue;
       if (!isSolidAt(field, nx, ny)) return { x: nx, y: ny };
     }
   }
@@ -759,8 +771,9 @@ export class AirflowSimulation {
     const lateral = (Math.random() * 2 - 1) * src.halfSpan;
     const perpX = -src.dy;
     const perpY = src.dx;
-    p.x = clamp(src.x + perpX * lateral, 0.004, field.aspect - 0.004);
-    p.y = clamp(src.y + perpY * lateral, 0.004, 0.996);
+    const b = fieldBounds(field);
+    p.x = clamp(src.x + perpX * lateral, b.xMin + 0.004, b.xMax - 0.004);
+    p.y = clamp(src.y + perpY * lateral, b.yMin + 0.004, b.yMax - 0.004);
     if (field.solid) {
       // CFD fields carry obstacles (walls, pump block, shroud): snap the spawn into open air.
       const fluid = nearestFluidPoint(field, p.x, p.y);
@@ -824,9 +837,13 @@ export class AirflowSimulation {
     const step = Math.min(Math.max(dt, 0), 0.05);
     if (step <= 0) return;
     this.time += step;
-    const aspect = field.aspect;
+    const b = fieldBounds(field);
     const margin = 0.004;
     const gRect = this.gpuRect;
+    // CFD mode: tracers may leave the case through vents and drift in the exterior halo, so they are
+    // only recycled when they hit a solid, leave the whole domain, or reach the end of their life.
+    // The heuristic field keeps exhaust-face capture (no exterior domain).
+    const cfdField = this.externalField && !!field.solid;
 
     for (const p of this.particles) {
       if (!p.alive) {
@@ -891,19 +908,19 @@ export class AirflowSimulation {
       p.x += p.vx * step;
       p.y += p.vy * step;
 
-      if (this.isCaptured(p.x, p.y)) {
+      if (!cfdField && this.isCaptured(p.x, p.y)) {
         this.respawn(p);
         continue;
       }
 
-      if (this.externalField && field.solid) {
-        // CFD mode: tracers are absorbed by solid obstacles and by the outer boundary
-        // (open vents let air leave the case, so particles there are recycled too).
+      if (cfdField) {
+        // CFD mode: tracers are absorbed by solid obstacles (case walls, blocks) and recycled when
+        // they leave the CFD domain (outer reservoir ring). Vents let them cross the case wall.
         if (
-          p.x < margin ||
-          p.x > aspect - margin ||
-          p.y < margin ||
-          p.y > 1 - margin ||
+          p.x < b.xMin + margin ||
+          p.x > b.xMax - margin ||
+          p.y < b.yMin + margin ||
+          p.y > b.yMax - margin ||
           isSolidAt(field, p.x, p.y)
         ) {
           this.respawn(p);
@@ -912,26 +929,26 @@ export class AirflowSimulation {
       }
 
       // Walls (heuristic field only; CFD fields handle solids above)
-      if (!(this.externalField && field.solid) && (p.x < margin || p.x > aspect - margin || p.y < margin || p.y > 1 - margin)) {
+      if (!cfdField && (p.x < b.xMin + margin || p.x > b.xMax - margin || p.y < b.yMin + margin || p.y > b.yMax - margin)) {
         if (this.isNearExhaust(p.x, p.y)) {
           this.respawn(p);
           continue;
         }
-        if (p.x < margin) {
-          p.x = margin;
+        if (p.x < b.xMin + margin) {
+          p.x = b.xMin + margin;
           p.px = p.x;
           p.vx = Math.abs(p.vx) * 0.45;
-        } else if (p.x > aspect - margin) {
-          p.x = aspect - margin;
+        } else if (p.x > b.xMax - margin) {
+          p.x = b.xMax - margin;
           p.px = p.x;
           p.vx = -Math.abs(p.vx) * 0.45;
         }
-        if (p.y < margin) {
-          p.y = margin;
+        if (p.y < b.yMin + margin) {
+          p.y = b.yMin + margin;
           p.py = p.y;
           p.vy = Math.abs(p.vy) * 0.45;
-        } else if (p.y > 1 - margin) {
-          p.y = 1 - margin;
+        } else if (p.y > b.yMax - margin) {
+          p.y = b.yMax - margin;
           p.py = p.y;
           p.vy = -Math.abs(p.vy) * 0.45;
         }

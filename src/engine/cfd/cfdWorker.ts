@@ -54,7 +54,7 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
   if (timer !== null) clearTimeout(timer);
 
   const mask = buildCfdMask(msg.geo, msg.thermal, msg.pcCase, msg.cooler, msg.gpu, msg.config, {
-    rows: msg.rows ?? 88,
+    rows: msg.rows ?? 92,
   });
   const solver = new CpuLbmSolver(mask);
   let stepsPerBatch = 5;
@@ -92,6 +92,7 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
         msPerStep,
       },
       solidCopy,
+      mask.bounds,
     );
     ctx.postMessage({ type: 'snapshot', runId: msg.runId, field: packed }, [
       packed.vx.buffer,

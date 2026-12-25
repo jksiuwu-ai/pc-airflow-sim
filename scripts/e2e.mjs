@@ -120,9 +120,20 @@ async function clickCanvas(sx, sy, aspect, button = 'left') {
 const CONFIG_KEY = 'pc-airflow-config-v1';
 /** Remove the auto-saved build, then load a fresh default build (no hash, no saved config). */
 async function gotoFreshDefault(target = page) {
+  let cleared = false;
   try {
-    await target.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
+    cleared = await target.evaluate((key) => {
+      try {
+        localStorage.removeItem(key);
+        return true;
+      } catch {
+        return false; // e.g. about:blank / opaque origin
+      }
+    }, CONFIG_KEY);
   } catch {
+    cleared = false;
+  }
+  if (!cleared) {
     await target.goto(BASE, { waitUntil: 'domcontentloaded' });
     await target.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
   }
@@ -760,15 +771,72 @@ async function waitForCfd(p, timeoutMs = 15000) {
   });
 }
 const cfdPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
-await cfdPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await gotoFreshDefault(cfdPage);
 await cfdPage.waitForSelector('canvas');
 const st1 = await waitForCfd(cfdPage);
 check('CFD badge resolves to a real solver backend (WebGPU or CPU worker) with a grid size', !!st1 && (st1.backend === 'webgpu' || st1.backend === 'cpu') && /CFD 2D.*\d+×\d+/.test(st1.text), JSON.stringify(st1));
 const dims = st1 ? st1.text.match(/(\d+)×(\d+)/) : null;
-check('solver grid matches backend (144 rows on WebGPU / 88 rows on CPU worker)', !!dims && Number(dims[2]) === (st1 && st1.backend === 'webgpu' ? 144 : 88), dims ? dims[0] : 'n/a');
+check(
+  'solver grid matches backend: 180 total rows (case + exterior halo) on WebGPU / 92 on the CPU worker',
+  !!dims && Number(dims[2]) === (st1 && st1.backend === 'webgpu' ? 180 : 92) && Number(dims[1]) >= Number(dims[2]) - 6,
+  dims ? dims[0] : 'n/a',
+);
 check('badge tooltip explains 2D Lattice-Boltzmann CFD & automatic fallback', !!st1 && /Lattice-Boltzmann/.test(st1.title) && /2D/.test(st1.title));
-await sleep(2500);
+await sleep(3200);
 await cfdPage.screenshot({ path: path.join(OUT, 'cfd-active.png') });
+// Exterior halo: the CFD heat overlay must paint warm exhaust plume pixels in the gap ABOVE the case
+// (between the HUD and the case top) — impossible when the CFD domain is interior-only.
+const scanCfdHalo = () =>
+  cfdPage.evaluate(() => {
+    const c = document.querySelector('canvas');
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return { warm: -1, bright: -1 };
+    const rect = c.getBoundingClientRect();
+    const dpr = rect.width > 0 ? c.width / rect.width : 1;
+    const cssW = c.width / dpr;
+    const cssH = c.height / dpr;
+    const pad = 22;
+    const caseH = (cssW - pad * 2) / (447.5 / 446.4);
+    const caseY = cssH - pad - caseH;
+    const y0 = Math.round(54 * dpr);
+    const y1 = Math.round((caseY - 2) * dpr);
+    const img = ctx.getImageData(0, y0, c.width, Math.max(1, y1 - y0)).data;
+    let warm = 0;
+    let bright = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i];
+      const g = img[i + 1];
+      const b = img[i + 2];
+      const a = img[i + 3];
+      const lum = r + g + b;
+      if (a > 40 && lum > 140) bright++;
+      if (a > 40 && r > 85 && r > b + 25 && lum > 150) warm++;
+    }
+    return { warm, bright };
+  });
+const haloOn = await scanCfdHalo();
+check(
+  'CFD exterior halo: hot exhaust plume is painted OUTSIDE the case (warm pixels in the gap between HUD and case top)',
+  haloOn.warm > 50 && haloOn.bright > 1200,
+  JSON.stringify(haloOn),
+);
+// Turning the heatmap off removes the exterior plume overlay (only a few warm particle streaks remain).
+await cfdPage.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => /熱力圖|Heatmap/.test((x.textContent || '').trim()));
+  b?.click();
+});
+await sleep(700);
+const haloOff = await scanCfdHalo();
+check(
+  'toggling the heatmap off removes the exterior CFD plume overlay (warm/bright halo pixels collapse)',
+  haloOff.warm < 90 && haloOff.bright < 900,
+  JSON.stringify(haloOff),
+);
+await cfdPage.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => /熱力圖|Heatmap/.test((x.textContent || '').trim()));
+  b?.click();
+});
+await sleep(500);
 await cfdPage.select('#sel-case', 'antec_c5_argb');
 await sleep(350);
 const st2 = await waitForCfd(cfdPage);
@@ -787,7 +855,7 @@ await cpuPage.evaluateOnNewDocument(() => {
 await cpuPage.goto(BASE, { waitUntil: 'domcontentloaded' });
 await cpuPage.waitForSelector('canvas');
 const stCpu = await waitForCfd(cpuPage);
-check('without WebGPU, badge falls back to the CPU LBM Web Worker (88 rows)', !!stCpu && stCpu.backend === 'cpu' && stCpu.text.includes('CPU Worker') && /×88\b/.test(stCpu.text), JSON.stringify(stCpu));
+check('without WebGPU, badge falls back to the CPU LBM Web Worker (92 total rows incl. exterior halo)', !!stCpu && stCpu.backend === 'cpu' && stCpu.text.includes('CPU Worker') && /×92\b/.test(stCpu.text), JSON.stringify(stCpu));
 await sleep(2500);
 const cpuCanvas = await cpuPage.evaluate(() => {
   const c = document.querySelector('canvas');
@@ -1570,7 +1638,7 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
   const overlay1 = await scanOverlay();
   check(
     'canvas overlay: toolbar legend shows “熱風回吸 +1.9°C” and dashed orange recirculation loops are drawn in the gap above the case',
-    /熱風回吸 \+1\.9°C|Exhaust recirc \+1\.9°C/.test(overlay1.pill || '') && overlay1.orange > 60,
+    /熱風回吸 \+1\.9°C|Exhaust recirc \+1\.9°C/.test(overlay1.pill || '') && overlay1.orange > 120,
     JSON.stringify({ pill: overlay1.pill, orange: overlay1.orange, band: overlay1.band }),
   );
   await recircPage.screenshot({ path: path.join(OUT, 'recirc-active.png') });
@@ -1603,8 +1671,8 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
   );
   const overlay2 = await scanOverlay();
   check(
-    'flipping the intake to exhaust also clears the canvas overlay: legend pill gone and no orange loop pixels remain above the case',
-    overlay2.pill === '' && overlay2.orange === 0,
+    'flipping the intake to exhaust also clears the canvas overlay: legend pill gone and the orange loop pixels above the case disappear',
+    overlay2.pill === '' && overlay2.orange < 60,
     JSON.stringify(overlay2),
   );
   await recircPage.close();

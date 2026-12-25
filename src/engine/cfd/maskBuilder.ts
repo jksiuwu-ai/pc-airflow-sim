@@ -1,23 +1,30 @@
 import type { Cooler, Gpu, PcCase, SimConfig, ThermalResult } from '../../types/hardware';
 import type { Geometry, Rect } from '../geometry';
 import { fanFlowDirection } from '../airflowSim';
-import type { CfdMask } from './cfdTypes';
+import type { CfdBounds, CfdMask } from './cfdTypes';
 
 /**
  * Convert the hardware geometry + selected fan states into CFD boundary/source cells:
- *   - solid walls / shroud / pump block (bounce-back)
- *   - open vent cells on case boundaries (reservoir: ambient pressure & temperature)
- *   - fan forcing regions (momentum + fresh-air cooling for intakes)
- *   - porous, heat-releasing GPU / air-cooler / radiator regions
+ *   - the computational domain is the case rectangle PLUS an exterior halo (CFD_EXT_MARGIN on every
+ *     side) so exhaust plumes leave the case, drift outside and can be pulled back into nearby intake
+ *     vents (qualitative visual feedback for exhaust recirculation);
+ *   - solid walls (1-cell case ring, PSU shroud, pump block) with vent openings at every fan slot;
+ *   - outer grid ring = open ambient reservoir (still air at ambient temperature);
+ *   - fan forcing regions (momentum) inside the fan slots + vent channels + a short exterior jet;
+ *   - porous, heat-releasing GPU / air-cooler / radiator regions (interior only).
  *
- * Temperature units are "lattice temperature rise" ??calibrated so typical gaming/stress builds
+ * Temperature units are "lattice temperature rise" — calibrated so typical gaming/stress builds
  * land inside the 0..1 visual heat scale (see CFD_HEAT_REF).
  */
 
+/** Exterior halo margin on every side of the case (sim units = fraction of case height). */
+export const CFD_EXT_MARGIN = 0.12;
 /** Lattice temperature-rise units added per watt of heat (per step), at the reference resolution. */
 export const CFD_HEAT_PER_WATT = 0.08;
-/** Reference rows for CFD_HEAT_PER_WATT; heat input is scaled linearly with rows so that
- *  WebGPU (144 rows) and CPU worker (88 rows) produce comparable temperatures. */
+/** Reference INTERIOR rows (rows covering the case height, = 1) for CFD_HEAT_PER_WATT. Per-cell heat
+ *  scales with (interiorRows / CFD_HEAT_REF_ROWS)² so that a cell receives the same lattice heat at any
+ *  resolution — WebGPU (180 total rows → ~145 interior rows) and the CPU worker (92 total rows → ~74
+ *  interior rows) then read the same temperature scale. */
 export const CFD_HEAT_REF_ROWS = 144;
 /** Background linear drag on all fluid cells (per step). Represents the out-of-plane 3D drag
  *  that a 2D slice omits and keeps flow speeds in a stable, realistic range. */
@@ -29,9 +36,12 @@ export const CFD_COOLER_FAN_K = 0.3;
 export const CFD_GPU_DRAG_X = 0.11;
 export const CFD_GPU_DRAG_Y = 0.02;
 export const CFD_GPU_REAR_DRAG = 0.03;
+/** Exterior cells just outside a vent that receive a weaker fan jet / suction (for visible plumes). */
+export const CFD_VENT_JET_DEPTH = 3;
+export const CFD_VENT_JET_K_SCALE = 0.55;
 
 export interface CfdMaskOptions {
-  /** Grid resolution (rows). cols = round(rows ? aspect). */
+  /** Total grid resolution across the full domain height (case + exterior halo). cols follows the domain aspect. */
   rows?: number;
 }
 
@@ -53,15 +63,22 @@ export function buildCfdMask(
 ): CfdMask {
   const rows = Math.max(24, Math.round(opts.rows ?? 96));
   const aspect = geo.aspect;
-  const cols = Math.max(24, Math.round(rows * aspect));
+  const margin = CFD_EXT_MARGIN;
+  const bounds: CfdBounds = { xMin: -margin, xMax: aspect + margin, yMin: -margin, yMax: 1 + margin };
+  const domainW = bounds.xMax - bounds.xMin;
+  const domainH = bounds.yMax - bounds.yMin;
+  // Square cells: rows cover the domain height, cols (≈ rows for a square case) cover the width.
+  const cellH = domainH / rows;
+  const cols = Math.max(24, Math.round(domainW / cellH));
+  const cellW = domainW / cols;
   const n = cols * rows;
-  const cellW = aspect / cols;
-  const cellH = 1 / rows;
   const Hmm = geo.heightMm;
-  const heatPerWatt = CFD_HEAT_PER_WATT * (rows / CFD_HEAT_REF_ROWS);
+  // Keep lattice heat per cell independent of resolution (interior rows per case height, squared).
+  const heatPerWatt = CFD_HEAT_PER_WATT * Math.pow(rows / domainH / CFD_HEAT_REF_ROWS, 2);
 
   const solid = new Uint8Array(n);
   const open = new Uint8Array(n);
+  const vent = new Uint8Array(n);
   const fanUx = new Float32Array(n);
   const fanUy = new Float32Array(n);
   const fanK = new Float32Array(n);
@@ -72,20 +89,28 @@ export function buildCfdMask(
   let heatCells = 0;
   let totalHeatInput = 0;
 
+  // Grid ↔ sim-space mapping (cell centres at index + 0.5).
+  const xToGrid = (x: number): number => (x - bounds.xMin) / cellW;
+  const yToGrid = (y: number): number => (y - bounds.yMin) / cellH;
+  const cellX = (i: number): number => bounds.xMin + (i + 0.5) * cellW;
+  const cellY = (j: number): number => bounds.yMin + (j + 0.5) * cellH;
+  const clampI = (i: number): number => Math.min(cols - 1, Math.max(0, i));
+  const clampJ = (j: number): number => Math.min(rows - 1, Math.max(0, j));
+
   const rangeOfRect = (r: Rect): CellRange => ({
-    i0: Math.max(0, Math.ceil(r.x / cellW - 0.5)),
-    i1: Math.min(cols - 1, Math.floor((r.x + r.w) / cellW - 0.5)),
-    j0: Math.max(0, Math.ceil(r.y / cellH - 0.5)),
-    j1: Math.min(rows - 1, Math.floor((r.y + r.h) / cellH - 0.5)),
+    i0: clampI(Math.ceil(xToGrid(r.x) - 0.5)),
+    i1: clampI(Math.floor(xToGrid(r.x + r.w) - 0.5)),
+    j0: clampJ(Math.ceil(yToGrid(r.y) - 0.5)),
+    j1: clampJ(Math.floor(yToGrid(r.y + r.h) - 0.5)),
   });
 
   const eachFluidCellInRange = (r: CellRange, fn: (idx: number, px: number, py: number) => void): void => {
     for (let j = r.j0; j <= r.j1; j++) {
-      const py = (j + 0.5) * cellH;
+      const py = cellY(j);
       for (let i = r.i0; i <= r.i1; i++) {
         const idx = j * cols + i;
         if (solid[idx]) continue;
-        fn(idx, (i + 0.5) * cellW, py);
+        fn(idx, cellX(i), py);
       }
     }
   };
@@ -99,122 +124,95 @@ export function buildCfdMask(
   };
 
   // -------------------------------------------------------------------------
-  // 1) Closed case walls (boundary ring)
+  // 1) Case geometry in grid coordinates: 1-cell wall ring + interior + exterior halo
   // -------------------------------------------------------------------------
+  const wallL = Math.max(2, Math.ceil(xToGrid(0)) - 1);
+  const wallR = Math.min(cols - 3, Math.floor(xToGrid(aspect)));
+  const wallT = Math.max(2, Math.ceil(yToGrid(0)) - 1);
+  const wallB = Math.min(rows - 3, Math.floor(yToGrid(1)));
+  const iL = wallL + 1;
+  const iR = wallR - 1;
+  const jT = wallT + 1;
+  const jB = wallB - 1;
+  const inInterior = (i: number, j: number): boolean => i >= iL && i <= iR && j >= jT && j <= jB;
+
+  // Outer grid ring: open ambient reservoir (still air, ambient temperature).
   for (let i = 0; i < cols; i++) {
-    solid[i] = 1;
-    solid[(rows - 1) * cols + i] = 1;
+    open[i] = 1;
+    open[(rows - 1) * cols + i] = 1;
   }
   for (let j = 0; j < rows; j++) {
-    solid[j * cols] = 1;
-    solid[j * cols + cols - 1] = 1;
+    open[j * cols] = 1;
+    open[j * cols + cols - 1] = 1;
   }
 
-  // -------------------------------------------------------------------------
-  // 2) Interior solid obstacles: PSU shroud & AIO pump block
-  // -------------------------------------------------------------------------
+  // Closed 1-cell case wall ring (vents are opened in step 2).
+  for (let i = wallL; i <= wallR; i++) {
+    solid[wallT * cols + i] = 1;
+    solid[wallB * cols + i] = 1;
+  }
+  for (let j = wallT; j <= wallB; j++) {
+    solid[j * cols + wallL] = 1;
+    solid[j * cols + wallR] = 1;
+  }
+
+  // Interior solid obstacles: PSU shroud & AIO pump block (clamped to the case interior).
   if (geo.psuShroud) {
     const r = rangeOfRect(geo.psuShroud);
-    for (let j = r.j0; j <= r.j1; j++) {
-      for (let i = r.i0; i <= r.i1; i++) solid[j * cols + i] = 1;
+    for (let j = Math.max(jT, r.j0); j <= Math.min(jB, r.j1); j++) {
+      for (let i = Math.max(iL, r.i0); i <= Math.min(iR, r.i1); i++) solid[j * cols + i] = 1;
     }
   }
   if (geo.cooler.kind === 'aio') {
     const r = rangeOfRect(geo.cooler.pump.rect);
-    for (let j = Math.max(1, r.j0); j <= Math.min(rows - 2, r.j1); j++) {
-      for (let i = Math.max(1, r.i0); i <= Math.min(cols - 2, r.i1); i++) solid[j * cols + i] = 1;
+    for (let j = Math.max(jT, r.j0); j <= Math.min(jB, r.j1); j++) {
+      for (let i = Math.max(iL, r.i0); i <= Math.min(iR, r.i1); i++) solid[j * cols + i] = 1;
     }
   }
 
   // -------------------------------------------------------------------------
-  // 3) Open vent cells on the boundary for every fan slot (passive vents included;
-  //    top vents close in glass-top mode)
+  // 2) Vent openings in the case wall for every fan slot (passive vents included; top vents close
+  //    in glass-top mode). Vent cells stay fluid channels linking the interior to the exterior.
   // -------------------------------------------------------------------------
-  const openBoundary = (side: 'left' | 'right' | 'top' | 'bottom', center: number, half: number): void => {
-    if (side === 'top') {
-      let lo = cols - 1;
-      let hi = 0;
-      for (let i = 0; i < cols; i++) {
-        if (Math.abs((i + 0.5) * cellW - center) <= half) {
-          open[i] = 1;
-          solid[i] = 0;
-          lo = Math.min(lo, i);
-          hi = Math.max(hi, i);
-        }
-      }
-      if (lo > hi) {
-        const i = Math.min(cols - 2, Math.max(1, Math.round(center / cellW - 0.5)));
-        open[i] = 1;
-        solid[i] = 0;
-      }
-    } else if (side === 'bottom') {
-      let lo = cols - 1;
-      let hi = 0;
-      for (let i = 0; i < cols; i++) {
-        if (Math.abs((i + 0.5) * cellW - center) <= half) {
-          const idx = (rows - 1) * cols + i;
-          open[idx] = 1;
-          solid[idx] = 0;
-          lo = Math.min(lo, i);
-          hi = Math.max(hi, i);
-        }
-      }
-      if (lo > hi) {
-        const i = Math.min(cols - 2, Math.max(1, Math.round(center / cellW - 0.5)));
-        const idx = (rows - 1) * cols + i;
-        open[idx] = 1;
+  const openVent = (side: 'left' | 'right' | 'top' | 'bottom', center: number, half: number): void => {
+    const horizontal = side === 'top' || side === 'bottom';
+    const wall = side === 'top' ? wallT : side === 'bottom' ? wallB : side === 'left' ? wallL : wallR;
+    const cell = horizontal ? cellW : cellH;
+    const lo = horizontal ? bounds.xMin : bounds.yMin;
+    const loLimit = (horizontal ? wallL : wallT) + 1;
+    const hiLimit = (horizontal ? wallR : wallB) - 1;
+    let first = -1;
+    for (let k = loLimit; k <= hiLimit; k++) {
+      if (Math.abs(lo + (k + 0.5) * cell - center) <= half) {
+        const idx = horizontal ? wall * cols + k : k * cols + wall;
         solid[idx] = 0;
+        vent[idx] = 1;
+        if (first < 0) first = k;
       }
-    } else if (side === 'left') {
-      let lo = rows - 1;
-      let hi = 0;
-      for (let j = 0; j < rows; j++) {
-        if (Math.abs((j + 0.5) * cellH - center) <= half) {
-          const idx = j * cols;
-          open[idx] = 1;
-          solid[idx] = 0;
-          lo = Math.min(lo, j);
-          hi = Math.max(hi, j);
-        }
-      }
-      if (lo > hi) {
-        const j = Math.min(rows - 2, Math.max(1, Math.round(center / cellH - 0.5)));
-        const idx = j * cols;
-        open[idx] = 1;
-        solid[idx] = 0;
-      }
-    } else {
-      let lo = rows - 1;
-      let hi = 0;
-      for (let j = 0; j < rows; j++) {
-        if (Math.abs((j + 0.5) * cellH - center) <= half) {
-          const idx = j * cols + cols - 1;
-          open[idx] = 1;
-          solid[idx] = 0;
-          lo = Math.min(lo, j);
-          hi = Math.max(hi, j);
-        }
-      }
-      if (lo > hi) {
-        const j = Math.min(rows - 2, Math.max(1, Math.round(center / cellH - 0.5)));
-        const idx = j * cols + cols - 1;
-        open[idx] = 1;
-        solid[idx] = 0;
-      }
+    }
+    if (first < 0) {
+      // Guarantee at least one vent cell even at coarse resolutions.
+      const k = Math.min(hiLimit, Math.max(loLimit, Math.round((center - lo) / cell - 0.5)));
+      const idx = horizontal ? wall * cols + k : k * cols + wall;
+      solid[idx] = 0;
+      vent[idx] = 1;
     }
   };
 
   for (const slot of pcCase.fan_slots) {
     if (config.topGlass && slot.zone === 'top') continue; // glass top: top vents are closed
     const halfSpan = (slot.size_mm / 2 / Hmm) * 0.88;
-    if (slot.zone === 'top') openBoundary('top', slot.pos.x * aspect, halfSpan);
-    else if (slot.zone === 'bottom') openBoundary('bottom', slot.pos.x * aspect, halfSpan);
-    else if (slot.zone === 'rear') openBoundary('left', slot.pos.y, halfSpan);
-    else openBoundary('right', slot.pos.y, halfSpan); // front, side, angled
+    if (slot.zone === 'top') openVent('top', slot.pos.x * aspect, halfSpan);
+    else if (slot.zone === 'bottom') openVent('bottom', slot.pos.x * aspect, halfSpan);
+    else if (slot.zone === 'rear') openVent('left', slot.pos.y, halfSpan);
+    else openVent('right', slot.pos.y, halfSpan); // front, side, angled
   }
 
   // -------------------------------------------------------------------------
-  // 4) Active fans: momentum forcing inside the case + fresh-air cooling for intakes
+  // 3) Active fans: momentum forcing inside the case, through the vent channel and a short distance
+  //    outside the vent so exhaust plumes leave the case and intake fans draw exterior air.
+  //    (No local intake cooling: fresh air comes from the exterior ambient reservoir, and warm
+  //    exhaust air pulled back in stays warm — giving a qualitative recirculation visual.)
   // -------------------------------------------------------------------------
   const visualById = new Map(geo.fans.map((f) => [f.id, f]));
   for (const fc of thermal.fans) {
@@ -226,8 +224,6 @@ export function buildCfdMask(
     const tx = d.x * targetSpeed;
     // Solver lattice +y is up-screen, while fanFlowDirection is in sim space (+y down).
     const ty = -d.y * targetSpeed;
-    const isIntake = fc.state === 'intake';
-    const coolRate = isIntake ? Math.min(0.05, Math.max(0.018, 0.012 + 0.03 * (fc.effective_cfm / 70))) : 0;
 
     if (vis.shape === 'circle') {
       const r = vis.rx * 1.08;
@@ -235,10 +231,7 @@ export function buildCfdMask(
       const rect: Rect = { x: vis.cx - r, y: vis.cy - r, w: r * 2, h: r * 2 };
       const rg = rangeOfRect({ x: rect.x - padv, y: rect.y - padv, w: rect.w + padv * 2, h: rect.h + padv * 2 });
       eachFluidCellInRange(rg, (idx, px, py) => {
-        if (Math.hypot(px - vis.cx, py - vis.cy) <= r) {
-          addFanForce(idx, tx, ty, CFD_FAN_K);
-          if (coolRate > 0) cool[idx] = Math.max(cool[idx], coolRate);
-        }
+        if (Math.hypot(px - vis.cx, py - vis.cy) <= r) addFanForce(idx, tx, ty, CFD_FAN_K);
       });
     } else {
       const rg = rangeOfRect({
@@ -249,13 +242,36 @@ export function buildCfdMask(
       });
       eachFluidCellInRange(rg, (idx) => {
         addFanForce(idx, tx, ty, CFD_FAN_K);
-        if (coolRate > 0) cool[idx] = Math.max(cool[idx], coolRate);
       });
+    }
+
+    // Vent channel (depth 0) + exterior jet/suction (depths 1..CFD_VENT_JET_DEPTH).
+    const side: 'left' | 'right' | 'top' | 'bottom' =
+      fc.slot.zone === 'top' ? 'top' : fc.slot.zone === 'bottom' ? 'bottom' : fc.slot.zone === 'rear' ? 'left' : 'right';
+    const halfSpan = (fc.slot.size_mm / 2 / Hmm) * 0.95;
+    const center = side === 'top' || side === 'bottom' ? fc.slot.pos.x * aspect : fc.slot.pos.y;
+    const horizontal = side === 'top' || side === 'bottom';
+    const wall = side === 'top' ? wallT : side === 'bottom' ? wallB : side === 'left' ? wallL : wallR;
+    const outward = side === 'top' || side === 'left' ? -1 : 1;
+    const cell = horizontal ? cellW : cellH;
+    const lo = horizontal ? bounds.xMin : bounds.yMin;
+    const loLimit = (horizontal ? wallL : wallT) + 1;
+    const hiLimit = (horizontal ? wallR : wallB) - 1;
+    const limit = (horizontal ? rows : cols) - 1;
+    for (let k = loLimit; k <= hiLimit; k++) {
+      if (Math.abs(lo + (k + 0.5) * cell - center) > halfSpan) continue;
+      for (let depth = 0; depth <= CFD_VENT_JET_DEPTH; depth++) {
+        const wIdx = wall + outward * depth;
+        if (wIdx <= 0 || wIdx >= limit) break;
+        const idx = horizontal ? wIdx * cols + k : k * cols + wIdx;
+        if (solid[idx]) continue;
+        addFanForce(idx, tx, ty, depth === 0 ? CFD_FAN_K : CFD_FAN_K * CFD_VENT_JET_K_SCALE);
+      }
     }
   }
 
   // -------------------------------------------------------------------------
-  // 5) GPU: porous, heat-releasing block (air rises through it = flow-through)
+  // 4) GPU: porous, heat-releasing block (air rises through it = flow-through)
   // -------------------------------------------------------------------------
   const powerGpu = gpu.power_w[config.load] ?? 0;
   const gpuAirHeat = powerGpu * (1 - gpu.thermal_spec.rear_bracket_exhaust_ratio);
@@ -265,6 +281,7 @@ export function buildCfdMask(
     const cells: number[] = [];
     for (let j = rg.j0; j <= rg.j1; j++) {
       for (let i = rg.i0; i <= rg.i1; i++) {
+        if (!inInterior(i, j)) continue;
         const idx = j * cols + i;
         if (solid[idx] || open[idx]) continue;
         cells.push(idx);
@@ -281,14 +298,14 @@ export function buildCfdMask(
     const rearZoneX = gRect.x + gRect.w * 0.18;
     for (const idx of cells) {
       const i = idx % cols;
-      const px = (i + 0.5) * cellW;
+      const px = cellX(i);
       dragX[idx] += px < rearZoneX ? CFD_GPU_REAR_DRAG : CFD_GPU_DRAG_X;
       dragY[idx] += CFD_GPU_DRAG_Y;
     }
   }
 
   // -------------------------------------------------------------------------
-  // 6) CPU cooler: air tower (heat + jet) or AIO radiator (heat) / unbound pump ring
+  // 5) CPU cooler: air tower (heat + jet) or AIO radiator (heat) / unbound pump ring
   // -------------------------------------------------------------------------
   const powerCpu = thermal.power_cpu_w;
   if (cooler.type === 'air' && geo.cooler.kind === 'air') {
@@ -297,6 +314,7 @@ export function buildCfdMask(
     const cells: number[] = [];
     for (let j = rg.j0; j <= rg.j1; j++) {
       for (let i = rg.i0; i <= rg.i1; i++) {
+        if (!inInterior(i, j)) continue;
         const idx = j * cols + i;
         if (solid[idx]) continue;
         cells.push(idx);
@@ -328,6 +346,7 @@ export function buildCfdMask(
       const cells: number[] = [];
       for (let j = rg.j0; j <= rg.j1; j++) {
         for (let i = rg.i0; i <= rg.i1; i++) {
+          if (!inInterior(i, j)) continue;
           const idx = j * cols + i;
           if (solid[idx]) continue;
           cells.push(idx);
@@ -349,6 +368,7 @@ export function buildCfdMask(
       const cells: number[] = [];
       for (let j = rg.j0; j <= rg.j1; j++) {
         for (let i = rg.i0; i <= rg.i1; i++) {
+          if (!inInterior(i, j)) continue;
           const idx = j * cols + i;
           if (solid[idx] || open[idx]) continue;
           cells.push(idx);
@@ -366,7 +386,7 @@ export function buildCfdMask(
   }
 
   // -------------------------------------------------------------------------
-  // 7) Background drag on every fluid cell (out-of-plane 3D momentum loss)
+  // 6) Background drag on every fluid cell (interior + exterior; out-of-plane 3D momentum loss)
   // -------------------------------------------------------------------------
   for (let idx = 0; idx < n; idx++) {
     if (solid[idx]) continue;
@@ -378,8 +398,10 @@ export function buildCfdMask(
     cols,
     rows,
     aspect,
+    bounds,
     solid,
     open,
+    vent,
     fanUx,
     fanUy,
     fanK,
@@ -404,10 +426,12 @@ export function packCfdSnapshot(
   heatRef: number,
   stats: { steps: number; maxSpeed: number; maxTheta: number; meanTheta: number; backend: 'webgpu' | 'cpu'; msPerStep: number },
   solid: Uint8Array | null = null,
+  bounds?: CfdBounds,
 ): {
   cols: number;
   rows: number;
   aspect: number;
+  bounds: CfdBounds;
   vx: Float32Array;
   vy: Float32Array;
   heat: Float32Array;
@@ -424,5 +448,15 @@ export function packCfdSnapshot(
     const h = theta[i] / heatRef;
     heat[i] = h <= 0 ? 0 : h >= 1 ? 1 : h;
   }
-  return { cols, rows, aspect, vx, vy, heat, solid, stats };
+  return {
+    cols,
+    rows,
+    aspect,
+    bounds: bounds ?? { xMin: 0, xMax: aspect, yMin: 0, yMax: 1 },
+    vx,
+    vy,
+    heat,
+    solid,
+    stats,
+  };
 }

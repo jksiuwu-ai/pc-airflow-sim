@@ -24,8 +24,8 @@ npm run build      # tsc -b && vite build && tsx scripts/content/build.ts → di
 npm run content    # 只重跑內容頁生成器（需先有 vite build 嘅 dist/）
 npm run preview    # 預覽 dist/（http://localhost:4173）
 npm run typecheck  # 只跑 TypeScript 檢查
-npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX 驗證腳本（295 項 assertion，無需瀏覽器）
-npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（167 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
+npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX 驗證腳本（298 項 assertion，無需瀏覽器）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（169 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
 ```
 
 ## 目錄結構
@@ -42,11 +42,11 @@ src/
   engine/
     compatibility.ts    # 尺寸／冷排安裝位／厚度衝突檢查
     thermalCalc.ts      # 分區熱力平衡、氣壓、氣流折減、排風熱空氣回吸、規則診斷
-    cfd/                # 2D CFD（Tier 2）：D2Q9 LBM 流場 + D2Q5 溫度場
+    cfd/                # 2D CFD（Tier 2）：D2Q9 LBM 流場 + D2Q5 溫度場（機箱內部 + 外圍 12% 外部空氣 halo）
       lattice.ts        #   D2Q9 / D2Q5 晶格常數
-      cfdTypes.ts       #   mask／參數／snapshot 型別與熱尺度常數
+      cfdTypes.ts       #   mask／bounds／參數／snapshot 型別與熱尺度常數
       lbmSolver.ts      #   CPU LBM solver（pure TS，Node 可測，worker 內使用）
-      maskBuilder.ts    #   由幾何＋ThermalResult＋SimConfig 產生邊界、障礙、熱源 mask
+      maskBuilder.ts    #   由幾何＋ThermalResult＋SimConfig 產生 case+halo 域、圍牆/風口、外圈水庫、熱源 mask
       webgpuSolver.ts   #   WebGPU compute（WGSL）後端
       cfdWorker.ts      #   CPU Web Worker 封裝（自適應批次）
       cfdClient.ts      #   主執行緒控制器：WebGPU → CPU Worker → heuristic
@@ -220,40 +220,47 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 **2D CFD 流場與溫度場（Tier 2，`src/engine/cfd/`）**
 
-- **定位**：真正嘅數值 PDE 求解器（Lattice Boltzmann Method）取代 heuristic 場，驅動熱力圖、氣流向量、粒子對流／加熱；`thermalCalc.ts` 嘅 CPU／GPU／RAM 溫度與所有診斷**不變**，仍然係數值預測嘅唯一來源。CFD 係「相對冷暖、流向、羽流、熱滯留」嘅即時定性視覺化。
+- **定位**：真正嘅數值 PDE 求解器（Lattice Boltzmann Method）取代 heuristic 場，驅動熱力圖、氣流向量、粒子對流／加熱；`thermalCalc.ts` 嘅 CPU／GPU／RAM 溫度與所有診斷**不變**，仍然係數值預測嘅唯一來源。CFD 係「相對冷暖、流向、羽流、熱滯留、外部回吸」嘅即時定性視覺化。
+- **計算域：機箱 + 外部空氣 halo**：`CFD_EXT_MARGIN = 0.12`（每個方向 0.12 × 機箱高度，sim units）→ 域 bounds = `[-0.12, aspect+0.12] × [-0.12, 1.12]`（域高 1.24、域闊 aspect+0.24）；機箱牆係 1-cell solid ring（風口位開 fluid vent 通道），外面係 fluid 外部空氣，**最外圈 grid ring 全部係開放水庫**（靜止、`θ = 0` 環境溫度）。排風扇經風口將熱空氣噴出外部形成羽流，附近入風扇就可以將外面嘅暖空氣吸返入機箱（CFD 只作定性視覺，數值回吸仍以 `thermalCalc.ts` 嘅 `exhaust_recirc_*` 為準；原本嘅虛線回吸箭嘴 overlay 照舊）。
 - **後端鏈**：`CfdClient` 每次硬件／風扇／環境設定改動（90 ms debounce）都會重建 mask 並重啟：
-  1. **WebGPU compute**（首選）：144 rows 網格（`cols = round(rows × 機箱 aspect)`）、每 frame 8 個 LBM step、每 frame 讀回宏觀場（`ux, uy, θ, ρ`）；WGSL shader 與 CPU solver 同一套更新式。
-  2. **CPU Web Worker**（自動後備）：88 rows，自適應每批 2–9 step（約 10–16 ms budget），以 transferable typed array 回傳 snapshot；唔會阻塞主執行緒。
+  1. **WebGPU compute**（首選）：**180 total rows** 網格（域高 1.24 → 約 145 個機箱內部 rows，同以前 144 相若；`cols = round(rows × 域闊 / 域高)`，O11 為 180×180 = 32,400 格）、每 frame 8 個 LBM step、每 frame 讀回宏觀場（`ux, uy, θ, ρ`）；WGSL shader 與 CPU solver 同一套更新式。
+  2. **CPU Web Worker**（自動後備）：**92 total rows**（約 74 個內部 rows；O11 92×92 = 8,464 格，同舊 88×88≈7,744 格相若，每步約 2.6–2.8 ms），自適應每批 2–9 step（約 10–16 ms budget），以 transferable typed array 回傳 snapshot；唔會阻塞主執行緒。
   3. **Heuristic 場**（最後後備）：worker 建立失敗或 runtime error 時沿用 `buildFlowField`。
-  - 畫布下方工具列左側有狀態徽章：`CFD 2D · WebGPU · 144×144`（綠）、`CFD 2D · CPU Worker · 88×88`（黃）、初始化中（青）或 `heuristic fallback`（灰），tooltip 註明方法與 2D 限制。
+  - 畫布下方工具列左側有狀態徽章：`CFD 2D · WebGPU · 180×180`（綠）、`CFD 2D · CPU Worker · 92×92`（黃，切換 Antec C5 等闊機箱會變 `105×92`）、初始化中（青）或 `heuristic fallback`（灰），tooltip 註明方法與 2D 限制。
 - **流場（D2Q9 BGK LBM + 外力）**
   - 分佈函數 `f_k`，密度 `ρ = Σ f_k`、速度 `u = Σ e_k f_k / ρ`；碰撞 `f_k ← f_k + (f_k^eq − f_k)/τ_F`，`τ_F = 0.62`（ν = 0.04 lu²/step）。
   - 外力：風扇區 `k_F (u_target − u)`（top 出風向上、bottom 入風向上、side 入風向左、rear 出風向左；方向直接由 `fanFlowDirection` 換算，注意 solver 晶格 +y 向上）、Boussinesq 浮力 `F_y = +g β θ`（`buoyancy = 1.6e-4 × θ`，熱空氣上升）、多孔阻力 `−d_x u_x, −d_y u_y`（GPU 內原始 `d_x = 0.11、d_y = 0.02`，bracket 側 `d_x = 0.03`；所有流體格另加 `0.02` 背景阻力代表 2D 切片忽略嘅前後平面 3D 阻力 → GPU 中心實際 0.13／0.04、bracket 側 0.05）。合力上限 0.035、速度上限 `u_max = 0.16` lu。
-  - 固體（外殼 ring、AIO 冷頭、PSU shroud）用 bounce-back；`ρ` 限制於 [0.25, 3] 防止發散。
+  - 固體（機箱牆 1-cell ring、AIO 冷頭、PSU shroud）用 bounce-back；`ρ` 限制於 [0.25, 3] 防止發散。
 - **溫度場（D2Q5 被動純量）**
-  - `g_k`，`θ = Σ g_k`；`g_k^eq = w_k θ (1 + 3 e_k·u)`，`τ_T = 0.68`；固體零通量、開放邊界入流 `θ = 0`（環境溫度）。
-  - 熱源（每 step 加入 `θ`）：GPU 加 `P_GPU × (1 − rear_bracket_exhaust_ratio)` 於 GPU 多孔格；風冷 CPU 全功率加於風冷塔；已綁定 AIO 加於冷排 rect；未綁定 AIO 加於冷頭外圍空氣環；全部按格數平均。
-  - 單位換算：`CFD_HEAT_PER_WATT = 0.08`（@144 rows/step），實際 `× rows/144` 線性縮放（總加熱量 ∝ rows），令 144 rows WebGPU 同 88 rows CPU worker 得出同一溫度尺度；`CFD_HEAT_REF = 15.5` 將 θ 映射到 0..1 熱力圖（預設 O11 打機峰值 θ ≈ 10.4 → 約 0.67；14900K + RTX 5090 滿載峰值 ≈ 17.5 → 飽和）。
+  - `g_k`，`θ = Σ g_k`；`g_k^eq = w_k θ (1 + 3 e_k·u)`，`τ_T = 0.68`；固體零通量、外圈開放水庫入流 `θ = 0`（環境溫度）。
+  - 熱源（每 step 加入 `θ`）：GPU 加 `P_GPU × (1 − rear_bracket_exhaust_ratio)` 於 GPU 多孔格；風冷 CPU 全功率加於風冷塔；已綁定 AIO 加於冷排 rect；未綁定 AIO 加於冷頭外圍空氣環；全部按格數平均，只限機箱內部格。
+  - **冇局部入風冷卻**（舊 `cool[]` 已停用）：入風扇嘅清涼空氣嚟自外部 halo 嘅 ambient 水庫；如果入風扇附近有排風羽流，吸返入嚟嘅暖空氣會保持溫暖 → 成為外部回吸嘅定性視覺。`mask.cool` 欄位保留但全為 0。
+  - 單位換算：`CFD_HEAT_PER_WATT = 0.08`（@144 interior rows），實際 `heatPerWatt = 0.08 × (interiorRows / 144)²`（`interiorRows = rows / 1.24`）→ **每格熱量同解像度無關**（總加熱量 ∝ interiorRows²），令 180 total rows WebGPU（~145 內部 rows）同 92 total rows CPU worker（~74 內部 rows）讀到同一溫度尺度；`CFD_HEAT_REF = 15.5` 將 θ 映射到 0..1 熱力圖。
 - **邊界與場景編碼（`buildCfdMask`）**
-  - 外殼一周為固體 ring；每個風扇槽位對應牆壁位置嘅 ring cells 設為「開放水庫」（環境壓力、環境溫度、可入可出）；**玻璃頂模式**略過所有 `top` 槽位 → 頂部 ring 全固體（0 個開放格）。
-  - 活躍風扇（`thermal.fans` 有效風量 > 0）在扇葉區加動量強制；入風扇區另加新鮮空氣冷卻（`cool[]`，降低局部 θ 並令入流保持清涼）；風扇停用／0 RPM 唔會加任何強制。
+  - 域：case + 12% 外部 halo；最外圈 grid ring 全部 `open`（靜止 ambient reservoir，284/284 border cells @72 rows）；機箱牆 1-cell ring solid，只有風扇槽位對應嘅牆格開做 fluid `vent` 通道（`vent[]` 標記；前／側／angled 映射右牆、rear 左牆、top 上牆、bottom 下牆）；**玻璃頂模式**略過所有 `top` 槽位 → 頂部牆完全封閉（0 個頂部 vent）。
+  - 風扇強制：活躍風扇（有效風量 > 0）在扇葉區加動量；另外喺風口通道（depth 0）＋向外 3 格 exterior cells（depth 1–3，`CFD_VENT_JET_K_SCALE = 0.55`）加同方向 jet／suction，令排風羽流明顯噴出機箱、入風扇就由外面抽氣。風扇停用／0 RPM 唔會加任何強制。
   - 風冷塔：熱源 + 沿 `airDirection` 嘅風扇噴流（R→L 為 −x、L→R 為 +x）；AIO：冷頭固體、已綁定冷排有熱源（冷排氣流由聯動風扇槽位嘅強制區提供）。
-  - 開放通風口同時係自然對流出口：所有風扇關閉時 `fanK ≡ 0`，只剩 Boussinesq 浮力 → 加熱空氣上升、由頂部／後部開放格排走，形成自然對流羽流（無風扇狀態唔會變成靜止死場）。
+  - 自然對流：所有風扇關閉時 `fanK ≡ 0`，只剩 Boussinesq 浮力 → 加熱空氣上升、經頂／後風口入 exterior、再由外圈水庫排走（無風扇狀態唔會變成靜止死場）。
 - **粒子（`AirflowSimulation` + CFD `FlowField`）**
-  - CFD snapshot 直接包成 `FlowField`（`vx, vy, heat, solid`；`vy` 已由晶格「向上為正」轉成 simulation space「向下為正」，`heat = clamp(θ / CFD_HEAT_REF, 0, 1)`）。
-  - 粒子速度跟隨 `sampleFlow`（`k = 1 − e^(−4.2 dt)`）、熱量與 `sampleHeat` 交換（`p.heat += heat × 2.6 dt − 0.24 × p.heat dt`）；唔再直接套用 heuristic 加熱公式。
-  - CFD 模式下粒子撞到固體格或外邊界即 respawn（唔會卡死喺角落或冷頭入面）；若生成點落在固體格，會自動移到最近嘅空氣格；`setExternalField(null)` 可還原 heuristic 場。
+  - CFD snapshot 直接包成 `FlowField`（`vx, vy, heat, solid, bounds`；`vy` 已由晶格「向上為正」轉成 simulation space「向下為正」，`heat = clamp(θ / CFD_HEAT_REF, 0, 1)`）；`bounds` 令 `sampleFlow`／`sampleHeat`／`isSolidAt` 同粒子邊界都覆蓋埋機箱外 halo。
+  - 粒子速度跟隨 `sampleFlow`（`k = 1 − e^(−4.2 dt)`）、熱量與 `sampleHeat` 交換（`p.heat += heat × 2.6 dt − 0.24 × p.heat dt`）。
+  - CFD 模式下粒子可以經風口飛出機箱、喺 exterior halo 漂流，再被入風扇吸返；只會喺撞到固體格（牆／障礙）、離開整個 CFD 域（bounds 外圈）或壽命結束先 respawn（唔再喺排風扇口即時捕捉，否則永遠見唔到外面回流）；若生成點落在固體格，會自動移到最近嘅空氣格；`setExternalField(null)` 可還原 heuristic 場。
+- **渲染（`renderer.ts`）**
+  - 熱力圖、向量箭嘴、粒子改為 clip 喺 canvas 圓角背景（唔再 clip 喺機箱框）；field 嘅 `bounds` 映射到 px：`fx = caseX + xMin × scale`、`fw = (xMax − xMin) × scale`，所以熱場／粒子會畫埋喺機箱外（頂部 HUD 下方空隙、左右底 margin；canvas 邊界自然裁切）。
+  - 內部格照舊 `alpha = 22 + h^0.82 × 156`、顏色 ×1.18；**外部 halo 格**：`h < 0.006` 全透明，否則用 gamma 提升（`hExt = min(1, h^0.45 × 1.9)`）＋`alpha = min(225, h^0.35 × 230) × edgeFade`（外圈 4% 邊緣淡出），令被稀釋嘅暖羽流睇得見而環境空氣保持透明、域邊界冇硬邊。
 - **2D 切片限制（重要）**
   - 呢個係**側視 2D 切片**，唔係 3D CFD：前／側風扇只投影到切片邊界，機箱前後深度、風道、冷排厚度／翅片、水冷管、GPU 背板排風等都以等效參數（阻力、開放格、熱源比例）表示。
-  - 溫度場只代表切片上嘅相對冷暖與流向（0..1 視覺尺度），**唔係** 實驗室量測或 3D 模擬精度；CPU／GPU／RAM 溫度、降頻與診斷一律以 `thermalCalc.ts` 嘅 4 區模型為準，CFD 暫時未回饋進氣溫度去 `thermalCalc`。
-  - 數值上有 f32、速度／力上限與 `ρ`／`θ` 下限保護；低解像度（CPU worker 88 rows）擴散較大、羽流較柔，高解像度（WebGPU 144 rows）較銳利——兩者已用同一熱尺度校準（見下）。
+  - **外部域只係機箱四周 12% 高嘅 halo**（每邊約 6–9 格），唔係完整房間：外圈係靜止常溫水庫，排到遠處嘅熱空氣會即刻被水庫吸收，唔會反映房間尺寸／牆壁／傢俬；2D 切片亦冇側板（z 方向）外面嘅 3D 空間（同熱模型排除 side 跨面板配對一致）。
+  - 溫度場只代表切片上嘅相對冷暖與流向（0..1 視覺尺度），**唔係** 實驗室量測或 3D 模擬精度；CPU／GPU／RAM 溫度、降頻與診斷一律以 `thermalCalc.ts` 嘅 4 區模型為準，CFD 唔會回饋去 `thermalCalc`。
+  - 數值上有 f32、速度／力上限與 `ρ`／`θ` 下限保護；低解像度（CPU worker 92 total rows，~74 內部 rows）擴散較大、羽流較柔，高解像度（WebGPU 180 total rows，~145 內部 rows）較銳利——兩者已用同一 per-cell 熱尺度校準。
   - 冇聲學、塵埃或濕度模擬；加熱／冷卻係穩態視覺尺度，唔代表實時溫度響應。
 - **實測（verify 第 21 節 + E2E 第 13 節）**
-  - 封閉空腔（24×24、無開放格）：|Δm|/m ≈ 8.3×10⁻⁶；浮力令熱源上方 `uy ≈ +0.0022`、腔頂平均 θ 0.140（純擴散對照組 0.114、速度 0）；質量、能量方向與自然對流全部正確。
-  - 真實場景（64 rows、1500 steps）：開風扇 meanθ 2.67、max|u| 0.063、top 通風口熱通量 0.44、net 0.88；無風扇 meanθ 3.75（**+40%**）、max|u| 0.036（純浮力）、top 通量 0.21；風扇方向（top ↑、bottom ↑、side ←、rear ←）全部符合 `fanFlowDirection`。
-  - 粒子：250 粒全部存活、0 粒入固體、126 粒 heat > 0.25、247/250 幀間有位移；`setExternalField(null)` 還原 heuristic 場無誤。
-  - Mask：72 rows 預設 O11 開放格 top/bottom/left/right = 51/51/34/54；玻璃頂 top = 0（其他仍有 139 格）；AIO 冷頭中心為固體、冷排中心有熱源；GPU 中心流體、dragX 0.13 > dragY 0.04；`heat` 總量 72/144 rows 比例 = 0.50000；20 個機箱全部成功建 mask 並穩定跑 12 step。
-  - 瀏覽器：headless Chrome（WebGPU 啟用）徽章顯示 `CFD 2D · WebGPU · 144×144`；E2E（`--disable-gpu`）顯示 `CPU Worker · 88×88`，切換機箱後自動重啟並更新為 `103×88`；隱藏 `navigator.gpu` 後仍自動落到 CPU worker 並持續繪畫，無 console error。
+  - 封閉空腔（24×24、無開放格）：|Δm|/m ≈ 8.3×10⁻⁶；浮力令熱源上方 `uy ≈ +0.0022`、腔頂平均 θ 0.140（純擴散對照組 0.114、速度 0）；質量、能量方向與自然對流全部正確（solver 核心冇改）。
+  - 真實場景（64 total rows、1500 steps）：開風扇 meanθ 1.03、max|u| 0.053、外圈水庫熱通量 top 0.11 / net 0.22；無風扇 meanθ 1.21（內部平均 θ 1.42 vs 1.77，**+25%**）、max|u| 0.015（純浮力）、top 0.014 / net 0.012；風扇方向（top ↑、bottom ↑、side ←、rear ←）全部符合 `fanFlowDirection`。
+  - **外部 halo 回流（64 rows、1500 steps）**：O11 + NH-D15 G2，`top_2` 出風 65% → 機箱外 `top_2` 上方 θ 0.34、`uy +0.025`（暖羽流向上噴出）；`top_1` 入風 65% 時，`top_1` 外面 θ 0.10、`uy −0.017`（向機箱內流）、風口平均 θ 0.21、向內熱通量 `+0.0039`；改 `top_1` 做「無風扇」或「出風」後風口 `uy` 變正、通量變 `−0.008`／`−0.025`（冇回吸）。
+  - 粒子：250 粒全部存活、0 粒入固體、166 粒 heat > 0.25（熱粒子可以被帶到機箱外）、249/250 幀間有位移；`setExternalField(null)` 還原 heuristic 場無誤。
+  - Mask：72 rows 預設 O11 為 72×72（域 1.242×1.24）、外圈 284/284 格全部開放、玻璃頂模式 0 個頂部 vent（其餘 108 個 vent 格）；AIO 冷頭中心為固體、冷排中心有熱源；GPU 中心流體、dragX 0.13 > dragY 0.04；72 vs 144 rows GPU 中心 per-cell heat 比例 ≈ 1.00、總熱量比例 ≈ 0.25；20 個機箱全部成功建 mask（case+halo、外圈水庫、牆壁 vent、熱源）並穩定跑 12 step。
+  - 瀏覽器：WebGPU 路徑徽章 `CFD 2D · WebGPU · 180×180`（格式）；E2E（`--disable-gpu`）顯示 `CPU Worker · 92×92`，切換 Antec C5 後自動重啟並更新為 `105×92`；E2E §13 量度 HUD 與機箱之間嘅空隙（y 54–90）有 237 粒暖色／16,131 粒亮色像素（外部羽流），熄熱力圖後跌到 52／143（只剩粒子）；隱藏 `navigator.gpu` 後仍自動落到 CPU worker 並持續繪畫，無 console error。
 
 **內容引擎：靜態 SEO 頁（`scripts/content/`，工作包 2）＋模擬器首頁**
 
@@ -279,7 +286,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 - **內部連結網**：header 導覽（指南／機箱／散熱器／CPU／GPU）＋footer 4 欄（探索、熱門指南、網站資訊）＋硬件頁互相連結（case ↔ gpu／cooler）＋相關指南卡＋麵包屑；全站 10,000+ 條站內連結，verify 會逐條檢查冇死 link。
 - **Sitemap**：`dist/sitemap.xml` 由生成器重寫，列出全部 **188 個 URL**（2 個模擬器首頁 `/`、`/en/` + 186 靜態內容頁，中英各一），每個 `<url>` 附 3 條 `<xhtml:link rel="alternate">`（zh-HK／en／x-default）；`robots.txt` 指向 sitemap。`lastmod` 用 build 日期（指南用文章更新日期規則）。
 - **建置流程**：`npm run build` = `tsc -b` → `vite build`（產生 `dist/index.html` 同 `dist/en/index.html` 兩個 SPA 首頁）→ `tsx scripts/content/build.ts`（寫入 186 個內容頁、覆寫 Vite 產生嘅基本 sitemap）。`npm run dev` 只服務 SPA；要睇內容頁請 `npm run build && npm run preview`（或 `npm run content` 重跑生成器）。
-- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 3 項首頁檢查：`/` 與 `/en/` 都係 SPA 入口、`en/index.html` 英文 head／canonical／hreflang／JSON-LD；186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1 個 h1／CSS／JSON-LD 全部正確；176 item+guide 頁標題與描述各自唯一；全站 10,082 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 188 URL × 3 alternates；robots；生成器輸出可重現；HomeExplore 雙語 4 條 FAQ／6 篇指南與 `guides.ts` 同步；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`；主控 bar／介紹彈窗新文案雙語齊全。E2E（新增 19 項，共 167 項）：§1 溫顯 HUD 數值＋負載切換即時更新；§2 語言切換同步 `/` ↔ `/en/`；§5 逐把調整預設收起；§6b 畫布點擊冷排風扇切換方向、選取面板方向按鈕、與左側控制同步；§6b2 grab cursor、拖動冷排 top→bottom→side→top、中間放手取消、mount 按鈕同步；§6b3 主控 bar（混合平均 69%、一次過設定全部 80%、單獨調一把變混合 79%）；§14 英文 canonical 移到 `/en/`；§16 首頁右上角「介紹」彈窗（隱藏但喺 DOM、打開顯示 5 hub／6 指南／4 FAQ、鎖滾動＋focus、Esc／× 關閉）；§17 排風回吸卡＋診斷 → 點 `top_1` 改出風後清零；§17 畫布 overlay：toolbar「熱風回吸 +1.9°C」legend pill＋HUD 下方橙色虛線迴圈像素（472 粒）→ 改出風後 pill 消失、橙色像素 0；§18 自動儲存（每次改動寫入 localStorage、新頁無 hash 還原、reload 保持、share `#v=1` 優先並覆寫、損壞 JSON／未知 ID 回退預設）；§16 `/en/` 同 `/` 都係模擬器首頁＋HomeExplore（4 hub／6 指南／4 FAQ）、英文 case CTA → `/en/#v=1…` 解碼正確機箱、guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 CTA、GPU hub 20 張卡、390px 無橫向溢出（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過）。
+- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 3 項首頁檢查：`/` 與 `/en/` 都係 SPA 入口、`en/index.html` 英文 head／canonical／hreflang／JSON-LD；186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1 個 h1／CSS／JSON-LD 全部正確；176 item+guide 頁標題與描述各自唯一；全站 10,082 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 188 URL × 3 alternates；robots；生成器輸出可重現；HomeExplore 雙語 4 條 FAQ／6 篇指南與 `guides.ts` 同步；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`；主控 bar／介紹彈窗新文案雙語齊全。E2E（該輪新增 19 項，當時共 167 項；最新共 169 項，見下表）：§1 溫顯 HUD 數值＋負載切換即時更新；§2 語言切換同步 `/` ↔ `/en/`；§5 逐把調整預設收起；§6b 畫布點擊冷排風扇切換方向、選取面板方向按鈕、與左側控制同步；§6b2 grab cursor、拖動冷排 top→bottom→side→top、中間放手取消、mount 按鈕同步；§6b3 主控 bar（混合平均 69%、一次過設定全部 80%、單獨調一把變混合 79%）；§14 英文 canonical 移到 `/en/`；§16 首頁右上角「介紹」彈窗（隱藏但喺 DOM、打開顯示 5 hub／6 指南／4 FAQ、鎖滾動＋focus、Esc／× 關閉）；§17 排風回吸卡＋診斷 → 點 `top_1` 改出風後清零；§17 畫布 overlay：toolbar「熱風回吸 +1.9°C」legend pill＋HUD 下方橙色虛線迴圈像素（472 粒）→ 改出風後 pill 消失、橙色像素 0；§18 自動儲存（每次改動寫入 localStorage、新頁無 hash 還原、reload 保持、share `#v=1` 優先並覆寫、損壞 JSON／未知 ID 回退預設）；§16 `/en/` 同 `/` 都係模擬器首頁＋HomeExplore（4 hub／6 指南／4 FAQ）、英文 case CTA → `/en/#v=1…` 解碼正確機箱、guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 CTA、GPU hub 20 張卡、390px 無橫向溢出（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過）。
 
 **相容性規則**
 
@@ -336,15 +343,16 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 排風粒子與熱擴散 | 上中排風扇正下方探測帶平均 13.3 粒（max 21）＋扇面有粒子進入；吸力錐喺扇下 0.09 u 有向上流速；GPU 四周（下／左／右／上）熱場 0.22／0.17／0.25／0.77、cooler 四周 0.85／0.51；組件外溫熱粒子 ≥ 25；field build 仍 < 10 ms |
 | 分區熱平衡（4 區） | 預設 O11 各區升溫：頂部 +2.3°C、CPU 區 +2.3°C、GPU 區 +1.8°C、底部 +0.5°C；均值等於 `dT_bulk`；頂置排風冷排 CPU 進氣＝頂部區升溫；5090 滿載 GPU 吹透令頂部區明顯升溫 |
 | 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
-| 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.036、頂部熱通量 0.21）令無風扇平均 θ 比開風扇高 40%；風扇方向、玻璃頂封閉頂部通風口、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、熱量按 rows 線性縮放全部通過；20 機箱 mask 全數有效 |
-| CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、126 粒升溫（> 0.25）、247/250 有位移；headless Chrome：WebGPU `144×144` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `88×88` 自動後備，切換機箱自動重啟，無 console error |
-| 上線包（Launch package） | verify 295 項 assertion（上線包 +22：雙語資訊頁、私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁另檢 `/` 與 `/en/` 嘅 hreflang、`en/index.html` 英文 head／canonical／JSON-LD／noscript）；E2E 167 項（語言切換即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
+| 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.015、外圈水庫頂部熱通量 0.014）令無風扇機箱內部平均 θ 比開風扇高 25%；風扇方向、玻璃頂封閉頂部通風口（0 頂部 vent）、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、per-cell 熱量與解像度無關（總熱量 ∝ 內部 rows²）全部通過；20 機箱 case+halo mask 全數有效 |
+| CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、166 粒升溫（> 0.25）、249/250 有位移；headless Chrome：WebGPU `180×180` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `92×92` 自動後備，切換機箱自動重啟，無 console error |
+| 上線包（Launch package） | verify 298 項 assertion（上線包 +22：雙語資訊頁、私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁另檢 `/` 與 `/en/` 嘅 hreflang、`en/index.html` 英文 head／canonical／JSON-LD／noscript）；E2E 169 項（語言切換即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
 | 賺錢位（Monetization） | verify §23（14 項）：預設 ads／affiliate 全 OFF（`resolveAdPlacement`：footer → house、result → none）、affiliate URL 只接受 https＋merchant 自動推導、AdSense ID 格式驗證、consent gate（只有設定＋同意先 render AdSense）、`mailto` house banner、consent localStorage round-trip、AdSense loader 注入一次＋`adsbygoogle` queue、無 window/document 安全 no-op、翻譯 keys、私隱政策提及 `pc-airflow-consent-ads`＋AdSense／CMP、`ads.txt` 有效 DIRECT google.com 行＋與 `ADSENSE_CLIENT` 一致（現時 `pub-9393102477320524`，審查中所以 client 未開）、CF beacon 只在正式 host 載入（localhost 跳過）；E2E §15：頁尾 house banner 顯示＋mailto、預設零 AdSense／affiliate 請求／無 consent banner、點擊記錄 `ad_inquiry_click`；另以臨時測試設定（affiliate 3 格＋假 AdSense ID + stubbed script）實測：consent banner → 拒絕（0 請求）→ 重設 → 允許（載入 1 次 script、footer＋result 兩個廣告位、`affiliate_click`、reload 保持選擇）|
 | 內容引擎（Content engine） | verify §24（16 項）：186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1×h1／content.css／JSON-LD；176 item+guide 頁標題與描述各自唯一；10,082 條站內連結 0 死 link；無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數（EN ≥ 3000／ZH ≥ 1200 字元）／FAQ／JSON-LD／CTA；sitemap 188 URL（2 首頁＋186 內容頁）× 3 hreflang alternates；robots；生成可重現；E2E §16：guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 clearances＋FAQ＋CTA 載入正確機箱、英文 case 頁 CTA → `/en/#v=1…` 開英文模擬器＋英文 explore links、GPU hub 20 張卡、390px 無溢出；線上全數通過 |
 | 首頁模擬器與畫布體驗（Home & canvas UX） | `/` 與 `/en/` 都直接載入模擬器（兩個 Vite HTML entry 共用同一 SPA bundle；`en/index.html` 有 English head／canonical `/en/`）；語言切換同步 `/` ↔ `/en/`，`?lang=` 仍可 override；`HomeExplore` 探索內容（4 hub／6 指南／4 FAQ × 2 語言，連結同 `guides.ts` 同步；最初放喺首頁下方，現已改為右上角「介紹」彈窗，見下兩行）；水冷排風扇方向可調（畫布點擊切換、選取面板方向掣、左側「冷排風扇方向」三處同步，hash 即時反映 `aio=top.i/x`）；CPU／GPU 溫度 HUD（`data-temps`，桌面／手機自適應；位置見下一行）；verify 新增 6 項（§22 3 項＋§24 3 項）、E2E 新增 10 項（§1／§2／§6b／§14／§16），本地 preview 同線上全數通過 |
 | 畫布拖放、上方溫顯與排風回吸（Canvas drag, top HUD & exhaust recirculation） | CPU／GPU 溫度 HUD 移到機箱上方（獨立頂部 band，現時 `CANVAS_TOP_BAND = 92`／`CANVAS_PAD = 22`；`tempHudLayout()` 水平對齊機箱、完全喺機箱矩形之上、桌面／手機自適應）；拖動冷排（冷排板或任何冷排風扇）搬去其他合法安裝位：grab cursor → 拖動時高亮所有可用安裝位＋目標區標籤＋底部「放手安裝喺：X」→ 放手更新 `aioZone`（hash `top → bottom → side → top`；中間放手取消；click 仍切換風向；touch `pan-y`）；ConfigPanel 加拖動貼士；**排風熱空氣回吸**（`exhaust_recirc_*`：同面板 160/85mm、平面轉角 160/90mm×0.7、上限 65% 風量／12°C、固定點迭代 4 次；右側「排風熱空氣回吸」卡＋配對 chips＋`diag.exhaust_recirc` warn ≥0.4°C／danger ≥2.5°C＋匯出 PNG 標註；預設 O11 0°C 不變、H6 預設 +1.6°C；方法論指南加說明）；verify §25 新增 4 項、E2E 新增 9 項，本地 preview 同線上全數通過 |
 | 風扇主控、自動儲存與介紹彈窗（Master fan bar, auto-save & intro popup） | 風扇速度改為一條「全部風扇轉速」主控 bar（混合速度顯示平均＋「混合」徽章；拖動一次設定所有機箱風扇＋冷排轉速；ConfigPanel 舊冷排轉速滑桿移除）；按「逐把風扇調整」先展開逐把晶片＋選取面板（點畫布風扇自動展開；可再收起）；每位訪客配置自動儲存喺 `localStorage` 嘅 `pc-airflow-config-v1`（debounce 200ms；重開無 hash 首頁自動還原；分享 `#v=1…` 優先並覆寫已儲存配置；損壞 JSON／未知 ID 經 `sanitizeConfig()` 回退預設；頁尾加自動儲存提示；私隱政策更新）；首頁下方介紹內容移入右上角「介紹」／「Overview」按鈕打開嘅 `IntroPopup` 對話框（Esc／背景／×／「關閉」、focus trap、鎖背景滾動；收埋時 `display:none` 但內容保留喺 DOM 俾爬蟲讀取）；`HomeExplore` 改為 `HomeExploreContent`；verify §26 新增 3 項（共 295）、E2E 新增 17 項（當時共 165：§5 逐把調整預設收起 1 項、§6b3 主控 bar 與逐把面板 7 項、§16 介紹彈窗 3 項、§18 自動儲存 6 項），本地 preview 同線上全數通過 |
-| 畫布外部回吸箭嘴（Canvas recirculation overlay） | 純視覺提示、唔改任何數值模型：`drawExhaustRecircArrows()` 按 `thermal.exhaust_recirc_pairs`（`intake_rise_c ≥ 0.15°C`，最多 3 對）喺機箱外畫動態橙色虛線迴圈＋入風箭嘴（≥2.5°C 轉紅）：同面板向外凸 Bezier、跨面板（頂↔前／後、底↔前／後）沿機箱外角圓角折線；頂部／頂角附「回吸 +X°C」pill；toolbar 加「熱風回吸 +X°C」legend pill（`data-canvas-recirc`）。畫布邊距 `CANVAS_PAD = 22`、`CANVAS_HUD_TOP = 10`、`CANVAS_TOP_BAND = 92`（HUD 下方 41px 空隙）；E2E §17 新增 2 項（active 時 legend pill＋HUD 下方橙色像素 >60；改出風後 pill 消失＋橙色像素 = 0），共 167 項；verify 295 項（HUD 檢查更新為留 30px 以上空隙＋`CANVAS_HUD_TOP`、`CANVAS_PAD ≥ 20`）；本地 preview 同線上全數通過 |
+| 畫布外部回吸箭嘴（Canvas recirculation overlay） | 純視覺提示、唔改任何數值模型：`drawExhaustRecircArrows()` 按 `thermal.exhaust_recirc_pairs`（`intake_rise_c ≥ 0.15°C`，最多 3 對）喺機箱外畫動態橙色虛線迴圈＋入風箭嘴（≥2.5°C 轉紅）：同面板向外凸 Bezier、跨面板（頂↔前／後、底↔前／後）沿機箱外角圓角折線；頂部／頂角附「回吸 +X°C」pill；toolbar 加「熱風回吸 +X°C」legend pill（`data-canvas-recirc`）。畫布邊距 `CANVAS_PAD = 22`、`CANVAS_HUD_TOP = 10`、`CANVAS_TOP_BAND = 92`（HUD 下方 41px 空隙）；E2E §17 新增 2 項（active 時 legend pill＋HUD 下方橙色像素 >60；改出風後 pill 消失＋橙色像素 = 0），當時共 167 項；verify 295 項（HUD 檢查更新為留 30px 以上空隙＋`CANVAS_HUD_TOP`、`CANVAS_PAD ≥ 20`）；本地 preview 同線上全數通過 |
+| CFD 外部空氣 halo（CFD exterior halo） | CFD 計算域由「只計機箱內」擴展到機箱四周各 12% 高度嘅外部空氣 halo（`CFD_EXT_MARGIN = 0.12`），仍然**純視覺**、唔改任何 thermal 數字／診斷／顧問結果：最外圈 grid ring 全部係開放 ambient 水庫；機箱牆 1-cell solid ring，只喺風扇槽位開 fluid vent 通道（`mask.vent`）；風扇強制延伸至風口通道＋向外 3 格 exterior jet／suction（`CFD_VENT_JET_DEPTH = 3`、`CFD_VENT_JET_K_SCALE = 0.55`）；移除舊入風局部冷卻（`cool[] = 0`），入風扇清涼空氣嚟自外部 ambient 水庫，所以附近排風羽流會被吸返入機箱；熱源只限機箱內部；`heatPerWatt = 0.08 × (interiorRows/144)²` 令每格熱量同解像度無關；WebGPU 180 total rows（O11 180×180 = 32,400 格）、CPU Worker 92 total rows（O11 92×92 = 8,464 格，~2.6–2.8 ms/step）；`CfdBounds` 傳入 snapshot／`FlowField`，`sampleFlow`／`sampleHeat`／`isSolidAt`／粒子邊界全部 bounds-aware，CFD 模式下粒子唔再喺排風口即時 respawn，可以飛出機箱再被吸返；renderer 熱力圖／向量／粒子改為 clip 喺 canvas 圓角（唔再 clip 喺機箱框），外部格用 gamma 提升＋邊緣淡出畫出稀釋羽流；verify §21 更新＋新增至 298 項（case+halo mask、外圈水庫、vent 兩側、外部羽流、`top_1` 入風 vs 熄／出風嘅向內熱通量、bounds-aware `isSolidAt`、20 機箱 case+halo mask）；E2E §13 新增 2 項（HUD 與機箱之間空隙有暖色外部羽流像素、熄熱力圖後塌陷）＋更新 rows 至 180／92，共 169 項；README、`how-the-simulator-works` 指南、`homeExplore`、`cfd.title` tooltip 雙語更新；本地 preview 同線上全數通過 |
 
 ## 上線與部署（Launch checklist）
 

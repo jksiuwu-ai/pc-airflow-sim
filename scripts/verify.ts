@@ -27,7 +27,7 @@ import {
 } from '../src/engine/build';
 import { buildGeometry, buildRadiatorTargets, nearestRadiatorTarget } from '../src/engine/geometry';
 import { AirflowSimulation, buildFlowField, isSolidAt, sampleFlow, sampleHeat } from '../src/engine/airflowSim';
-import { CFD_HEAT_PER_WATT, CFD_HEAT_REF_ROWS, buildCfdMask, packCfdSnapshot } from '../src/engine/cfd/maskBuilder';
+import { CFD_EXT_MARGIN, CFD_HEAT_PER_WATT, CFD_HEAT_REF_ROWS, buildCfdMask, packCfdSnapshot } from '../src/engine/cfd/maskBuilder';
 import { CpuLbmSolver } from '../src/engine/cfd/lbmSolver';
 import {
   CFD_HEAT_REF,
@@ -1055,35 +1055,68 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
     const mask = buildCfdMask(geo, thermal, build.pcCase, build.cooler, build.gpu, cfg, { rows });
     return { ...build, thermal, geo, mask };
   };
+  /** Sim-space cell centre (cx, cy) for grid cell (i, j) of a CFD mask (bounds may include exterior). */
+  const cellCentre = (mask: CfdMask, i: number, j: number): [number, number] => {
+    const b = mask.bounds;
+    return [b.xMin + ((i + 0.5) / mask.cols) * (b.xMax - b.xMin), b.yMin + ((j + 0.5) / mask.rows) * (b.yMax - b.yMin)];
+  };
   const cellAt = (mask: CfdMask, x: number, y: number): number => {
-    const i = Math.min(mask.cols - 1, Math.max(0, Math.floor((x / mask.aspect) * mask.cols)));
-    const j = Math.min(mask.rows - 1, Math.max(0, Math.floor(y * mask.rows)));
+    const b = mask.bounds;
+    const i = Math.min(mask.cols - 1, Math.max(0, Math.floor(((x - b.xMin) / (b.xMax - b.xMin)) * mask.cols)));
+    const j = Math.min(mask.rows - 1, Math.max(0, Math.floor(((y - b.yMin) / (b.yMax - b.yMin)) * mask.rows)));
     return j * mask.cols + i;
   };
-  const ringOpen = (mask: CfdMask): { top: number; bottom: number; left: number; right: number; any: number } => {
+  /** Case-wall vent openings per side (vent cells are fluid channels between interior and exterior). */
+  const ventSides = (mask: CfdMask): { top: number; bottom: number; left: number; right: number; any: number } => {
     let top = 0;
     let bottom = 0;
     let left = 0;
     let right = 0;
     let any = 0;
-    for (let k = 0; k < mask.open.length; k++) any += mask.open[k];
-    for (let i = 0; i < mask.cols; i++) {
-      top += mask.open[i];
-      bottom += mask.open[(mask.rows - 1) * mask.cols + i];
-    }
-    for (let j = 0; j < mask.rows; j++) {
-      left += mask.open[j * mask.cols];
-      right += mask.open[j * mask.cols + mask.cols - 1];
+    for (let k = 0; k < mask.vent.length; k++) {
+      if (!mask.vent[k]) continue;
+      any++;
+      const [x, y] = cellCentre(mask, k % mask.cols, Math.floor(k / mask.cols));
+      if (Math.abs(y) <= 0.03) top++;
+      else if (Math.abs(y - 1) <= 0.03) bottom++;
+      else if (Math.abs(x) <= 0.03) left++;
+      else if (Math.abs(x - mask.aspect) <= 0.03) right++;
     }
     return { top, bottom, left, right, any };
   };
-  /** Advective heat flux theta·(u·n) leaving through open boundary cells (lattice units). */
+  /** Outer grid ring (open ambient reservoir) + total open cells. */
+  const outerRing = (mask: CfdMask): { border: number; openOnBorder: number; solidOnBorder: number; openTotal: number } => {
+    let border = 0;
+    let openOnBorder = 0;
+    let solidOnBorder = 0;
+    let openTotal = 0;
+    for (const v of mask.open) openTotal += v;
+    const seen = (k: number): void => {
+      border++;
+      if (mask.open[k]) openOnBorder++;
+      if (mask.solid[k]) solidOnBorder++;
+    };
+    for (let i = 0; i < mask.cols; i++) {
+      seen(i);
+      seen((mask.rows - 1) * mask.cols + i);
+    }
+    for (let j = 1; j < mask.rows - 1; j++) {
+      seen(j * mask.cols);
+      seen(j * mask.cols + mask.cols - 1);
+    }
+    return { border, openOnBorder, solidOnBorder, openTotal };
+  };
+  /** Advective heat flux theta·(u·n) leaving through the outer reservoir ring (lattice units). */
   const outletFlux = (mask: CfdMask, solver: CpuLbmSolver): { top: number; left: number; net: number } => {
     let top = 0;
     let left = 0;
     let net = 0;
     for (let i = 0; i < mask.cols; i++) {
-      if (mask.open[i]) top += solver.theta[i] * solver.uy[i]; // top row: lattice +y points out
+      if (mask.open[i]) {
+        const f = solver.theta[i] * solver.uy[i]; // top row: lattice +y points out
+        top += f;
+        net += f;
+      }
       const b = (mask.rows - 1) * mask.cols + i;
       if (mask.open[b]) net += solver.theta[b] * -solver.uy[b];
     }
@@ -1096,21 +1129,58 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
       const r = j * mask.cols + mask.cols - 1;
       if (mask.open[r]) net += solver.theta[r] * solver.ux[r];
     }
-    net += top;
     return { top, left, net };
+  };
+  /** Mean temperature rise inside the case only (excludes the exterior halo cells). */
+  const interiorMeanTheta = (mask: CfdMask, solver: CpuLbmSolver): number => {
+    const b = mask.bounds;
+    const dx = (b.xMax - b.xMin) / mask.cols;
+    const dy = (b.yMax - b.yMin) / mask.rows;
+    let sum = 0;
+    let n = 0;
+    for (let j = 0; j < mask.rows; j++) {
+      for (let i = 0; i < mask.cols; i++) {
+        const k = j * mask.cols + i;
+        if (mask.solid[k]) continue;
+        const x = b.xMin + (i + 0.5) * dx;
+        const y = b.yMin + (j + 0.5) * dy;
+        if (x < 0 || x > mask.aspect || y < 0 || y > 1) continue;
+        sum += solver.theta[k];
+        n++;
+      }
+    }
+    return n > 0 ? sum / n : 0;
   };
 
   // ---- 21a. Mask builder: geometry, solids, vents, porous GPU, heat sources & fan directions ----
   const defScene = buildCfd(defaultCfg, 72);
   const mask = defScene.mask;
   const geo = defScene.geo;
-  const ring = ringOpen(mask);
-  check('mask grid follows case aspect ratio (72 rows)', mask.rows === 72 && mask.cols === Math.round(72 * geo.aspect), `${mask.cols}×${mask.rows}`);
-  check('fan slots open the matching case walls (top, bottom, rear, front/side)', ring.top > 10 && ring.bottom > 10 && ring.left > 5 && ring.right > 5, JSON.stringify(ring));
+  const ring = ventSides(mask);
+  const outer = outerRing(mask);
+  const expDomainW = geo.aspect + 2 * CFD_EXT_MARGIN;
+  const expDomainH = 1 + 2 * CFD_EXT_MARGIN;
+  check(
+    'mask grid covers the case + exterior halo (72 rows over 1.24 domain height, square cells; bounds = [-0.12, aspect+0.12] × [-0.12, 1.12])',
+    mask.rows === 72 &&
+      mask.cols === Math.round(72 * (expDomainW / expDomainH)) &&
+      mask.bounds.xMin === -CFD_EXT_MARGIN &&
+      mask.bounds.xMax === geo.aspect + CFD_EXT_MARGIN &&
+      mask.bounds.yMin === -CFD_EXT_MARGIN &&
+      mask.bounds.yMax === 1 + CFD_EXT_MARGIN &&
+      mask.vent.length === mask.cols * mask.rows,
+    `${mask.cols}×${mask.rows} · bounds [${mask.bounds.xMin.toFixed(2)}, ${mask.bounds.xMax.toFixed(2)}] × [${mask.bounds.yMin.toFixed(2)}, ${mask.bounds.yMax.toFixed(2)}]`,
+  );
+  check(
+    'outer grid ring is the open ambient reservoir (every border cell open, none solid) with fluid exterior halo cells between it and the case wall',
+    outer.openOnBorder === outer.border && outer.solidOnBorder === 0 && outer.openTotal < outer.border * 2 && outer.openTotal >= outer.border,
+    `${outer.openOnBorder}/${outer.border} border open · ${outer.openTotal} open cells`,
+  );
+  check('fan slots open the matching case-wall vents (top, bottom, rear, front/side)', ring.top > 8 && ring.bottom > 8 && ring.left > 3 && ring.right > 8, JSON.stringify(ring));
 
   const glassScene = buildCfd(sanitizeConfig({ ...defaultCfg, topGlass: true }, data), 72);
-  const glassRing = ringOpen(glassScene.mask);
-  check('glass-top mode closes every top vent cell (0 open on top ring) while side/bottom stay open', glassRing.top === 0 && glassRing.any > 50, `glass top=${glassRing.top} any=${glassRing.any}`);
+  const glassRing = ventSides(glassScene.mask);
+  check('glass-top mode closes every top vent cell (0 top vents) while side/bottom/rear stay open', glassRing.top === 0 && glassRing.any > 20 && glassRing.bottom > 8 && glassRing.right > 8, `glass top=${glassRing.top} any=${glassRing.any}`);
 
   if (geo.cooler.kind === 'aio') {
     const p = geo.cooler.pump.rect;
@@ -1164,9 +1234,13 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
   const mask144 = buildCfd(defaultCfg, 144).mask;
   const heatSum = (m: CfdMask) => m.heat.reduce((a, c) => a + c, 0);
   const heatRatio = heatSum(mask) / heatSum(mask144);
-  check('heat input scales linearly with resolution (72/144 rows = 0.5 → WebGPU & CPU worker read the same temperature scale)',
-    Math.abs(heatRatio - 0.5) < 1e-3 && CFD_HEAT_REF_ROWS === 144 && CFD_HEAT_PER_WATT > 0,
-    `ratio=${heatRatio.toFixed(5)}`);
+  const gpuHeat72 = mask.heat[cellAt(mask, gr.x + gr.w / 2, gr.y + gr.h / 2)];
+  const gpuHeat144 = mask144.heat[cellAt(mask144, gr.x + gr.w / 2, gr.y + gr.h / 2)];
+  check(
+    'per-cell heat is resolution-independent (GPU centre heat at 72 vs 144 rows within 10%) so WebGPU (180 rows) & CPU worker (92 rows) read the same temperature scale; total heat input scales with interior rows² (0.25)',
+    Math.abs(gpuHeat72 / gpuHeat144 - 1) < 0.1 && Math.abs(heatRatio - 0.25) < 0.01 && CFD_HEAT_REF_ROWS === 144 && CFD_HEAT_PER_WATT > 0,
+    `cell ratio=${(gpuHeat72 / gpuHeat144).toFixed(3)} · total ratio=${heatRatio.toFixed(4)}`,
+  );
 
   // ---- 21b. Synthetic closed cavity: mass conservation + Boussinesq natural convection ----
   const cavity = (): CfdMask => {
@@ -1185,7 +1259,7 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
     // Heater near the floor (rows 18–19, cols 10–13)
     for (let j = 18; j < 20; j++) for (let i = 10; i < 14; i++) hArr[j * c + i] = 0.06;
     return {
-      cols: c, rows: c, aspect: 1, solid, open: new Uint8Array(n),
+      cols: c, rows: c, aspect: 1, bounds: { xMin: 0, xMax: 1, yMin: 0, yMax: 1 }, solid, open: new Uint8Array(n), vent: new Uint8Array(n),
       fanUx: new Float32Array(n), fanUy: new Float32Array(n), fanK: new Float32Array(n),
       dragX: new Float32Array(n), dragY: new Float32Array(n), heat: hArr, cool: new Float32Array(n),
       totalHeatInput: 0.48, heatCells: 8,
@@ -1267,14 +1341,16 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
   check('fan-driven flow: top exhaust pulls air upward, bottom intake pushes air upward, side intake blows left',
     belowTop.uy > 0.008 && aboveBot.uy > 0.005 && frontSide.ux < -0.008,
     `below top uy=${belowTop.uy.toFixed(3)} · above bottom uy=${aboveBot.uy.toFixed(3)} · front of side ux=${frontSide.ux.toFixed(3)}`);
-  check('heat leaves through open vents: net outward advective flux > 0 (top + rear)', fanFlux.top > 0.15 && fanFlux.left > 0.15 && fanFlux.net > 0.3, `top=${fanFlux.top.toFixed(2)} left=${fanFlux.left.toFixed(2)} net=${fanFlux.net.toFixed(2)}`);
+  check('heat leaves the CFD domain through the outer reservoir ring: net outward advective flux > 0 (top + rear)', fanFlux.top > 0.04 && fanFlux.left > 0.01 && fanFlux.net > 0.08, `top=${fanFlux.top.toFixed(2)} left=${fanFlux.left.toFixed(2)} net=${fanFlux.net.toFixed(2)}`);
 
   let calmFanK = 0;
   for (let k = 0; k < calmMask.fanK.length; k++) calmFanK += calmMask.fanK[k];
   const belowTopCalm = atCell(calmRun.solver, calmMask, top2.cx, top2.cy + 0.08);
-  check('no-fan state has zero fan forcing; buoyancy alone still drives upward flow below the top vent', calmFanK === 0 && stCalm.maxSpeed > 0.015 && belowTopCalm.uy > 0.004, `max|u|=${stCalm.maxSpeed.toFixed(3)} · below top uy=${belowTopCalm.uy.toFixed(3)}`);
-  check('natural convection still exports heat out of the top vents (outward flux > 0)', calmFlux.top > 0.08 && calmFlux.net > 0.08, `top=${calmFlux.top.toFixed(2)} net=${calmFlux.net.toFixed(2)}`);
-  check('fans remove heat: mean case temperature with fans is >20% lower than with all fans/AIO off', stCalm.meanTheta > stFan.meanTheta * 1.2, `${stFan.meanTheta.toFixed(2)} vs ${stCalm.meanTheta.toFixed(2)}`);
+  check('no-fan state has zero fan forcing; buoyancy alone still drives upward flow below the top vent', calmFanK === 0 && stCalm.maxSpeed > 0.008 && belowTopCalm.uy > 0.003, `max|u|=${stCalm.maxSpeed.toFixed(3)} · below top uy=${belowTopCalm.uy.toFixed(3)}`);
+  check('natural convection still exports heat out of the top (outward flux at the outer ring > 0)', calmFlux.top > 0.003 && calmFlux.net > 0.003, `top=${calmFlux.top.toFixed(3)} net=${calmFlux.net.toFixed(3)}`);
+  const fanInterior = interiorMeanTheta(fanMask, fanRun.solver);
+  const calmInterior = interiorMeanTheta(calmMask, calmRun.solver);
+  check('fans remove heat: mean case-interior temperature with fans is >20% lower than with all fans/AIO off', calmInterior > fanInterior * 1.2, `${fanInterior.toFixed(2)} vs ${calmInterior.toFixed(2)} ℃`);
 
   // ---- 21d. Snapshot packing (lattice → sim space) & CFD-driven particle tracer ----
   const tiny = packCfdSnapshot(
@@ -1287,10 +1363,11 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
     { steps: 1, maxSpeed: 0.2, maxTheta: CFD_HEAT_REF * 4, meanTheta: 1, backend: 'cpu', msPerStep: 1 },
     new Uint8Array([1, 0, 0, 0]),
   );
-  check('packCfdSnapshot: +uy(lattice up) → −vy(sim down), heat clamps to [0,1], solid mask passes through',
+  check('packCfdSnapshot: +uy(lattice up) → −vy(sim down), heat clamps to [0,1], solid mask passes through, default bounds = case rect',
     Math.abs(tiny.vx[0] - 0.1 * CFD_VEL_TO_SIM) < 1e-6 && Math.abs(tiny.vy[0] + 0.2 * CFD_VEL_TO_SIM) < 1e-6 &&
     tiny.heat[0] === 0 && tiny.heat[1] === 0 && Math.abs(tiny.heat[2] - 0.5) < 1e-6 && tiny.heat[3] === 1 &&
-    tiny.solid instanceof Uint8Array && tiny.solid[0] === 1 && tiny.solid[1] === 0);
+    tiny.solid instanceof Uint8Array && tiny.solid[0] === 1 && tiny.solid[1] === 0 &&
+    tiny.bounds.xMin === 0 && tiny.bounds.xMax === 1 && tiny.bounds.yMin === 0 && tiny.bounds.yMax === 1);
 
   const fanStats = fanRun.solver.stats();
   const packed = packCfdSnapshot(
@@ -1299,12 +1376,15 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
     CFD_VEL_TO_SIM, CFD_HEAT_REF,
     { steps: fanRun.solver.steps, ...fanStats, backend: 'cpu', msPerStep: 1 },
     new Uint8Array(fanMask.solid),
+    fanMask.bounds,
   );
-  const cfdField = { cols: packed.cols, rows: packed.rows, aspect: packed.aspect, vx: packed.vx, vy: packed.vy, heat: packed.heat, solid: packed.solid };
+  const cfdField = { cols: packed.cols, rows: packed.rows, aspect: packed.aspect, bounds: packed.bounds, vx: packed.vx, vy: packed.vy, heat: packed.heat, solid: packed.solid };
   const pumpCell = cellAt(fanMask, gFan.cooler.kind === 'aio' ? gFan.cooler.pump.rect.x + gFan.cooler.pump.rect.w / 2 : 0.5 * fanMask.aspect, gFan.cooler.kind === 'aio' ? gFan.cooler.pump.rect.y + gFan.cooler.pump.rect.h / 2 : 0.5);
-  check('isSolidAt() recognises solid cells in the CFD snapshot & rejects fluid air cells',
-    isSolidAt(cfdField, (pumpCell % fanMask.cols + 0.5) * (fanMask.aspect / fanMask.cols), (Math.floor(pumpCell / fanMask.cols) + 0.5) / fanMask.rows) &&
-    !isSolidAt(cfdField, gFan.gpu.rect.x + gFan.gpu.rect.w / 2, gFan.gpu.rect.y + gFan.gpu.rect.h / 2));
+  const [pumpCx, pumpCy] = cellCentre(fanMask, pumpCell % fanMask.cols, Math.floor(pumpCell / fanMask.cols));
+  check('isSolidAt() recognises solid cells in the CFD snapshot & rejects fluid air cells (using the exterior-aware bounds)',
+    isSolidAt(cfdField, pumpCx, pumpCy) &&
+    !isSolidAt(cfdField, gFan.gpu.rect.x + gFan.gpu.rect.w / 2, gFan.gpu.rect.y + gFan.gpu.rect.h / 2) &&
+    !isSolidAt(cfdField, 0.5 * gFan.aspect, -0.06));
 
   const sim = new AirflowSimulation();
   sim.setModel({ geo: gFan, thermal: fanRun.sc.thermal, pcCase: fanRun.sc.pcCase, cooler: fanRun.sc.cooler, gpu: fanRun.sc.gpu, config: defaultCfg });
@@ -1344,14 +1424,89 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
       for (let i = 0; i < 12; i++) solver.step();
       const st = solver.stats();
       const finite = quietNaNCheck(solver.rho) && quietNaNCheck(solver.ux) && quietNaNCheck(solver.uy) && quietNaNCheck(solver.theta);
-      const openRing = ringOpen(sc.mask).any;
-      if (finite && openRing > 0 && sc.mask.heatCells > 0 && sc.mask.totalHeatInput > 0 && st.maxSpeed <= solver.params.uMax + 1e-5) cfdValid++;
+      const vents = ventSides(sc.mask).any;
+      const ring = outerRing(sc.mask);
+      if (finite && vents > 0 && ring.openOnBorder === ring.border && sc.mask.heatCells > 0 && sc.mask.totalHeatInput > 0 && st.maxSpeed <= solver.params.uMax + 1e-5) cfdValid++;
       else cfdFails.push(pcCase.id);
     } catch (err) {
       cfdFails.push(`${pcCase.id}:${String(err)}`);
     }
   }
-  check('all 20 case layouts build a valid CFD mask & run 12 LBM steps (finite, open vents, heat sources, |u|≤uMax)', cfdValid === 20, `${cfdValid}/20${cfdFails.length ? ' ' + cfdFails.join(',') : ''}`);
+  check('all 20 case layouts build a valid CFD mask (case + exterior halo, open reservoir ring, wall vents, heat sources) & run 12 LBM steps (finite, |u|≤uMax)', cfdValid === 20, `${cfdValid}/20${cfdFails.length ? ' ' + cfdFails.join(',') : ''}`);
+
+  // ---- 21f. Exterior halo: hot exhaust leaves the case into the exterior and is pulled back in by a nearby intake ----
+  {
+    const rowsExt = 64;
+    const stepsExt = 1500;
+    const airBase = changeCooler(createDefaultConfig(data), data, 'noctua_nh_d15_g2');
+    const topOff = { ...airBase.fans, top_3: { state: 'none' as const, rpm_pct: 0 } };
+    const extRun = (top1: FanState) => {
+      const cfg = sanitizeConfig(
+        { ...airBase, fans: { ...topOff, top_1: { state: top1, rpm_pct: top1 === 'none' ? 0 : 65 }, top_2: { state: 'exhaust', rpm_pct: 65 } } },
+        data,
+      );
+      const sc = buildCfd(cfg, rowsExt);
+      const solver = new CpuLbmSolver(sc.mask);
+      for (let i = 0; i < stepsExt; i++) solver.step();
+      const t1 = sc.geo.fans.find((f) => f.id === 'top_1')!;
+      const t2 = sc.geo.fans.find((f) => f.id === 'top_2')!;
+      const at = (x: number, y: number) => {
+        const k = cellAt(sc.mask, x, y);
+        return { theta: solver.theta[k], ux: solver.ux[k], uy: solver.uy[k] };
+      };
+      // Top_1 vent cells (case-wall vent openings above the top_1 fan): average temperature, uy and
+      // inward heat flux (theta × view factor into the case; uy < 0 = flow into the case).
+      let ventTheta = 0;
+      let ventUy = 0;
+      let fluxIn = 0;
+      let ventN = 0;
+      for (let k = 0; k < sc.mask.vent.length; k++) {
+        if (!sc.mask.vent[k]) continue;
+        const [vx, vy] = cellCentre(sc.mask, k % sc.mask.cols, Math.floor(k / sc.mask.cols));
+        if (Math.abs(vy) > 0.03 || Math.abs(vx - t1.cx) > t1.rx) continue;
+        ventN++;
+        ventTheta += solver.theta[k];
+        ventUy += solver.uy[k];
+        fluxIn += solver.theta[k] * -solver.uy[k];
+      }
+      return {
+        sc,
+        solver,
+        outAboveExhaust: at(t2.cx, -0.04),
+        outAboveIntake: at(t1.cx, -0.03),
+        insideBelowIntake: at(t1.cx, 0.1),
+        ventTheta: ventTheta / Math.max(1, ventN),
+        ventUy: ventUy / Math.max(1, ventN),
+        fluxIn: fluxIn / Math.max(1, ventN),
+        ventN,
+      };
+    };
+    const recirc = extRun('intake');
+    const intakeOff = extRun('none');
+    const intakeExhaust = extRun('exhaust');
+    console.log(
+      `    exterior halo: above exhaust θ=${recirc.outAboveExhaust.theta.toFixed(2)} uy=${recirc.outAboveExhaust.uy.toFixed(3)} · top_1 intake: outside θ=${recirc.outAboveIntake.theta.toFixed(2)} uy=${recirc.outAboveIntake.uy.toFixed(3)}, vent θ=${recirc.ventTheta.toFixed(2)} fluxIn=${recirc.fluxIn.toFixed(4)} · swap to exhaust: vent fluxIn=${intakeExhaust.fluxIn.toFixed(4)}`,
+    );
+    check(
+      'exterior halo: hot exhaust leaves through the top_2 vent into the exterior (warm plume, upward flow) — visible outside the case',
+      recirc.outAboveExhaust.theta > 0.15 && recirc.outAboveExhaust.uy > 0.005 && recirc.ventN > 0,
+      `θ=${recirc.outAboveExhaust.theta.toFixed(2)} uy=${recirc.outAboveExhaust.uy.toFixed(3)}`,
+    );
+    check(
+      'nearby intake fan (top_1) pulls that warm exterior air back into the case: inward flow at the vent, warm vent air, positive inward heat flux — while top_1 off/exhaust has outward flow & no inward heat flux',
+      recirc.outAboveIntake.uy < -0.004 &&
+        recirc.outAboveIntake.theta > 0.03 &&
+        recirc.ventUy < -0.004 &&
+        recirc.ventTheta > 0.05 &&
+        recirc.fluxIn > 0.0005 &&
+        intakeOff.ventUy > 0 &&
+        intakeOff.fluxIn < 0 &&
+        intakeExhaust.ventUy > 0 &&
+        intakeExhaust.fluxIn < 0 &&
+        recirc.outAboveExhaust.theta > 0.15,
+      `intake: uy=${recirc.ventUy.toFixed(3)} θ=${recirc.ventTheta.toFixed(2)} fluxIn=${recirc.fluxIn.toFixed(4)} · off: uy=${intakeOff.ventUy.toFixed(3)} fluxIn=${intakeOff.fluxIn.toFixed(4)} · exhaust: uy=${intakeExhaust.ventUy.toFixed(3)} fluxIn=${intakeExhaust.fluxIn.toFixed(4)}`,
+    );
+  }
 }
 
 // ===========================================================================

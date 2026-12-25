@@ -11,7 +11,7 @@ import type {
 } from '../../types/hardware';
 import type { FanVisual, Geometry, HitTarget, RadiatorTarget, Rect as SimRect } from '../../engine/geometry';
 import type { AirflowSimulation, FlowField } from '../../engine/airflowSim';
-import { fanFlowDirection, heatColor, sampleFlow } from '../../engine/airflowSim';
+import { fanFlowDirection, fieldBounds, heatColor, sampleFlow } from '../../engine/airflowSim';
 import { fanLabel, shortName, translate } from '../../i18n/translations';
 
 /** Layout of the canvas in CSS pixels. Sim-space → px: px = caseX + sx * scale. */
@@ -190,14 +190,49 @@ function getHeatCanvas(field: FlowField): HTMLCanvasElement | null {
   const hctx = canvas.getContext('2d');
   if (!hctx) return null;
   const img = hctx.createImageData(field.cols, field.rows);
-  for (let i = 0; i < field.heat.length; i++) {
-    const h = field.heat[i];
-    const [r, g, b] = heatColor(Math.min(1, h * 1.18));
-    const alpha = Math.round(22 + Math.pow(h, 0.82) * 156);
-    img.data[i * 4] = r;
-    img.data[i * 4 + 1] = g;
-    img.data[i * 4 + 2] = b;
-    img.data[i * 4 + 3] = alpha;
+  const b = fieldBounds(field);
+  const domW = b.xMax - b.xMin;
+  const domH = b.yMax - b.yMin;
+  const hasExterior = b.xMin < -1e-6 || b.yMin < -1e-6 || b.xMax > field.aspect + 1e-6 || b.yMax > 1 + 1e-6;
+  for (let j = 0; j < field.rows; j++) {
+    for (let i = 0; i < field.cols; i++) {
+      const idx = j * field.cols + i;
+      const h = field.heat[idx];
+      let r: number;
+      let g: number;
+      let bl: number;
+      let alpha: number;
+      let outside = false;
+      if (hasExterior) {
+        const sx = b.xMin + ((i + 0.5) / field.cols) * domW;
+        const sy = b.yMin + ((j + 0.5) / field.rows) * domH;
+        outside = sx < 0 || sx > field.aspect || sy < 0 || sy > 1;
+      }
+      if (outside) {
+        // Exterior halo cells: only hot exhaust plumes are painted (ambient stays transparent). The
+        // diluted plume is boosted with a gamma curve so ~0.01–0.1 of heatRef reads as a warm
+        // orange/yellow plume, and alpha fades out towards the CFD domain edge (no hard rectangle).
+        if (h < 0.006) {
+          r = 56;
+          g = 189;
+          bl = 248;
+          alpha = 0;
+        } else {
+          [r, g, bl] = heatColor(Math.min(1, Math.pow(h, 0.45) * 1.9));
+          const nx = (i + 0.5) / field.cols;
+          const ny = (j + 0.5) / field.rows;
+          const edgeFade = Math.min(1, Math.min(nx, 1 - nx, ny, 1 - ny) / 0.04);
+          alpha = Math.round(Math.min(225, Math.pow(h, 0.35) * 230) * edgeFade);
+        }
+      } else {
+        [r, g, bl] = heatColor(Math.min(1, h * 1.18));
+        alpha = Math.round(22 + Math.pow(h, 0.82) * 156);
+      }
+      img.data[idx * 4] = r;
+      img.data[idx * 4 + 1] = g;
+      img.data[idx * 4 + 2] = bl;
+      img.data[idx * 4 + 3] = Math.max(0, Math.min(255, alpha));
+    }
   }
   hctx.putImageData(img, 0, 0);
   heatCanvasCache.set(field, canvas);
@@ -1001,23 +1036,30 @@ function drawGlassTop(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Ren
 function drawHeatOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field: FlowField): void {
   const heat = getHeatCanvas(field);
   if (!heat) return;
+  // The CFD grid can cover an exterior halo around the case (bounds extend past [0, aspect] × [0, 1]).
+  const b = fieldBounds(field);
+  const fx = l.caseX + b.xMin * l.scale;
+  const fy = l.caseY + b.yMin * l.scale;
+  const fw = (b.xMax - b.xMin) * l.scale;
+  const fh = (b.yMax - b.yMin) * l.scale;
   ctx.save();
-  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
-  ctx.clip();
   ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 0.68;
-  ctx.drawImage(heat, l.caseX, l.caseY, l.caseW, l.caseH);
+  ctx.drawImage(heat, fx, fy, fw, fh);
   ctx.restore();
 }
 
 function drawVectorOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field: FlowField): void {
   ctx.save();
   ctx.lineCap = 'round';
+  const b = fieldBounds(field);
+  const domW = b.xMax - b.xMin;
+  const domH = b.yMax - b.yMin;
   const step = Math.max(3, Math.round(field.rows / 9));
   for (let j = Math.floor(step / 2); j < field.rows; j += step) {
     for (let i = Math.floor(step / 2); i < field.cols; i += step) {
-      const sx = ((i + 0.5) / field.cols) * field.aspect;
-      const sy = (j + 0.5) / field.rows;
+      const sx = b.xMin + ((i + 0.5) / field.cols) * domW;
+      const sy = b.yMin + ((j + 0.5) / field.rows) * domH;
       const [vx, vy] = sampleFlow(field, sx, sy);
       const speed = Math.hypot(vx, vy);
       if (speed < 0.05) continue;
@@ -1046,9 +1088,8 @@ function drawVectorOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field
 }
 
 function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: AirflowSimulation): void {
+  // Clipped to the canvas backdrop by the caller so tracers can also be seen in the exterior CFD halo.
   ctx.save();
-  rr(ctx, l.caseX, l.caseY, l.caseW, l.caseH, 14);
-  ctx.clip();
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
   for (const p of sim.particles) {
@@ -1662,12 +1703,17 @@ export function drawScene(
   }
   if (geo.cooler.kind === 'aio') drawAioPump(ctx, l, scene);
 
-  // Overlays
+  ctx.restore(); // end case clip
+
+  // Overlays (interior + exterior CFD halo), clipped to the canvas backdrop so hot exhaust plumes
+  // can be seen leaving the case and curling back into nearby intake vents.
+  ctx.save();
+  rr(ctx, 0, 0, l.cssW, l.cssH, 18);
+  ctx.clip();
   if (scene.showHeatmap && sim.field) drawHeatOverlay(ctx, l, sim.field);
   if (scene.showVectors && sim.field) drawVectorOverlay(ctx, l, sim.field);
   drawParticles(ctx, l, sim);
-
-  ctx.restore(); // end case clip
+  ctx.restore();
 
   // Case frame strokes
   ctx.save();

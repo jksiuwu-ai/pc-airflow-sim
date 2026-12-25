@@ -50,7 +50,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     ],
     insideTitle: 'What is inside the simulator?',
     inside: [
-      { label: 'Real-time 2D CFD', text: 'a D2Q9 Lattice-Boltzmann flow field with Boussinesq buoyancy and a D2Q5 temperature field, solved in WebGPU compute (144 rows) or a CPU Web Worker (88 rows) fallback.' },
+      { label: 'Real-time 2D CFD', text: 'a D2Q9 Lattice-Boltzmann flow field with Boussinesq buoyancy and a D2Q5 temperature field on the case plus a 12% exterior air halo (so exhaust plumes and nearby-fan recirculation are visible), solved in WebGPU compute (180 rows) or a CPU Web Worker (92 rows) fallback.' },
       { label: '4-zone thermal model', text: 'pressure state, airflow derating, heat retention, dust-ingress index, estimated RAM temperature and up to 6 fan-layout suggestions.' },
       { label: 'Clearance checks', text: 'GPU length, air-cooler height, radiator size and thickness conflicts, glass-top mode and vertical GPU cases.' },
       { label: 'Share & export', text: 'every build is encoded in the share link, and the diagnostic card exports as PNG.' },
@@ -118,7 +118,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     ],
     insideTitle: '模擬器入面有咩？',
     inside: [
-      { label: '即時 2D CFD', text: 'D2Q9 Lattice-Boltzmann 流場配 Boussinesq 浮力同 D2Q5 溫度場，行 WebGPU（144 行）或自動後備 CPU Web Worker（88 行）。' },
+      { label: '即時 2D CFD', text: 'D2Q9 Lattice-Boltzmann 流場配 Boussinesq 浮力同 D2Q5 溫度場，計算域包埋機箱四周 12% 外部空氣 halo（睇得到排風羽流同鄰近風扇回吸），行 WebGPU（180 行）或自動後備 CPU Web Worker（92 行）。' },
       { label: '四區熱模型', text: '正負壓、氣流折減、熱滯留、入塵指數、RAM 溫度估算，同最多 6 個風扇佈局建議。' },
       { label: '尺寸相容性', text: '顯示卡限長、風冷限高、冷排尺寸同厚度衝突、玻璃頂模式同垂直顯示卡機箱。' },
       { label: '分享與匯出', text: '每個配置都編碼成分享連結，診斷卡可以匯出 PNG。' },

@@ -30,8 +30,11 @@ export interface CfdClientOptions {
   onStatus: (status: CfdStatus) => void;
 }
 
-const GPU_ROWS = 144;
-const CPU_ROWS = 88;
+// Total grid rows across the full domain (case + exterior halo, see CFD_EXT_MARGIN = 0.12):
+// WebGPU 180 total rows ≈ 145 interior rows (same case resolution as before); the CPU worker uses
+// 92 total rows ≈ 74 interior rows, keeping the cell count (~9k) similar to the old 88×88 grid.
+const GPU_ROWS = 180;
+const CPU_ROWS = 92;
 const GPU_STEPS_PER_FRAME = 8;
 const STATUS_INTERVAL_MS = 700;
 const SCENE_DEBOUNCE_MS = 90;
@@ -142,11 +145,13 @@ export class CfdClient {
               msPerStep,
             },
             mask.solid,
+            mask.bounds,
           );
           const field: FlowField = {
             cols: packed.cols,
             rows: packed.rows,
             aspect: packed.aspect,
+            bounds: packed.bounds,
             vx: packed.vx,
             vy: packed.vy,
             heat: packed.heat,
@@ -195,6 +200,7 @@ export class CfdClient {
           cols: f.cols,
           rows: f.rows,
           aspect: f.aspect,
+          bounds: f.bounds,
           vx: f.vx,
           vy: f.vy,
           heat: f.heat,

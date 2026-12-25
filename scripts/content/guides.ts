@@ -855,10 +855,10 @@ export const GUIDES: Guide[] = [
         {
           heading: 'The 2D CFD slice: D2Q9 flow and D2Q5 temperature',
           paragraphs: [
-            'Flow is solved with a D2Q9 Lattice-Boltzmann method at 144 rows on WebGPU (88 rows in the CPU worker). Each cell relaxes toward a local equilibrium with a single relaxation time, while forces for fan jets, porous drag and Boussinesq buoyancy push the air around. Solid cells bounce populations back, and open vent cells act as ambient-pressure reservoirs.',
-            'Temperature is a passive scalar on a D2Q5 lattice: hot cells sit in the GPU block, the CPU air cooler, the radiator or the pump ring, and the scalar is advected by the flow and diffused. Every fan slot on the case walls opens a vent, so a no-fan state still develops a buoyant thermal plume that leaves through the top and rear vents.',
+            'Flow is solved with a D2Q9 Lattice-Boltzmann method on a grid that covers the case plus a 12% exterior air halo on every side — 180 rows on WebGPU or 92 rows in the CPU worker. Each cell relaxes toward a local equilibrium with a single relaxation time, while forces for fan jets, porous drag and Boussinesq buoyancy push the air around. The case walls are solid except at the fan-slot vent openings, and the outer edge of the exterior halo is an open ambient-pressure reservoir.',
+            'Temperature is a passive scalar on a D2Q5 lattice: hot cells sit in the GPU block, the CPU air cooler, the radiator or the pump ring, and the scalar is advected by the flow and diffused. Because the grid includes the air just outside the case, exhaust plumes visibly leave through the vents, drift outside and can be pulled straight back into a nearby intake fan — a qualitative picture of exhaust recirculation that complements the zoned thermal model numeric estimate. Even with every fan off, a buoyant plume still leaves through the top and rear vents.',
           ],
-          callout: 'The CFD view is a qualitative 2D side-slice: it shows direction, plumes, recirculation and heat pooling. It is not a 3D engineering CFD package.',
+          callout: 'The CFD view is a qualitative 2D side-slice with a small exterior air halo: it shows direction, plumes, outside-the-case recirculation and heat pooling. It is not a 3D engineering CFD package.',
         },
         {
           heading: 'The 4-zone thermal model in one minute',
@@ -888,7 +888,7 @@ export const GUIDES: Guide[] = [
         },
         {
           q: 'Why is the CFD only 2D?',
-          a: 'A 2D slice can run in real time in any browser, including on CPUs without WebGPU, while still showing the behaviour that matters for fan layout: plumes, recirculation, short circuits and rising heat. Full 3D CFD is far too heavy for a free instant web tool.',
+          a: 'A 2D slice can run in real time in any browser, including on CPUs without WebGPU, while still showing the behaviour that matters for fan layout: plumes, recirculation, short circuits and rising heat. The grid also includes a narrow exterior halo around the case, so you can watch exhaust plumes leave the case and nearby intake fans pull that warm air back in. Full 3D CFD is far too heavy for a free instant web tool.',
         },
         {
           q: 'Where does the hardware data come from?',
@@ -911,10 +911,10 @@ export const GUIDES: Guide[] = [
         {
           heading: '2D CFD 切片：D2Q9 流場＋D2Q5 溫度場',
           paragraphs: [
-            '流場用 D2Q9 Lattice-Boltzmann 方法求解：WebGPU 行 144 行網格，CPU Worker 行 88 行。每個格仔以單一鬆弛時間趨向局部平衡，同時受風扇噴流、多孔阻力同 Boussinesq 浮力推動。固體格反彈粒子分佈，開放通風口當作環境壓力水庫。',
-            '溫度係 D2Q5 晶格上嘅被動純量：熱源放喺 GPU 多孔區、風冷塔、冷排或冷頭外圍空氣環，跟住流場對流同擴散。機箱每面牆嘅風扇槽位都會打開通風口，所以就算所有風扇關閉，浮力熱羽流都會由頂部同機尾通風口自然排出。',
+            '流場用 D2Q9 Lattice-Boltzmann 方法求解：網格覆蓋機箱內部，再加四周各 12% 機箱高度嘅外部空氣 halo —— WebGPU 總共 180 行，CPU Worker 92 行。每個格仔以單一鬆弛時間趨向局部平衡，同時受風扇噴流、多孔阻力同 Boussinesq 浮力推動。機箱牆身係固體，只喺風扇槽位開通風口；外部 halo 嘅最外圈係開放嘅環境壓力水庫。',
+            '溫度係 D2Q5 晶格上嘅被動純量：熱源放喺 GPU 多孔區、風冷塔、冷排或冷頭外圍空氣環，跟住流場對流同擴散。因為網格包埋機箱外面嘅空氣，排風羽流會見到經通風口噴出、喺外面飄散，再被附近入風扇直接吸返入機箱 —— 作為排風熱空氣回吸嘅定性畫面，同分區熱模型嘅數值估算互相配合。就算所有風扇關閉，浮力熱羽流仍然會由頂部同機尾通風口自然排出。',
           ],
-          callout: 'CFD 畫面係定性嘅 2D 側視切片：用嚟睇風向、熱羽流、回流同熱空氣積聚，唔係 3D 工程級 CFD 軟件。',
+          callout: 'CFD 畫面係定性嘅 2D 側視切片（連埋機箱外一小圈空氣 halo）：用嚟睇風向、熱羽流、機箱外回流同熱空氣積聚，唔係 3D 工程級 CFD 軟件。',
         },
         {
           heading: '四區熱模型一分鐘版',
@@ -944,7 +944,7 @@ export const GUIDES: Guide[] = [
         },
         {
           q: '點解 CFD 只有 2D？',
-          a: '2D 切片可以喺任何瀏覽器即時運行（包括冇 WebGPU 嘅 CPU），同時展示到風扇佈局最關鍵嘅行為：羽流、回流、短路同上升熱流。完整 3D CFD 對免費即時網頁工具嚟講太重。',
+          a: '2D 切片可以喺任何瀏覽器即時運行（包括冇 WebGPU 嘅 CPU），同時展示到風扇佈局最關鍵嘅行為：羽流、回流、短路同上升熱流。網格亦包埋機箱外一小圈 halo，所以排風羽流點樣噴出、再被附近風扇吸返入機箱都睇得到。完整 3D CFD 對免費即時網頁工具嚟講太重。',
         },
         {
           q: '硬件資料邊度嚟？',

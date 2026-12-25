@@ -1,13 +1,25 @@
 /** Types shared by the 2D LBM CFD mask, CPU solver, WebGPU backend and worker. */
 
+/** Sim-space bounds of the CFD grid (the case itself spans x ∈ [0, aspect], y ∈ [0, 1]). */
+export interface CfdBounds {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
 export interface CfdMask {
   cols: number;
   rows: number;
   aspect: number;
-  /** 1 = bounce-back solid cell. */
+  /** Domain bounds: the case rectangle plus an exterior halo (see CFD_EXT_MARGIN). */
+  bounds: CfdBounds;
+  /** 1 = bounce-back solid cell (case walls, PSU shroud, pump block). */
   solid: Uint8Array;
-  /** 1 = open boundary cell (reservoir: ambient pressure & temperature). */
+  /** 1 = open reservoir cell (outer grid ring: ambient pressure & temperature). */
   open: Uint8Array;
+  /** 1 = fan-slot vent opening in the case wall ring (fluid channel between interior and exterior). */
+  vent: Uint8Array;
   /** Fan forcing target velocity (lattice units) and strength (per-step relaxation). */
   fanUx: Float32Array;
   fanUy: Float32Array;
@@ -51,6 +63,8 @@ export interface CfdSnapshot {
   cols: number;
   rows: number;
   aspect: number;
+  /** Sim-space domain bounds covered by the grid (case + exterior halo). */
+  bounds: CfdBounds;
   /** Simulation-space velocities (x right, y down) in case-heights per second. */
   vx: Float32Array;
   vy: Float32Array;
