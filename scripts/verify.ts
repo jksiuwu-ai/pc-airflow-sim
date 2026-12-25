@@ -63,6 +63,7 @@ import { GUIDES } from './content/guides';
 import { evaluateRadiatorMounts } from '../src/engine/compatibility';
 import { CANVAS_PAD, computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
 import { HOME_EXPLORE } from '../src/content/homeExplore';
+import { SAVED_CONFIG_KEY, clearSavedConfig, readSavedConfig, writeSavedConfig } from '../src/utils/savedConfig';
 
 let passed = 0;
 function check(name: string, cond: boolean, extra?: string): void {
@@ -2335,6 +2336,140 @@ section('25. Thermal mechanisms & canvas helpers: exhaust recirculation, radiato
       h6T.exhaust_recirc_pairs.some((p) => p.exhaust_slot_id === 'top_3' && p.intake_slot_id === 'front_1') &&
       h6T.diagnostics.some((d) => d.code === 'diag.exhaust_recirc' && d.severity === 'warn'),
     `O11 0 °C · H6 +${h6T.exhaust_recirc_rise_c.toFixed(2)} °C`,
+  );
+}
+
+// ===========================================================================
+section('26. Home UX: auto-saved visitor build, privacy disclosure & intro/fan copy');
+{
+  // ---- Auto-save helper with a mocked localStorage ----
+  const g = globalThis as { window?: unknown };
+  const hadWindow = 'window' in g;
+  const prevWindow = g.window;
+  try {
+    const store = new Map<string, string>();
+    const localStorageMock = {
+      getItem: (k: string) => (store.has(k) ? (store.get(k) as string) : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    g.window = { localStorage: localStorageMock } as never;
+    const empty = readSavedConfig(data);
+    const custom = sanitizeConfig(
+      {
+        ...defaultCfg,
+        caseId: 'antec_c5_argb',
+        cpuId: 'intel_i9_14900k',
+        gpuId: 'rtx_5090',
+        coolerId: 'noctua_nh_d15_g2',
+        load: 'stress',
+        ambientC: 30,
+        fans: { ...defaultCfg.fans, side_1: { state: 'intake', rpm_pct: 55 } },
+      },
+      data,
+    );
+    writeSavedConfig(custom);
+    const rawKeyOk = store.has(SAVED_CONFIG_KEY) && SAVED_CONFIG_KEY === 'pc-airflow-config-v1';
+    const restored = readSavedConfig(data);
+    store.set(SAVED_CONFIG_KEY, '{not json');
+    const corrupt = readSavedConfig(data);
+    store.set(
+      SAVED_CONFIG_KEY,
+      JSON.stringify({ caseId: 'ghost_case', gpuId: 'ghost_gpu', coolerId: 'ghost_cooler', cpuId: 'ghost_cpu', fans: { ghost: { state: 'exhaust', rpm_pct: 9 } } }),
+    );
+    const ghost = readSavedConfig(data);
+    clearSavedConfig();
+    const cleared = readSavedConfig(data);
+    g.window = {
+      localStorage: {
+        getItem() {
+          throw new Error('blocked');
+        },
+        setItem() {
+          throw new Error('blocked');
+        },
+        removeItem() {
+          throw new Error('blocked');
+        },
+      },
+    } as never;
+    let blockedSafe = false;
+    try {
+      writeSavedConfig(custom);
+      clearSavedConfig();
+      blockedSafe = readSavedConfig(data) === null;
+    } catch {
+      blockedSafe = false;
+    }
+    check(
+      'auto-save helper: pc-airflow-config-v1 round-trips the whole build, ignores empty/corrupt/unknown IDs (sanitized), clears cleanly and never throws when storage is blocked',
+      empty === null &&
+        rawKeyOk &&
+        !!restored &&
+        restored.caseId === 'antec_c5_argb' &&
+        restored.cpuId === 'intel_i9_14900k' &&
+        restored.gpuId === 'rtx_5090' &&
+        restored.coolerId === 'noctua_nh_d15_g2' &&
+        restored.load === 'stress' &&
+        restored.ambientC === 30 &&
+        restored.fans.side_1.rpm_pct === 55 &&
+        corrupt === null &&
+        !!ghost &&
+        ghost.caseId === defaultCfg.caseId &&
+        ghost.gpuId === defaultCfg.gpuId &&
+        !('ghost' in ghost.fans) &&
+        cleared === null &&
+        blockedSafe,
+      `key=${SAVED_CONFIG_KEY}`,
+    );
+  } finally {
+    if (hadWindow) g.window = prevWindow;
+    else delete g.window;
+  }
+
+  // ---- Privacy policy discloses the auto-saved build key ----
+  const privacyEn = JSON.stringify(INFO_PAGES.privacy.en);
+  const privacyZh = JSON.stringify(INFO_PAGES.privacy['zh-HK']);
+  check(
+    'privacy policy discloses the auto-saved build (pc-airflow-config-v1) alongside locale & ads-consent keys in both languages',
+    privacyEn.includes('pc-airflow-config-v1') &&
+      privacyEn.includes('pc-airflow-locale') &&
+      privacyEn.includes('pc-airflow-consent-ads') &&
+      privacyZh.includes('pc-airflow-config-v1') &&
+      privacyZh.includes('pc-airflow-locale') &&
+      privacyZh.includes('pc-airflow-consent-ads'),
+  );
+
+  // ---- New home-UX copy exists in both languages ----
+  const uiKeys = [
+    'intro.open',
+    'intro.openTitle',
+    'intro.title',
+    'intro.kicker',
+    'intro.close',
+    'fans.allTitle',
+    'fans.allNote',
+    'fans.mixed',
+    'fans.detailsShow',
+    'fans.detailsHide',
+    'aio.speedHint',
+    'footer.autosave',
+  ];
+  check(
+    'new home-UX copy exists in both en & zh-HK (intro popup button/title, master fan bar, fine-tune toggle, auto-save footer note)',
+    uiKeys.every(
+      (k) =>
+        typeof translations.en[k] === 'string' &&
+        translations.en[k].trim().length > 0 &&
+        typeof translations['zh-HK'][k] === 'string' &&
+        translations['zh-HK'][k].trim().length > 0,
+    ) &&
+      translations.en['intro.open'] !== translations['zh-HK']['intro.open'] &&
+      translations.en['fans.allTitle'] !== translations['zh-HK']['fans.allTitle'],
   );
 }
 

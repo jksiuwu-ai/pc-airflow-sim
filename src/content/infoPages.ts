@@ -128,16 +128,16 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: 'The short version',
           paragraphs: [
-            'There is no account, no sign-up and no backend server. Your build configuration stays in your browser and in the URL hash of the page; it is only shared with someone if you send them the share link.',
+            'There is no account, no sign-up and no backend server. Your build configuration is auto-saved in this browser and encoded in the URL hash of the page; it is only shared with someone if you send them the share link.',
             'We do not sell personal data, and the site ships with no advertising cookies or cross-site trackers.',
           ],
         },
         {
           heading: 'Data stored on your device',
           bullets: [
-            'Local storage: `pc-airflow-locale` remembers your language choice (English or 繁體中文). If advertising is enabled, `pc-airflow-consent-ads` remembers your accept/decline choice for advertising cookies.',
+            'Local storage: `pc-airflow-locale` remembers your language choice (English or 繁體中文); `pc-airflow-config-v1` auto-saves your current build (hardware, fans, load, ambient) in this browser so it is restored when you return. If advertising is enabled, `pc-airflow-consent-ads` remembers your accept/decline choice for advertising cookies. None of it leaves your device.',
             'URL hash: the selected hardware, fan states, RPM, ambient temperature, load mode and cooler mount are encoded in the address bar (after the `#`) so a reload or shared link restores the exact build. Treat a share link like any other shared document.',
-            'You can clear both at any time by clearing site data in your browser settings.',
+            'You can clear all of it at any time by clearing site data in your browser settings.',
           ],
         },
         {
@@ -178,16 +178,16 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: '簡短版',
           paragraphs: [
-            '呢個網站冇帳戶、冇註冊、冇後端伺服器。你嘅砌機配置只會留喺你部裝置嘅瀏覽器同網址 `#` 後面嘅 hash 入面；只有你主動傳送分享連結，對方先會睇到。',
+            '呢個網站冇帳戶、冇註冊、冇後端伺服器。你嘅砌機配置會自動儲存喺你部裝置嘅瀏覽器，亦會編碼喺網址 `#` 後面嘅 hash 入面；只有你主動傳送分享連結，對方先會睇到。',
             '我哋唔會出售個人資料，網站亦冇廣告 cookie 或跨站追蹤器。',
           ],
         },
         {
           heading: '儲存在你裝置上嘅資料',
           bullets: [
-            '本機儲存（localStorage）：`pc-airflow-locale` 用嚟記住你揀嘅語言（English 或 繁體中文）；啟用廣告時，`pc-airflow-consent-ads` 會記住你對廣告 cookie 嘅接受／拒絕選擇。',
+            '本機儲存（localStorage）：`pc-airflow-locale` 用嚟記住你揀嘅語言（English 或 繁體中文）；`pc-airflow-config-v1` 會自動儲存你目前嘅配置（硬件、風扇、負載、室溫），下次返嚟自動還原；啟用廣告時，`pc-airflow-consent-ads` 會記住你對廣告 cookie 嘅接受／拒絕選擇。呢啲資料全部只留喺你部裝置，唔會傳送俾我哋。',
             '網址 hash：所選硬件、風扇狀態、轉速、環境溫度、負載模式同水冷安裝位會編碼喺網址 `#` 後面，令重新載入或分享連結可以還原同一個配置。分享連結請當作一般共享文件處理。',
-            '你隨時可以喺瀏覽器設定清除網站資料，移除以上兩項。',
+            '你隨時可以喺瀏覽器設定清除網站資料，移除以上所有本機資料。',
           ],
         },
         {

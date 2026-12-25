@@ -29,7 +29,7 @@ import { decodeShareHash, encodeShareHash } from './utils/shareState';
 import { downloadDiagnosticCard } from './utils/exportImage';
 import { translate } from './i18n/translations';
 import InfoPage from './components/InfoPage';
-import HomeExplore from './components/HomeExplore';
+import IntroPopup from './components/IntroPopup';
 import AdsConsent from './components/AdsConsent';
 import AdSlot from './components/AdSlot';
 import { INFO_PAGE_IDS, parseInfoPage, type InfoPageId } from './content/infoPages';
@@ -37,6 +37,7 @@ import { applyDocumentMeta } from './utils/seo';
 import { track } from './utils/analytics';
 import { isAdsenseConfigured } from './config/monetization';
 import { clearAdsConsent, readAdsConsent, writeAdsConsent, type AdsConsent as AdsConsentValue } from './utils/consent';
+import { readSavedConfig, writeSavedConfig } from './utils/savedConfig';
 
 const NEXT_FAN_STATE: Record<FanState, FanState> = {
   none: 'intake',
@@ -77,12 +78,14 @@ function detectLocale(): Locale {
 
 function loadInitialConfig(): SimConfig {
   try {
+    // A shared URL hash always wins over the build saved in this browser.
     const decoded = decodeShareHash(window.location.hash, hardwareData);
     if (decoded) return decoded;
   } catch {
-    /* corrupted hash → fall back to default build */
+    /* corrupted hash → fall through to the saved build */
   }
-  return createDefaultConfig(hardwareData);
+  // Restore this visitor's auto-saved build (sanitized) when there is no share hash.
+  return readSavedConfig(hardwareData) ?? createDefaultConfig(hardwareData);
 }
 
 function useMediaQuery(query: string): boolean {
@@ -106,6 +109,7 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [mobileTab, setMobileTab] = useState<'config' | 'results'>('config');
+  const [introOpen, setIntroOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPageId | null>(() =>
     typeof window !== 'undefined' ? parseInfoPage(window.location.search) : null,
   );
@@ -170,6 +174,14 @@ export default function App() {
     return () => window.clearTimeout(handle);
   }, [config]);
 
+  // ---- Auto-save this visitor's build (localStorage, debounced) -------------
+  // Each browser profile keeps its own build and gets it back on the next visit (unless a
+  // shared #v=1 URL is opened, which takes precedence). Storage failures are ignored.
+  useEffect(() => {
+    const handle = window.setTimeout(() => writeSavedConfig(config), 200);
+    return () => window.clearTimeout(handle);
+  }, [config]);
+
   useEffect(() => {
     const onHashChange = (): void => {
       try {
@@ -217,6 +229,17 @@ export default function App() {
     } catch {
       /* ignore */
     }
+  }, []);
+
+  // ---- Intro popup (top-right button → description, database, guides, FAQ) ---
+  const openIntro = useCallback((): void => {
+    setIntroOpen(true);
+    track('intro_open');
+  }, []);
+
+  const closeIntro = useCallback((): void => {
+    setIntroOpen(false);
+    track('intro_close');
   }, []);
 
   const handleLocaleChange = useCallback(
@@ -356,6 +379,18 @@ export default function App() {
     });
   };
 
+  /** Master fan bar: one slider sets every case fan's speed and the radiator fan speed together. */
+  const handleSetAllFansRpm = (rpm: number): void => {
+    const value = Math.max(0, Math.min(100, Math.round(rpm)));
+    setConfig((c) => {
+      const fans: SimConfig['fans'] = {};
+      for (const [id, setting] of Object.entries(c.fans)) {
+        fans[id] = { ...setting, rpm_pct: value };
+      }
+      return { ...c, fans, aioRpmPct: value };
+    });
+  };
+
   const handleToggleAirDirection = (): void => {
     if (cooler.type !== 'air') return;
     setConfig((c) =>
@@ -466,7 +501,6 @@ export default function App() {
       onAirDirectionChange={handleAirDirectionChange}
       onAioZoneChange={handleAioZoneChange}
       onAioFanModeChange={handleAioFanModeChange}
-      onAioRpmChange={handleAioRpmChange}
       onAmbientChange={handleAmbientChange}
       onLoadChange={handleLoadChange}
     />
@@ -488,6 +522,7 @@ export default function App() {
       onCycleFan={handleCycleFan}
       onSetFanState={handleSetFanState}
       onSetFanRpm={handleSetFanRpm}
+      onSetAllFansRpm={handleSetAllFansRpm}
       onSetAioRpm={handleAioRpmChange}
       onSetAioFanMode={handleAioFanModeChange}
       onAioZoneChange={handleAioZoneChange}
@@ -517,6 +552,7 @@ export default function App() {
       <Header
         locale={locale}
         onLocaleChange={handleLocaleChange}
+        onOpenIntro={openIntro}
         onShare={() => void handleShare()}
         onExport={() => void handleExport()}
         exporting={exporting}
@@ -563,8 +599,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      <HomeExplore locale={locale} />
 
       <footer className="mt-2">
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-4 sm:px-5">
@@ -619,8 +653,13 @@ export default function App() {
             )}
           </nav>
           <p className="mt-1.5 text-center text-[10.5px] text-slate-600">{t('footer.disclaimer')}</p>
+          <p className="mt-0.5 text-center text-[10px] text-slate-700" data-autosave-note>
+            {t('footer.autosave')}
+          </p>
         </div>
       </footer>
+
+      <IntroPopup open={introOpen} locale={locale} onClose={closeIntro} />
 
       {infoPage && <InfoPage page={infoPage} locale={locale} onClose={closeInfo} />}
 

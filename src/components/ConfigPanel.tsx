@@ -35,7 +35,6 @@ export interface ConfigPanelProps {
   onAirDirectionChange: (dir: AirflowDirection) => void;
   onAioZoneChange: (zone: RadiatorZone) => void;
   onAioFanModeChange: (mode: AioFanMode) => void;
-  onAioRpmChange: (rpm: number) => void;
   onAmbientChange: (value: number) => void;
   onLoadChange: (load: LoadMode) => void;
 }
@@ -90,7 +89,6 @@ export default function ConfigPanel(props: ConfigPanelProps) {
     onAirDirectionChange,
     onAioZoneChange,
     onAioFanModeChange,
-    onAioRpmChange,
     onAmbientChange,
     onLoadChange,
   } = props;
@@ -342,22 +340,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="field-label mb-0" htmlFor="aio-rpm">{t('aio.speedLabel')}</label>
-              <span className="font-mono text-xs text-violet-200">{config.aioRpmPct}%</span>
-            </div>
-            <input
-              id="aio-rpm"
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={config.aioRpmPct}
-              onChange={(e) => onAioRpmChange(Number(e.target.value))}
-              className="slider slider-violet mt-2 w-full"
-            />
-          </div>
+          <p className="text-[11px] leading-relaxed text-slate-500">{t('aio.speedHint')}</p>
         </div>
       )}
 

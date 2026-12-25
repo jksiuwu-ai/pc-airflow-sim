@@ -5,6 +5,7 @@ import { translate } from '../i18n/translations';
 export interface HeaderProps {
   locale: Locale;
   onLocaleChange: (locale: Locale) => void;
+  onOpenIntro: () => void;
   onShare: () => void;
   onExport: () => void;
   exporting: boolean;
@@ -52,7 +53,17 @@ function DownloadIcon(): JSX.Element {
   );
 }
 
-export default function Header({ locale, onLocaleChange, onShare, onExport, exporting }: HeaderProps) {
+function InfoIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="10" cy="10" r="7.2" />
+      <path d="M10 9v4.4" />
+      <path d="M10 6.3v.2" />
+    </svg>
+  );
+}
+
+export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting }: HeaderProps) {
   const t = (key: string): string => translate(locale, key);
   return (
     <header className="z-40 border-b border-white/[0.06] bg-[#050912]/85 backdrop-blur-xl lg:sticky lg:top-0">
@@ -73,6 +84,19 @@ export default function Header({ locale, onLocaleChange, onShare, onExport, expo
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
+          {/* Intro popup (about the simulator, hardware database, guides, FAQ) */}
+          <button
+            type="button"
+            onClick={onOpenIntro}
+            className="btn-ghost"
+            title={t('intro.openTitle')}
+            aria-label={t('intro.openTitle')}
+            data-intro-open
+          >
+            <InfoIcon />
+            <span className="hidden sm:inline">{t('intro.open')}</span>
+          </button>
+
           {/* Language switch */}
           <div
             className="flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5"

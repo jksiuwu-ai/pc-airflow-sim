@@ -117,6 +117,39 @@ async function clickCanvas(sx, sy, aspect, button = 'left') {
   await page.mouse.click(p.x, p.y, { button });
   await sleep(360);
 }
+const CONFIG_KEY = 'pc-airflow-config-v1';
+/** Remove the auto-saved build, then load a fresh default build (no hash, no saved config). */
+async function gotoFreshDefault(target = page) {
+  try {
+    await target.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
+  } catch {
+    await target.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await target.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
+  }
+  await target.goto(BASE, { waitUntil: 'domcontentloaded' });
+}
+/** Expand the per-fan fine-tuning panel (master bar → "Fine-tune fans"). */
+async function openFanDetails(target = page) {
+  await target.evaluate(() => {
+    if (!document.querySelector('#fan-details-panel')) document.querySelector('[data-fan-details-toggle]')?.click();
+  });
+  await sleep(240);
+}
+/** Set a controlled React range input through its native setter + input event. */
+async function setRangeValue(target, selector, value) {
+  await target.evaluate(
+    (sel, v) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    selector,
+    value,
+  );
+  await sleep(380);
+}
 // ===========================================================================
 console.log('\n=== 1. Default desktop (zh-HK) ===');
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
@@ -200,12 +233,16 @@ check('top mount disabled with glass reason', await page.evaluate(() => {
   return !!btn && btn.disabled === true;
 }));
 check('glass-top diagnostic shown', text.includes('玻璃頂模式已啟用：頂部風扇槽位停用'));
-check('top chips disabled (玻璃頂面板)', text.includes('上左') && text.includes('玻璃頂面板'));
+// Per-fan chips live behind the "Fine-tune fans" toggle (master bar only by default).
+check('per-fan details are collapsed by default (master bar only)', (await page.evaluate(() => !document.querySelector('#fan-details-panel') && !!document.querySelector('[data-fan-master]') && !!document.querySelector('#all-fans-rpm'))));
+await openFanDetails(page);
+text = await bodyText();
+check('top chips disabled (玻璃頂面板) once per-fan details are expanded', text.includes('上左') && text.includes('玻璃頂面板'));
 await page.screenshot({ path: path.join(OUT, 'desktop-o11-glass.png') });
 await sleep(200);
 
 console.log('\n=== 6. Canvas interactions on default build ===');
-await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+await gotoFreshDefault(page);
 await sleep(900);
 // O11 aspect
 const ASPECT_O11 = 447.5 / 446.4;
@@ -335,6 +372,72 @@ check('dragging side → top returns the radiator to the top mount (aio=top.x.72
 await dragCanvas(topPt, [0.45 * ASPECT_O11, 0.45], ASPECT_O11);
 check('dropping the radiator in the middle of the case (no mount zone) cancels the move', (await getHashParam('aio')) === 'top.x.72', `aio=${await getHashParam('aio')}`);
 await page.screenshot({ path: path.join(OUT, 'desktop-after-radiator-drag.png') });
+
+// 6b3. Master fan bar: one slider sets every fan; per-fan fine-tuning sits behind the toggle
+const detailsBefore = await page.evaluate(() => ({
+  open: !!document.querySelector('#fan-details-panel'),
+  expanded: document.querySelector('[data-fan-details-toggle]')?.getAttribute('aria-expanded'),
+}));
+check('per-fan details auto-open after selecting fans on the canvas (aria-expanded=true)', detailsBefore.open && detailsBefore.expanded === 'true', JSON.stringify(detailsBefore));
+await page.click('[data-fan-details-toggle]');
+await sleep(280);
+check(
+  'toggle collapses the per-fan controls (panel removed, aria-expanded=false)',
+  await page.evaluate(() => !document.querySelector('#fan-details-panel') && document.querySelector('[data-fan-details-toggle]')?.getAttribute('aria-expanded') === 'false'),
+);
+const masterBefore = await page.evaluate(() => ({
+  value: document.querySelector('#all-fans-rpm')?.value,
+  mixed: document.querySelector('[data-fan-master]')?.getAttribute('data-all-fans-mixed'),
+  label: document.querySelector('[data-all-fans-value]')?.textContent,
+}));
+check(
+  'master bar averages the mixed fan speeds and shows the mixed badge',
+  masterBefore.mixed === '1' && Number(masterBefore.value) === 69 && masterBefore.label === '69%',
+  JSON.stringify(masterBefore),
+);
+await setRangeValue(page, '#all-fans-rpm', 80);
+const master80 = await page.evaluate(() => ({
+  value: document.querySelector('#all-fans-rpm')?.value,
+  mixed: document.querySelector('[data-fan-master]')?.getAttribute('data-all-fans-mixed'),
+  aio: new URLSearchParams(location.hash.slice(1)).get('aio'),
+  fans: new URLSearchParams(location.hash.slice(1)).get('fans') || '',
+}));
+check(
+  'moving the master bar sets every fan (case fans + radiator) to 80% in one go',
+  master80.mixed === '0' &&
+    master80.aio === 'top.x.80' &&
+    ['top_1:e80', 'top_2:e80', 'top_3:e80', 'side_1:i80', 'side_2:i80', 'side_3:i80', 'bot_1:i80', 'bot_2:i80', 'bot_3:i80', 'rear_1:e80', 'rear_2:e80'].every((x) => master80.fans.includes(x)),
+  JSON.stringify({ aio: master80.aio, mixed: master80.mixed }),
+);
+// Expand the per-fan details via the toggle button, pick one fan and lower only its speed.
+await page.click('[data-fan-details-toggle]');
+await sleep(280);
+check(
+  'toggle expands the per-fan chips & tune panel again',
+  await page.evaluate(() => !!document.querySelector('#fan-details-panel') && document.querySelectorAll('#fan-details-panel button').length > 8),
+);
+await clickCanvas(0.04 * ASPECT_O11, 0.27, ASPECT_O11, 'right'); // right-click rear_1 (exhaust 80%) selects it
+check('selecting a single fan shows its own speed slider at 80%', await page.evaluate(() => document.querySelector('#selected-fan-rpm')?.value === '80'));
+await page.focus('#selected-fan-rpm');
+for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+await sleep(380);
+const afterOne = await page.evaluate(() => ({
+  mixed: document.querySelector('[data-fan-master]')?.getAttribute('data-all-fans-mixed'),
+  value: document.querySelector('#all-fans-rpm')?.value,
+  aio: new URLSearchParams(location.hash.slice(1)).get('aio'),
+  fans: new URLSearchParams(location.hash.slice(1)).get('fans') || '',
+}));
+check(
+  'lowering one fan (rear_1 80→75%) leaves the others at 80% and the master bar switches to mixed (avg 79%)',
+  afterOne.mixed === '1' &&
+    afterOne.value === '79' &&
+    afterOne.aio === 'top.x.80' &&
+    afterOne.fans.includes('rear_1:e75') &&
+    afterOne.fans.includes('side_1:i80') &&
+    afterOne.fans.includes('top_1:e80'),
+  JSON.stringify({ mixed: afterOne.mixed, value: afterOne.value }),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-master-fan-bar.png') });
 // 6c. air cooler click flips direction (North + NH-D15 G2)
 await page.select('#sel-case', 'fractal_design_north');
 await sleep(350);
@@ -370,6 +473,7 @@ text = await bodyText();
 check('share URL restores hardware & environment', await page.evaluate(() => document.querySelector('#sel-case').value === 'antec_c5_argb' && document.querySelector('#sel-cpu').value === 'intel_i9_14900k' && document.querySelector('#sel-gpu').value === 'rtx_5090' && document.querySelector('#sel-cooler').value === 'noctua_nh_d15_g2'));
 check('share URL restores ambient 30°C & stress load', text.includes('30°C') && text.includes('雙烤滿載'));
 check('share URL restores air direction l2r', (await getHashParam('dir')) === 'l2r');
+await openFanDetails(page);
 const fanChips = await page.evaluate(() => [...document.querySelectorAll('button')].map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()).filter((t) => /%|—|玻璃/.test(t) && t.length < 30));
 check(
   'fan chips reflect 80% intakes / 90% rear exhaust / 0% zero-rpm intake / no-fan —',
@@ -453,8 +557,7 @@ if (blob2) {
 }
 
 console.log('\n=== 9b. New hardware options (20 per category) & no-mount AIO flow ===');
-await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-await page.reload({ waitUntil: 'domcontentloaded' });
+await gotoFreshDefault(page);
 await sleep(900);
 const optionCounts = await page.evaluate(() => ({
   cases: document.querySelectorAll('#sel-case option').length,
@@ -509,8 +612,7 @@ check(
 await page.screenshot({ path: path.join(OUT, 'desktop-evo-xl.png') });
 
 console.log('\n=== 9c. Alphabetical sorting, dust estimate & fan advisor UI ===');
-await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-await page.reload({ waitUntil: 'domcontentloaded' });
+await gotoFreshDefault(page);
 await sleep(1000);
 const firstOptions = await page.evaluate(() => {
   const groups = [...document.querySelectorAll('#sel-cooler optgroup')];
@@ -576,6 +678,8 @@ const gallery = [
   { name: 'td500-elite', caseId: 'coolermaster_td500_mesh_v2', cooler: 'bequiet_dark_rock_elite', gpu: 'rtx_4070', cpu: 'intel_i7_14700k', hash: '' },
 ];
 for (const g of gallery) {
+  // Start every gallery render from a clean default build (auto-save would otherwise restore the previous entry).
+  await page.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await sleep(600);
   await page.select('#sel-case', g.caseId);
@@ -1245,25 +1349,35 @@ const gpuHub = await contentPage.evaluate(() => ({
 }));
 check('GPU hub lists all 20 GPU pages', gpuHub.cards === 20 && gpuHub.h1.includes('顯示卡資料庫'), JSON.stringify(gpuHub));
 
-// /en/ IS the English simulator home (same SPA app as /, English static head, self canonical)
+// /en/ IS the English simulator home (same SPA app as /, English static head, self canonical).
+// Clear the saved build first so /en/ opens the default build.
+await contentPage.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
 await contentPage.goto(`${BASE}en/`, { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1100);
-const enHome = await contentPage.evaluate(() => ({
-  lang: document.documentElement.lang,
-  title: document.title,
-  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
-  headerTitle: document.querySelector('header h1')?.textContent || '',
-  caseId: document.querySelector('#sel-case')?.value || '',
-  canvas: !!document.querySelector('canvas'),
-  temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
-  explore: !!document.querySelector('[data-home-explore]'),
-  hubs: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => !!document.querySelector(`a[href="${h}"]`)),
-  guides: document.querySelectorAll('[data-explore-guide]').length,
-  faqs: document.querySelectorAll('[data-home-explore] details').length,
-}));
+const enHome = await contentPage.evaluate(() => {
+  const popup = document.querySelector('[data-intro-popup]');
+  const introBtn = document.querySelector('header [data-intro-open]');
+  return {
+    lang: document.documentElement.lang,
+    title: document.title,
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    headerTitle: document.querySelector('header h1')?.textContent || '',
+    caseId: document.querySelector('#sel-case')?.value || '',
+    canvas: !!document.querySelector('canvas'),
+    temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
+    introBtnText: (introBtn?.textContent || '').trim(),
+    introBtnVisible: !!introBtn && introBtn.offsetParent !== null,
+    popupInDom: !!popup,
+    popupHidden: !popup || popup.offsetParent === null,
+    exploreInDom: !!document.querySelector('[data-home-explore]'),
+    hubs: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    guides: document.querySelectorAll('[data-explore-guide]').length,
+    faqs: document.querySelectorAll('[data-home-explore] details').length,
+  };
+});
 check(
-  'English home (/en/) IS the simulator in English: canvas + default build, English head/canonical, and the Explore section with 4 hubs / 6 guides / 4 FAQs',
+  'English home (/en/) IS the simulator in English: canvas + default build, English head/canonical; intro content lives in a hidden popup (still in DOM for crawlers)',
   enHome.lang === 'en' &&
     enHome.title.includes('PC Airflow') &&
     enHome.canonical === `${siteOrigin}/en/` &&
@@ -1271,15 +1385,74 @@ check(
     enHome.caseId === 'lian_li_o11_vision_compact' &&
     enHome.canvas &&
     enHome.temps === 'CPU 55°C · GPU 62°C' &&
-    enHome.explore &&
+    enHome.introBtnVisible &&
+    enHome.introBtnText === 'Overview' &&
+    enHome.popupInDom &&
+    enHome.popupHidden &&
+    enHome.exploreInDom &&
     enHome.hubs &&
     enHome.guides === 6 &&
     enHome.faqs === 4,
-  JSON.stringify({ lang: enHome.lang, caseId: enHome.caseId, canonical: enHome.canonical, guides: enHome.guides, faqs: enHome.faqs }),
+  JSON.stringify({ lang: enHome.lang, caseId: enHome.caseId, introBtn: enHome.introBtnText, hidden: enHome.popupHidden, guides: enHome.guides, faqs: enHome.faqs }),
+);
+// Open the intro popup from the top-right header button: dialog visible, content readable, Esc closes it.
+await contentPage.click('header [data-intro-open]');
+await sleep(350);
+const introOpenState = await contentPage.evaluate(() => {
+  const popup = document.querySelector('[data-intro-popup]');
+  return {
+    visible: !!popup && popup.offsetParent !== null,
+    role: popup?.getAttribute('role') || '',
+    modal: popup?.getAttribute('aria-modal') || '',
+    title: popup?.querySelector('#intro-page-title')?.textContent || '',
+    hubsVisible: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => {
+      const a = popup?.querySelector(`a[href="${h}"]`);
+      return !!a && a.offsetParent !== null;
+    }),
+    faqsVisible: !!popup && [...popup.querySelectorAll('details')].length === 4 && [...popup.querySelectorAll('details')].every((d) => d.offsetParent !== null),
+    overflow: document.body.style.overflow,
+    focused: document.activeElement?.hasAttribute('data-intro-close') || false,
+  };
+});
+check(
+  'clicking the top-right intro button opens the popup: dialog visible with 5 hub links, 6 guide cards, 4 FAQs, scroll lock and focus on close',
+  introOpenState.visible &&
+    introOpenState.role === 'dialog' &&
+    introOpenState.modal === 'true' &&
+    introOpenState.title === 'About the simulator' &&
+    introOpenState.hubsVisible &&
+    introOpenState.faqsVisible &&
+    introOpenState.overflow === 'hidden' &&
+    introOpenState.focused,
+  JSON.stringify(introOpenState),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-en-home-intro-popup.png') });
+await contentPage.keyboard.press('Escape');
+await sleep(320);
+const introClosedState = await contentPage.evaluate(() => {
+  const popup = document.querySelector('[data-intro-popup]');
+  return { hidden: !popup || popup.offsetParent === null, overflow: document.body.style.overflow, stillInDom: !!document.querySelector('[data-home-explore]') };
+});
+check(
+  'Esc closes the intro popup, restores page scrolling and keeps the content in the DOM (hidden)',
+  introClosedState.hidden && introClosedState.overflow === '' && introClosedState.stillInDom,
+  JSON.stringify(introClosedState),
+);
+// Reopen & close via the close button.
+await contentPage.click('header [data-intro-open]');
+await sleep(300);
+await contentPage.click('[data-intro-close]');
+await sleep(300);
+check(
+  'the popup close button dismisses the dialog too',
+  await contentPage.evaluate(() => {
+    const p = document.querySelector('[data-intro-popup]');
+    return !p || p.offsetParent === null;
+  }),
 );
 await contentPage.screenshot({ path: path.join(OUT, 'content-en-home.png') });
 
-// zh-HK home (/) IS the simulator with the same Explore section
+// zh-HK home (/) IS the simulator with the same intro popup (zh-HK)
 await contentPage.evaluate(() => {
   try {
     localStorage.setItem('pc-airflow-locale', 'zh-HK');
@@ -1287,32 +1460,41 @@ await contentPage.evaluate(() => {
     /* ignore */
   }
 });
+await contentPage.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
 await contentPage.goto(BASE, { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
-const zhHome = await contentPage.evaluate(() => ({
-  lang: document.documentElement.lang,
-  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
-  pathname: location.pathname,
-  canvas: !!document.querySelector('canvas'),
-  temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
-  explore: !!document.querySelector('[data-home-explore]'),
-  hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`a[href="${h}"]`)),
-  guides: document.querySelectorAll('[data-explore-guide]').length,
-  faqs: document.querySelectorAll('[data-home-explore] details').length,
-}));
+const zhHome = await contentPage.evaluate(() => {
+  const popup = document.querySelector('[data-intro-popup]');
+  const introBtn = document.querySelector('header [data-intro-open]');
+  return {
+    lang: document.documentElement.lang,
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    pathname: location.pathname,
+    canvas: !!document.querySelector('canvas'),
+    temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
+    introBtnText: (introBtn?.textContent || '').trim(),
+    popupHidden: !popup || popup.offsetParent === null,
+    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    guides: document.querySelectorAll('[data-explore-guide]').length,
+    faqs: document.querySelectorAll('[data-home-explore] details').length,
+    introInsideMain: !!document.querySelector('main [data-home-explore]'),
+  };
+});
 check(
-  'zh-HK home (/) IS the simulator with the Explore section (4 hubs / 6 guides / 4 FAQs) and self canonical',
+  'zh-HK home (/) IS the simulator: intro content moved out of the page flow (not inside <main>) into the hidden popup, top-right button reads 介紹',
   zhHome.lang === 'zh-HK' &&
     zhHome.canonical === `${siteOrigin}/` &&
     zhHome.pathname === '/' &&
     zhHome.canvas &&
     zhHome.temps === 'CPU 55°C · GPU 62°C' &&
-    zhHome.explore &&
+    zhHome.introBtnText === '介紹' &&
+    zhHome.popupHidden &&
+    !zhHome.introInsideMain &&
     zhHome.hubs &&
     zhHome.guides === 6 &&
     zhHome.faqs === 4,
-  JSON.stringify({ lang: zhHome.lang, canonical: zhHome.canonical, guides: zhHome.guides, faqs: zhHome.faqs }),
+  JSON.stringify({ lang: zhHome.lang, btn: zhHome.introBtnText, hidden: zhHome.popupHidden, guides: zhHome.guides, faqs: zhHome.faqs }),
 );
 
 // Mobile layout of a content page
@@ -1386,6 +1568,143 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
     JSON.stringify({ rise: r2.rise, level: r2.level, top1: r2.top1 }),
   );
   await recircPage.close();
+}
+
+console.log('\n=== 18. Auto-saved build per visitor, share-hash precedence & corrupt-storage resilience ===');
+{
+  const savePage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await gotoFreshDefault(savePage);
+  await savePage.waitForSelector('canvas');
+  await sleep(900);
+  const fresh = await savePage.evaluate(() => ({
+    caseId: document.querySelector('#sel-case')?.value || '',
+    note: (document.querySelector('[data-autosave-note]')?.textContent || '').trim(),
+  }));
+  check(
+    'fresh default build loads with the auto-save footer note',
+    fresh.caseId === 'lian_li_o11_vision_compact' && fresh.note.length > 8,
+    JSON.stringify(fresh),
+  );
+  // Customise the build: case, CPU, cooler, GPU, stress load + master fan bar 55%.
+  await savePage.select('#sel-case', 'antec_c5_argb');
+  await sleep(320);
+  await savePage.select('#sel-cpu', 'intel_i9_14900k');
+  await savePage.select('#sel-cooler', 'noctua_nh_d15_g2');
+  await savePage.select('#sel-gpu', 'rtx_5090');
+  await sleep(420);
+  await savePage.evaluate(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('滿載'));
+    btn?.click();
+  });
+  await sleep(320);
+  await setRangeValue(savePage, '#all-fans-rpm', 55);
+  await sleep(400); // debounce (200 ms) + margin
+  const stored = await savePage.evaluate((key) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  }, CONFIG_KEY);
+  check(
+    'every change is auto-saved to localStorage (pc-airflow-config-v1): hardware, load and all fan speeds',
+    !!stored &&
+      stored.caseId === 'antec_c5_argb' &&
+      stored.cpuId === 'intel_i9_14900k' &&
+      stored.coolerId === 'noctua_nh_d15_g2' &&
+      stored.gpuId === 'rtx_5090' &&
+      stored.load === 'stress' &&
+      stored.fans?.side_1?.rpm_pct === 55 &&
+      stored.fans?.bot_2?.rpm_pct === 55 &&
+      stored.fans?.rear_1?.rpm_pct === 55,
+    JSON.stringify(stored ? { case: stored.caseId, cpu: stored.cpuId, gpu: stored.gpuId, load: stored.load, side1: stored.fans?.side_1?.rpm_pct } : null),
+  );
+  // A brand-new page visiting the bare site (no #hash) restores the saved build for this browser.
+  const savePage2 = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await savePage2.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await savePage2.waitForSelector('canvas');
+  await sleep(1000);
+  const restored = await savePage2.evaluate(() => ({
+    caseId: document.querySelector('#sel-case')?.value || '',
+    cpuId: document.querySelector('#sel-cpu')?.value || '',
+    gpuId: document.querySelector('#sel-gpu')?.value || '',
+    coolerId: document.querySelector('#sel-cooler')?.value || '',
+    master: document.querySelector('#all-fans-rpm')?.value || '',
+    hash: window.location.hash.slice(1),
+  }));
+  const restoredHash = new URLSearchParams(restored.hash);
+  check(
+    'reopening the bare site (/) in this browser restores the saved build: hardware, stress load and 55% fan speed',
+    restored.caseId === 'antec_c5_argb' &&
+      restored.cpuId === 'intel_i9_14900k' &&
+      restored.gpuId === 'rtx_5090' &&
+      restored.coolerId === 'noctua_nh_d15_g2' &&
+      restoredHash.get('load') === 'stress' &&
+      restored.master === '55' &&
+      (restoredHash.get('fans') || '').includes('side_1:i55'),
+    JSON.stringify({ case: restored.caseId, master: restored.master, load: restoredHash.get('load') }),
+  );
+  await savePage2.reload({ waitUntil: 'domcontentloaded' });
+  await savePage2.waitForSelector('canvas');
+  await sleep(800);
+  check('reload keeps the restored build', (await savePage2.evaluate(() => document.querySelector('#sel-case')?.value)) === 'antec_c5_argb');
+  // A shared #v=1 link wins over the saved build and then becomes the new saved build.
+  const sharedDefault = 'v=1&case=lian_li_o11_vision_compact&cpu=amd_9800x3d&gpu=rtx_5080&cooler=arctic_lf3_360&amb=24&load=gaming&glass=0&dir=r2l&aio=top.x.70';
+  await savePage2.goto(`${BASE}#${sharedDefault}`, { waitUntil: 'domcontentloaded' });
+  await savePage2.waitForSelector('canvas');
+  await sleep(700);
+  const afterShare = await savePage2.evaluate(() => document.querySelector('#sel-case')?.value || '');
+  await sleep(400);
+  const savedAfterShare = await savePage2.evaluate((key) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  }, CONFIG_KEY);
+  check(
+    'a shared #v=1 link overrides the saved build (Antec C5 → O11 defaults) and replaces the auto-saved build with the shared one',
+    afterShare === 'lian_li_o11_vision_compact' && savedAfterShare?.caseId === 'lian_li_o11_vision_compact' && savedAfterShare?.load === 'gaming',
+    JSON.stringify({ afterShare, savedCase: savedAfterShare?.caseId }),
+  );
+  // Corrupt stored JSON is ignored; unknown hardware IDs are sanitized, never crash.
+  await savePage2.evaluate((key) => {
+    try {
+      localStorage.setItem(key, '{broken json');
+    } catch {
+      /* ignore */
+    }
+  }, CONFIG_KEY);
+  await savePage2.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await savePage2.waitForSelector('canvas');
+  await sleep(800);
+  const afterCorrupt = await savePage2.evaluate(() => ({ caseId: document.querySelector('#sel-case')?.value || '', canvas: !!document.querySelector('canvas') }));
+  await savePage2.evaluate((key) => {
+    try {
+      localStorage.setItem(key, JSON.stringify({ caseId: 'ghost', coolerId: 'ghost', fans: { ghost: { state: 'exhaust', rpm_pct: 9 } } }));
+    } catch {
+      /* ignore */
+    }
+  }, CONFIG_KEY);
+  await savePage2.reload({ waitUntil: 'domcontentloaded' });
+  await savePage2.waitForSelector('canvas');
+  await sleep(800);
+  const afterGhost = await savePage2.evaluate(() => ({
+    caseId: document.querySelector('#sel-case')?.value || '',
+    coolerId: document.querySelector('#sel-cooler')?.value || '',
+    canvas: !!document.querySelector('canvas'),
+  }));
+  check(
+    'corrupt saved JSON and unknown hardware IDs fall back to the default build without crashing',
+    afterCorrupt.caseId === 'lian_li_o11_vision_compact' &&
+      afterCorrupt.canvas &&
+      afterGhost.caseId === 'lian_li_o11_vision_compact' &&
+      afterGhost.coolerId === 'arctic_lf3_360' &&
+      afterGhost.canvas,
+    JSON.stringify({ afterCorrupt, afterGhost }),
+  );
+  await savePage.close();
+  await savePage2.close();
 }
 
 console.log('\n=== Errors collected ===');

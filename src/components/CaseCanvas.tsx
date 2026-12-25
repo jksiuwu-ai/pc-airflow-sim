@@ -38,6 +38,8 @@ export interface CaseCanvasProps {
   onCycleFan: (id: string) => void;
   onSetFanState: (id: string, state: FanState) => void;
   onSetFanRpm: (id: string, rpm: number) => void;
+  /** Master fan bar: sets every case fan's speed and the radiator fan speed together. */
+  onSetAllFansRpm: (rpm: number) => void;
   onSetAioRpm: (rpm: number) => void;
   onSetAioFanMode: (mode: AioFanMode) => void;
   onAioZoneChange: (zone: RadiatorZone) => void;
@@ -105,6 +107,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     onCycleFan,
     onSetFanState,
     onSetFanRpm,
+    onSetAllFansRpm,
     onSetAioRpm,
     onSetAioFanMode,
     onAioZoneChange,
@@ -117,6 +120,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const [showVectors, setShowVectors] = useState(false);
   const [draggingRadiator, setDraggingRadiator] = useState(false);
   const [dragTargetZone, setDragTargetZone] = useState<RadiatorZone | null>(null);
+  const [fanDetailsOpen, setFanDetailsOpen] = useState(false);
   const dragStateRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
   const dragTargetRef = useRef<RadiatorZone | null>(null);
   const suppressClickRef = useRef(false);
@@ -231,6 +235,11 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, []);
+
+  // Clicking / right-clicking a fan on the canvas opens the per-fan fine-tuning panel.
+  useEffect(() => {
+    if (selectedFanId) setFanDetailsOpen(true);
+  }, [selectedFanId]);
 
   const eventToCanvas = (e: { clientX: number; clientY: number }): { sx: number; sy: number; scale: number } | null => {
     const canvas = canvasRef.current;
@@ -386,6 +395,27 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const selected = selectedFanId ? thermal.fans.find((f) => f.slot.id === selectedFanId) ?? null : null;
   const selectedSetting = selected ? config.fans[selected.slot.id] : undefined;
 
+  // Master fan bar: average speed of every active case fan + the radiator bank (counted once).
+  // Mixed speeds show their average with a "mixed" badge; moving the bar sets them all together.
+  const masterSpeeds: number[] = [];
+  let radiatorCounted = false;
+  for (const fc of thermal.fans) {
+    if (fc.disabled) continue;
+    if (fc.is_radiator) {
+      if (!radiatorCounted) {
+        radiatorCounted = true;
+        masterSpeeds.push(config.aioRpmPct);
+      }
+      continue;
+    }
+    if (fc.state === 'none') continue;
+    masterSpeeds.push(config.fans[fc.slot.id]?.rpm_pct ?? fc.rpm_pct);
+  }
+  if (cooler.type === 'aio' && !radiatorCounted) masterSpeeds.push(config.aioRpmPct);
+  const masterValue =
+    masterSpeeds.length > 0 ? Math.round(masterSpeeds.reduce((sum, v) => sum + v, 0) / masterSpeeds.length) : 0;
+  const masterMixed = masterSpeeds.length > 1 && Math.max(...masterSpeeds) - Math.min(...masterSpeeds) > 0.5;
+
   return (
     <section className="panel overflow-hidden">
       <div className="relative">
@@ -471,8 +501,68 @@ export default function CaseCanvas(props: CaseCanvasProps) {
         </div>
         <p className="text-[11px] leading-relaxed text-slate-500">{t('canvas.hint')}</p>
 
-        {/* Fan slots list + selected fan tuning */}
+        {/* Fan speed: one master bar for every fan; per-fan fine-tuning sits behind the toggle */}
         <div className="space-y-2.5 border-t border-white/5 pt-3">
+          <div
+            className="space-y-2 rounded-xl border border-cyan-300/15 bg-cyan-400/[0.035] px-3 py-2.5"
+            data-fan-master
+            data-all-fans-mixed={masterMixed ? '1' : '0'}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="all-fans-rpm" className="text-xs font-semibold text-slate-100">
+                {t('fans.allTitle')}
+              </label>
+              <span className="flex items-center gap-2">
+                {masterMixed && (
+                  <span className="rounded border border-cyan-300/25 bg-cyan-400/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-cyan-200">
+                    {t('fans.mixed')}
+                  </span>
+                )}
+                <span className="font-mono text-xs font-semibold text-cyan-200" data-all-fans-value>
+                  {masterValue}%
+                </span>
+              </span>
+            </div>
+            <input
+              id="all-fans-rpm"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={masterValue}
+              onChange={(e) => onSetAllFansRpm(Number(e.target.value))}
+              className="slider w-full"
+              aria-label={t('fans.allTitle')}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+              <p className="min-w-0 flex-1 basis-48 text-[11px] leading-relaxed text-slate-500">{t('fans.allNote')}</p>
+              <button
+                type="button"
+                data-fan-details-toggle
+                aria-expanded={fanDetailsOpen}
+                aria-controls="fan-details-panel"
+                onClick={() => setFanDetailsOpen((v) => !v)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-cyan-300/40 hover:bg-white/[0.06] hover:text-cyan-100"
+              >
+                {fanDetailsOpen ? t('fans.detailsHide') : t('fans.detailsShow')}
+                <svg
+                  viewBox="0 0 20 20"
+                  className={`h-3 w-3 transition-transform ${fanDetailsOpen ? 'rotate-180' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m5 7.5 5 5 5-5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          {fanDetailsOpen && (
+            <div id="fan-details-panel" data-fan-details className="space-y-2.5">
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
               {t('fans.title')}
@@ -648,6 +738,8 @@ export default function CaseCanvas(props: CaseCanvasProps) {
               </div>
             )}
           </div>
+            </div>
+          )}
         </div>
       </div>
     </section>
