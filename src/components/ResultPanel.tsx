@@ -160,6 +160,15 @@ function ResultPanel(props: ResultPanelProps) {
   const rr = thermal.recirculation_breakdown;
   const zones = thermal.zone_rises_c;
   const hottestZone = Math.max(zones.top, zones.cpu, zones.gpu, zones.bottom);
+  const recircRise = thermal.exhaust_recirc_rise_c;
+  const recircShare = thermal.exhaust_recirc_share;
+  const recircLevel: 'none' | 'some' | 'high' = recircRise >= 2.5 ? 'high' : recircRise >= 0.4 ? 'some' : 'none';
+  const recircTone = recircLevel === 'high' ? 'text-red-300' : recircLevel === 'some' ? 'text-amber-300' : 'text-emerald-300';
+  const slotLabel = (id: string): string => {
+    const slot = pcCase.fan_slots.find((s) => s.id === id);
+    return slot ? fanLabel(locale, slot) : id;
+  };
+  const recircPairs = thermal.exhaust_recirc_pairs.filter((p) => p.intake_rise_c >= 0.05).slice(0, 2);
 
   const totalPower = thermal.power_cpu_w + thermal.power_gpu_w;
   const cpuLimit = cpu.thermal_spec.tj_max_c;
@@ -347,6 +356,38 @@ function ResultPanel(props: ResultPanelProps) {
               </div>
             )}
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t('retention.desc.' + retDesc)}</p>
+          </div>
+
+          {/* External exhaust recirculation: hot exhaust pulled straight back in by nearby intake fans */}
+          <div
+            className="rounded-lg border border-white/5 bg-black/20 px-2.5 py-2"
+            data-exhaust-recirc={recircRise.toFixed(2)}
+            data-exhaust-recirc-level={recircLevel}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span className="text-[11.5px] text-slate-400">{t('exhaustRecirc.title')}</span>
+              <span className={`font-mono text-[12px] font-semibold ${recircTone}`}>
+                {recircRise >= 0.05 ? t('exhaustRecirc.extra', { delta: formatNumber(recircRise, 1) }) : t('exhaustRecirc.none')}
+                {recircRise >= 0.4 && (
+                  <span className="ml-1.5 text-[10.5px] font-medium opacity-85">
+                    {t('exhaustRecirc.share', { pct: Math.round(recircShare * 100) })}
+                  </span>
+                )}
+              </span>
+            </div>
+            {recircPairs.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {recircPairs.map((p) => (
+                  <span
+                    key={`${p.exhaust_slot_id}-${p.intake_slot_id}`}
+                    className="rounded border border-orange-400/25 bg-orange-400/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-orange-200/90"
+                  >
+                    {slotLabel(p.exhaust_slot_id)} → {slotLabel(p.intake_slot_id)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t('exhaustRecirc.desc.' + recircLevel)}</p>
           </div>
 
           {/* Zone air temperature rises (bottom → gpu → cpu → top) */}

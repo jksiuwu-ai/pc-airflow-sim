@@ -4,6 +4,7 @@ import type {
   FanSlot,
   FanZone,
   Gpu,
+  MountOption,
   PcCase,
   RadiatorZone,
 } from '../types/hardware';
@@ -257,6 +258,69 @@ export function buildGeometry(
     radiator,
     socket,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Radiator drag targets (available mount zones drawn/highlighted while dragging)
+// ---------------------------------------------------------------------------
+
+export interface RadiatorTarget {
+  zone: RadiatorZone;
+  rect: Rect;
+  center: Point;
+  boundSlotIds: string[];
+}
+
+/**
+ * One drop target per available radiator mount: the union of that mount's bound fan visuals,
+ * expanded slightly like the radiator plate. Unavailable mounts (wrong size, glass top, too few
+ * slots…) are skipped, so dragging can only land on legal positions.
+ */
+export function buildRadiatorTargets(geo: Geometry, mountOptions: MountOption[]): RadiatorTarget[] {
+  const targets: RadiatorTarget[] = [];
+  for (const opt of mountOptions) {
+    if (!opt.available) continue;
+    const bound = geo.fans.filter((f) => opt.bound_slot_ids.includes(f.id) && !f.disabled);
+    if (bound.length === 0) continue;
+    const minX = Math.min(...bound.map((f) => f.cx - f.rx));
+    const maxX = Math.max(...bound.map((f) => f.cx + f.rx));
+    const minY = Math.min(...bound.map((f) => f.cy - f.ry));
+    const maxY = Math.max(...bound.map((f) => f.cy + f.ry));
+    const rect = expandRect({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, 0.012, geo.aspect);
+    targets.push({
+      zone: opt.zone,
+      rect,
+      center: { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
+      boundSlotIds: opt.bound_slot_ids,
+    });
+  }
+  return targets;
+}
+
+/** Shortest distance (sim units) from a point to a rect; 0 when the point is inside. */
+export function distanceToRect(rect: Rect, x: number, y: number): number {
+  const dx = Math.max(rect.x - x, 0, x - (rect.x + rect.w));
+  const dy = Math.max(rect.y - y, 0, y - (rect.y + rect.h));
+  return Math.hypot(dx, dy);
+}
+
+/** Nearest radiator mount target within `maxDistance` sim units of the pointer (null if none). */
+export function nearestRadiatorTarget(
+  targets: RadiatorTarget[],
+  x: number,
+  y: number,
+  maxDistance: number,
+): RadiatorTarget | null {
+  let best: RadiatorTarget | null = null;
+  let bestD = maxDistance;
+  for (const t of targets) {
+    const d = distanceToRect(t.rect, x, y);
+    if (d <= bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------

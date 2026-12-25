@@ -316,6 +316,9 @@ export default function ConfigPanel(props: ConfigPanelProps) {
             {!selectedMount?.available && (
               <p className="mt-2 text-[11px] leading-relaxed text-red-200/85">{t('aio.noMountNote')}</p>
             )}
+            {selectedMount?.available && (
+              <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-500">{t('aio.dragHint')}</p>
+            )}
           </div>
 
           <div>

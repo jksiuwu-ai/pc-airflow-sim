@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { JSX, MouseEvent as ReactMouseEvent, RefObject } from 'react';
+import type { JSX, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type {
   AioFanMode,
   Cooler,
@@ -7,11 +7,13 @@ import type {
   FanState,
   Gpu,
   Locale,
+  MountOption,
   PcCase,
+  RadiatorZone,
   SimConfig,
   ThermalResult,
 } from '../types/hardware';
-import { buildGeometry, hitTest } from '../engine/geometry';
+import { buildGeometry, buildRadiatorTargets, hitTest, nearestRadiatorTarget } from '../engine/geometry';
 import type { HitTarget } from '../engine/geometry';
 import { AirflowSimulation } from '../engine/airflowSim';
 import { CfdClient, type CfdStatus } from '../engine/cfd/cfdClient';
@@ -30,17 +32,24 @@ export interface CaseCanvasProps {
   thermal: ThermalResult;
   locale: Locale;
   selectedFanId: string | null;
+  /** Mount options for the selected AIO (only `available` zones can be drag targets). */
+  mountOptions: MountOption[];
   onSelectFan: (id: string | null) => void;
   onCycleFan: (id: string) => void;
   onSetFanState: (id: string, state: FanState) => void;
   onSetFanRpm: (id: string, rpm: number) => void;
   onSetAioRpm: (rpm: number) => void;
   onSetAioFanMode: (mode: AioFanMode) => void;
+  onAioZoneChange: (zone: RadiatorZone) => void;
   onToggleAirDirection: () => void;
   onResetFans: () => void;
 }
 
 const FAN_STATES: FanState[] = ['none', 'intake', 'exhaust'];
+/** Pointer travel (CSS px) before a press on the radiator turns into a drag instead of a click. */
+const DRAG_START_PX = 6;
+/** How close (sim units of case height; 0.10 ≈ 45 mm) the pointer must be to a mount zone to drop there. */
+const DRAG_DROP_TOLERANCE = 0.1;
 
 function HeatIcon(): JSX.Element {
   return (
@@ -91,12 +100,14 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     thermal,
     locale,
     selectedFanId,
+    mountOptions,
     onSelectFan,
     onCycleFan,
     onSetFanState,
     onSetFanRpm,
     onSetAioRpm,
     onSetAioFanMode,
+    onAioZoneChange,
     onToggleAirDirection,
     onResetFans,
   } = props;
@@ -104,6 +115,11 @@ export default function CaseCanvas(props: CaseCanvasProps) {
 
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showVectors, setShowVectors] = useState(false);
+  const [draggingRadiator, setDraggingRadiator] = useState(false);
+  const [dragTargetZone, setDragTargetZone] = useState<RadiatorZone | null>(null);
+  const dragStateRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const dragTargetRef = useRef<RadiatorZone | null>(null);
+  const suppressClickRef = useRef(false);
   const [cfdStatus, setCfdStatus] = useState<CfdStatus>({ backend: 'init', cols: 0, rows: 0, msPerStep: 0, steps: 0 });
   const cfdStatusMeta = useRef<{ key: string; time: number }>({ key: '', time: 0 });
   const cfdTrackedKey = useRef('');
@@ -134,6 +150,10 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     () => buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass),
     [pcCase, cooler, gpu, config.aioZone, config.topGlass],
   );
+  const radiatorTargets = useMemo(
+    () => (cooler.type === 'aio' ? buildRadiatorTargets(geo, mountOptions) : []),
+    [geo, mountOptions, cooler.type],
+  );
 
   // Keep the renderer's scene description in sync with React state each render.
   sceneRef.current = {
@@ -147,6 +167,9 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     locale,
     selectedFanId,
     hovered: hoveredRef.current,
+    radiatorTargets,
+    dragTargetZone,
+    draggingRadiator,
     showHeatmap,
     showVectors,
   };
@@ -209,34 +232,129 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const eventToHit = (e: ReactMouseEvent<HTMLCanvasElement>): HitTarget => {
+  const eventToCanvas = (e: { clientX: number; clientY: number }): { sx: number; sy: number; scale: number } | null => {
     const canvas = canvasRef.current;
     const scene = sceneRef.current;
     if (!canvas || !scene) return null;
     const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
     const layout = computeCanvasLayout(rect.width, scene.geo.aspect);
     const px = ((e.clientX - rect.left) / rect.width) * layout.cssW;
     const py = ((e.clientY - rect.top) / rect.height) * layout.cssH;
-    const sx = (px - layout.caseX) / layout.scale;
-    const sy = (py - layout.caseY) / layout.scale;
-    if (sx < 0 || sy < 0 || sx > scene.geo.aspect || sy > 1) return null;
-    return hitTest(scene.geo, sx, sy, 7 / layout.scale);
+    return { sx: (px - layout.caseX) / layout.scale, sy: (py - layout.caseY) / layout.scale, scale: layout.scale };
+  };
+
+  const eventToHit = (e: { clientX: number; clientY: number }): HitTarget => {
+    const scene = sceneRef.current;
+    const c = eventToCanvas(e);
+    if (!scene || !c) return null;
+    if (c.sx < 0 || c.sy < 0 || c.sx > scene.geo.aspect || c.sy > 1) return null;
+    return hitTest(scene.geo, c.sx, c.sy, 7 / c.scale);
+  };
+
+  /** True when the pointer is on the radiator plate or on one of its bound fans (AIO only). */
+  const isRadiatorGrabPoint = (sx: number, sy: number, hit: HitTarget): boolean => {
+    if (cooler.type !== 'aio') return false;
+    const scene = sceneRef.current;
+    if (!scene) return false;
+    if (hit && hit.type === 'fan') {
+      const fc = thermal.fans.find((f) => f.slot.id === hit.id);
+      if (fc && fc.is_radiator && !fc.disabled) return true;
+    }
+    const rad = scene.geo.radiator;
+    if (!rad) return false;
+    const r = rad.rect;
+    const pad = 0.012;
+    return sx >= r.x - pad && sx <= r.x + r.w + pad && sy >= r.y - pad && sy <= r.y + r.h + pad;
+  };
+
+  const findDragTarget = (sx: number, sy: number): RadiatorZone | null => {
+    const target = nearestRadiatorTarget(radiatorTargets, sx, sy, DRAG_DROP_TOLERANCE);
+    return target ? target.zone : null;
   };
 
   const handleMouseMove = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
+    if (dragStateRef.current) return;
     const hit = eventToHit(e);
+    const c = eventToCanvas(e);
     hoveredRef.current = hit;
     if (sceneRef.current) sceneRef.current.hovered = hit;
-    if (canvasRef.current) canvasRef.current.style.cursor = hit ? 'pointer' : 'default';
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (c && cooler.type === 'aio' && isRadiatorGrabPoint(c.sx, c.sy, hit)) canvas.style.cursor = 'grab';
+    else canvas.style.cursor = hit ? 'pointer' : 'default';
   };
 
   const handleMouseLeave = (): void => {
+    if (dragStateRef.current) return; // pointer capture keeps the drag alive outside the canvas
     hoveredRef.current = null;
     if (sceneRef.current) sceneRef.current.hovered = null;
     if (canvasRef.current) canvasRef.current.style.cursor = 'default';
   };
 
+  // ---- Drag the AIO radiator to another mount zone ---------------------------
+  const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>): void => {
+    // A new press always clears any stale click-suppression flag from a previous drag.
+    suppressClickRef.current = false;
+    if (e.button !== 0 || cooler.type !== 'aio') return;
+    const c = eventToCanvas(e);
+    if (!c) return;
+    const hit = eventToHit(e);
+    if (!isRadiatorGrabPoint(c.sx, c.sy, hit)) return;
+    dragStateRef.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, dragging: false };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer capture unavailable (e.g. synthetic events) */
+    }
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>): void => {
+    const state = dragStateRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    if (!state.dragging) {
+      if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < DRAG_START_PX) return;
+      state.dragging = true;
+      setDraggingRadiator(true);
+      hoveredRef.current = null;
+      if (sceneRef.current) sceneRef.current.hovered = null;
+    }
+    const c = eventToCanvas(e);
+    const next = c ? findDragTarget(c.sx, c.sy) : null;
+    if (next !== dragTargetRef.current) {
+      dragTargetRef.current = next;
+      setDragTargetZone(next);
+    }
+    if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
+  };
+
+  const endRadiatorDrag = (e: ReactPointerEvent<HTMLCanvasElement>, commit: boolean): void => {
+    const state = dragStateRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    dragStateRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (state.dragging) {
+      // Suppress the click that follows pointerup so a drag never also flips the fan direction.
+      suppressClickRef.current = true;
+      const c = eventToCanvas(e);
+      const target = commit && c ? findDragTarget(c.sx, c.sy) : null;
+      if (target && target !== config.aioZone) onAioZoneChange(target);
+    }
+    dragTargetRef.current = null;
+    setDragTargetZone(null);
+    setDraggingRadiator(false);
+    if (canvasRef.current) canvasRef.current.style.cursor = 'default';
+  };
+
   const handleClick = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     const hit = eventToHit(e);
     if (!hit) {
       onSelectFan(null);
@@ -274,13 +392,19 @@ export default function CaseCanvas(props: CaseCanvasProps) {
         <canvas
           ref={canvasRef}
           className="block w-full touch-manipulation select-none"
-          style={{ height: 320 }}
+          style={{ height: 320, touchAction: 'pan-y' }}
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(e) => endRadiatorDrag(e, true)}
+          onPointerCancel={(e) => endRadiatorDrag(e, false)}
           onClick={handleClick}
           onContextMenu={handleContextMenu}
           aria-label={t('app.title')}
           data-temps={`CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`}
+          data-dragging-radiator={draggingRadiator ? '1' : undefined}
+          data-drag-target={dragTargetZone ?? undefined}
         />
       </div>
 

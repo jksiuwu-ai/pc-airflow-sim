@@ -869,6 +869,7 @@ export const GUIDES: Guide[] = [
           bullets: [
             'Dust index: unfiltered gap inflow during negative pressure, mapped to 0–100.',
             'Heat retention: a penalty for top-panel intake fans plus low overall exchange.',
+            'Exhaust recirculation: hot air blown out by an exhaust fan is pulled straight back in by a nearby intake fan (same panel, or around an in-plane corner), warming that intake air.',
             'Advisor: candidate fan changes are re-simulated and scored on CPU, GPU, RAM and case temperatures, dust and total RPM.',
           ],
         },
@@ -924,6 +925,7 @@ export const GUIDES: Guide[] = [
           bullets: [
             '入塵指數：負壓時經無濾網罅隙吸入嘅風量，映射成 0–100。',
             '熱滯留：頂部入風扇懲罰，加上整體換氣不足懲罰。',
+            '排風熱空氣回吸：排出機箱嘅熱空氣被附近入風扇（同一面板，或同一平面嘅轉角位）直接吸返入嚟，令進氣升溫。',
             '顧問建議：每個候選風扇改動都會重新模擬，按 CPU、GPU、RAM、機箱溫度、入塵同總轉速評分。',
           ],
         },

@@ -92,7 +92,8 @@ async function clickButtonByText(text, exact = false) {
   return ok;
 }
 async function canvasPoint(sx, sy, aspect) {
-  // sim-space (sx ∈ [0,aspect], sy ∈ [0,1]) → client px
+  // sim-space (sx ∈ [0,aspect], sy ∈ [0,1]) → client px. The case sits below the top HUD band,
+  // so derive caseY from the rendered canvas height: cssH = caseY + caseH + pad.
   return page.evaluate(
     (x, y, asp) => {
       const c = document.querySelector('canvas');
@@ -100,7 +101,9 @@ async function canvasPoint(sx, sy, aspect) {
       const pad = 10;
       const caseW = r.width - pad * 2;
       const scale = caseW / asp;
-      return { x: r.left + pad + x * scale, y: r.top + pad + y * scale };
+      const caseH = caseW / asp;
+      const caseY = r.height - pad - caseH;
+      return { x: r.left + pad + x * scale, y: r.top + caseY + y * scale };
     },
     sx,
     sy,
@@ -271,6 +274,67 @@ check(
 // Clicking the radiator fan on the canvas again flips intake → exhaust
 await clickCanvas(0.49 * ASPECT_O11, 0.04, ASPECT_O11, 'left');
 check('clicking the radiator fan on the canvas again flips intake → exhaust (top.x.72)', (await getHashParam('aio')) === 'top.x.72');
+
+// 6b2. Drag the AIO radiator (top → bottom → side → top) between legal mount zones
+const dragCanvas = async (from, to, aspect, holdCheck) => {
+  const p0 = await canvasPoint(from[0], from[1], aspect);
+  const p1 = await canvasPoint(to[0], to[1], aspect);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(120);
+  await page.mouse.move(p0.x, p0.y);
+  await sleep(80);
+  await page.mouse.down();
+  await page.mouse.move(p1.x, p1.y, { steps: 14 });
+  await sleep(180);
+  const held = holdCheck ? await holdCheck() : null;
+  await page.mouse.up();
+  await sleep(420);
+  return held;
+};
+const topPt = [0.49 * ASPECT_O11, 0.04];
+const botPt = [0.49 * ASPECT_O11, 0.95];
+const sidePt = [0.8 * ASPECT_O11, 0.5];
+await page.evaluate(() => window.scrollTo(0, 0));
+await sleep(120);
+const topPx = await canvasPoint(topPt[0], topPt[1], ASPECT_O11);
+await page.mouse.move(topPx.x, topPx.y);
+await sleep(120);
+check(
+  'hovering the radiator fan shows the grab cursor (drag affordance)',
+  (await page.evaluate(() => document.querySelector('canvas')?.style.cursor || '')) === 'grab',
+  await page.evaluate(() => document.querySelector('canvas')?.style.cursor || ''),
+);
+const midDrag = await dragCanvas(topPt, botPt, ASPECT_O11, () =>
+  page.evaluate(() => ({
+    dragging: document.querySelector('canvas')?.getAttribute('data-dragging-radiator') || '',
+    target: document.querySelector('canvas')?.getAttribute('data-drag-target') || '',
+    cursor: document.querySelector('canvas')?.style.cursor || '',
+  })),
+);
+check(
+  'dragging highlights legal mount zones, tracks the drop target (bottom) and shows the grabbing cursor',
+  midDrag && midDrag.dragging === '1' && midDrag.target === 'bottom' && midDrag.cursor === 'grabbing',
+  JSON.stringify(midDrag),
+);
+check(
+  'dropping the radiator on the bottom mount moves it (hash aio=bottom.x.72) without flipping its direction',
+  (await getHashParam('aio')) === 'bottom.x.72',
+  `aio=${await getHashParam('aio')}`,
+);
+check(
+  'mount button in the config panel follows the drag (bottom selected)',
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('[aria-label="冷排安裝位置"] button[aria-pressed="true"]')][0];
+    return !!btn && (btn.textContent || '').includes('底部');
+  }),
+);
+await dragCanvas(botPt, sidePt, ASPECT_O11);
+check('dragging bottom → side moves the radiator again (aio=side.x.72)', (await getHashParam('aio')) === 'side.x.72', `aio=${await getHashParam('aio')}`);
+await dragCanvas(sidePt, topPt, ASPECT_O11);
+check('dragging side → top returns the radiator to the top mount (aio=top.x.72)', (await getHashParam('aio')) === 'top.x.72', `aio=${await getHashParam('aio')}`);
+await dragCanvas(topPt, [0.45 * ASPECT_O11, 0.45], ASPECT_O11);
+check('dropping the radiator in the middle of the case (no mount zone) cancels the move', (await getHashParam('aio')) === 'top.x.72', `aio=${await getHashParam('aio')}`);
+await page.screenshot({ path: path.join(OUT, 'desktop-after-radiator-drag.png') });
 // 6c. air cooler click flips direction (North + NH-D15 G2)
 await page.select('#sel-case', 'fractal_design_north');
 await sleep(350);
@@ -1258,6 +1322,71 @@ await sleep(250);
 const contentOverflow = await contentPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 check('content pages are responsive (no horizontal overflow at 390px)', contentOverflow <= 0, `overflow=${contentOverflow}px`);
 await contentPage.close();
+
+console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a nearby intake ===');
+{
+  const recircPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  const recircHash =
+    'v=1&case=lian_li_o11_vision_compact&cpu=amd_9800x3d&gpu=rtx_5080&cooler=noctua_nh_d15_g2&amb=24&load=gaming&glass=0&dir=r2l&fans=top_1%3Ai65%2Ctop_2%3Ae65%2Ctop_3%3An0%2Cside_1%3Ai70%2Cside_2%3Ai70%2Cside_3%3Ai70%2Cbot_1%3Ai70%2Cbot_2%3Ai70%2Cbot_3%3Ai70%2Crear_1%3Ae70%2Crear_2%3An0';
+  await recircPage.goto(`${BASE}#${recircHash}`, { waitUntil: 'domcontentloaded' });
+  await recircPage.waitForSelector('canvas');
+  await sleep(1000);
+  const readRecirc = () =>
+    recircPage.evaluate(() => {
+      const el = document.querySelector('[data-exhaust-recirc]');
+      const fans = new URLSearchParams(location.hash.slice(1)).get('fans') || '';
+      const top1 = fans.split(',').find((x) => x.startsWith('top_1:')) || '';
+      return {
+        rise: Number(el?.getAttribute('data-exhaust-recirc') || '0'),
+        level: el?.getAttribute('data-exhaust-recirc-level') || '',
+        text: el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : '',
+        body: document.body.innerText || '',
+        top1: top1.split(':')[1] || '',
+      };
+    });
+  const r1 = await readRecirc();
+  check(
+    'exhaust recirculation detected: top_2 (exhaust) → top_1 (intake) raises intake air, lists the pair and raises the diagnostic',
+    r1.level === 'some' &&
+      r1.rise >= 0.4 &&
+      /排風熱空氣回吸|Exhaust recirculation/.test(r1.text) &&
+      /上中\s*→\s*上左|Top 2\s*→\s*Top 1/.test(r1.text) &&
+      /直接吸返機箱|pulled straight back into the case/.test(r1.body) &&
+      r1.top1 === 'i65',
+    JSON.stringify({ rise: r1.rise, level: r1.level, top1: r1.top1 }),
+  );
+  await recircPage.evaluate(() => window.scrollTo(0, 0));
+  await sleep(150);
+  await recircPage.screenshot({ path: path.join(OUT, 'recirc-active.png') });
+  // Click top_1 on the canvas (intake → exhaust): the recirculation pair disappears.
+  const clickPt = await recircPage.evaluate(
+    (sx, sy, asp) => {
+      const c = document.querySelector('canvas');
+      const r = c.getBoundingClientRect();
+      const pad = 10;
+      const caseW = r.width - pad * 2;
+      const scale = caseW / asp;
+      const caseY = r.height - pad - caseW / asp;
+      return { x: r.left + pad + sx * scale, y: r.top + caseY + sy * scale };
+    },
+    0.24 * (447.5 / 446.4),
+    0.04,
+    447.5 / 446.4,
+  );
+  await recircPage.mouse.click(clickPt.x, clickPt.y);
+  await sleep(550);
+  const r2 = await readRecirc();
+  check(
+    'flipping top_1 from intake to exhaust removes the recirculation: card shows none, diagnostic gone, intake air cools (top_1 e65)',
+    r2.level === 'none' &&
+      r2.rise < 0.05 &&
+      !/直接吸返機箱|pulled straight back into the case/.test(r2.body) &&
+      r2.top1 === 'e65' &&
+      /無|None/.test(r2.text),
+    JSON.stringify({ rise: r2.rise, level: r2.level, top1: r2.top1 }),
+  );
+  await recircPage.close();
+}
 
 console.log('\n=== Errors collected ===');
 console.log(errors.length ? errors.join('\n') : 'none');

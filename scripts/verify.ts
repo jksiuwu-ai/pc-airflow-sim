@@ -15,7 +15,7 @@ import {
   getMountOption,
   pickDefaultMountZone,
 } from '../src/engine/compatibility';
-import { computeThermal } from '../src/engine/thermalCalc';
+import { computeThermal, exhaustRecircWeight } from '../src/engine/thermalCalc';
 import {
   changeCase,
   changeCooler,
@@ -25,7 +25,7 @@ import {
   sanitizeConfig,
   setTopGlassMode,
 } from '../src/engine/build';
-import { buildGeometry } from '../src/engine/geometry';
+import { buildGeometry, buildRadiatorTargets, nearestRadiatorTarget } from '../src/engine/geometry';
 import { AirflowSimulation, buildFlowField, isSolidAt, sampleFlow, sampleHeat } from '../src/engine/airflowSim';
 import { CFD_HEAT_PER_WATT, CFD_HEAT_REF_ROWS, buildCfdMask, packCfdSnapshot } from '../src/engine/cfd/maskBuilder';
 import { CpuLbmSolver } from '../src/engine/cfd/lbmSolver';
@@ -61,14 +61,14 @@ import { generateSite } from './content/generate';
 import { stripHtml, type HubKind } from './content/html';
 import { GUIDES } from './content/guides';
 import { evaluateRadiatorMounts } from '../src/engine/compatibility';
-import { computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
+import { CANVAS_PAD, computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
 import { HOME_EXPLORE } from '../src/content/homeExplore';
 
 let passed = 0;
-function check(name: string, cond: boolean): void {
-  assert.ok(cond, `FAILED: ${name}`);
+function check(name: string, cond: boolean, extra?: string): void {
+  assert.ok(cond, `FAILED: ${name}${extra ? ` (${extra})` : ''}`);
   passed++;
-  console.log(`  ✓ ${name}`);
+  console.log(`  ✓ ${name}${extra ? `  → ${extra}` : ''}`);
 }
 function section(title: string): void {
   console.log(`\n── ${title} ──`);
@@ -2175,27 +2175,27 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       HOME_EXPLORE['zh-HK'].guides.every((g) => hubTargets.has(`/guides/${g.slug}/`)),
   );
 
-  // Centre-of-case CPU/GPU temperature HUD layout (pure helper used by the canvas renderer)
+  // CPU/GPU temperature HUD layout: in the band ABOVE the case (pure helper used by the canvas renderer)
   const hudLayouts = [760, 420, 340].map((w) => {
     const l = computeCanvasLayout(w, 447.5 / 446.4);
-    const fontPx = Math.max(12, Math.min(23, Math.round(l.caseH * 0.036)));
-    return { l, hud: tempHudLayout(l, 130, 130, fontPx) };
+    return { l, hud: tempHudLayout(l, 130, 130, 19) };
   });
   check(
-    'CPU/GPU temperature HUD is centred on the exact centre of the case at desktop & mobile widths and never spills outside the case',
+    'CPU/GPU temperature HUD sits ABOVE the case: horizontally centred over it, fully inside the top band and clear of the case rectangle at desktop & mobile widths',
     hudLayouts.every(
       ({ l, hud }) =>
         Math.abs(hud.cx - (l.caseX + l.caseW / 2)) < 1e-9 &&
-        Math.abs(hud.cy - (l.caseY + l.caseH / 2)) < 1e-9 &&
         hud.x === hud.cx - hud.w / 2 &&
         hud.y === hud.cy - hud.h / 2 &&
         hud.w === hud.cellW * 2 &&
         hud.x >= l.caseX &&
         hud.x + hud.w <= l.caseX + l.caseW &&
-        hud.h > hud.fontPx &&
-        hud.h < l.caseH * 0.2,
+        hud.y >= 0 &&
+        hud.y + hud.h <= l.caseY - 2 &&
+        hud.cy < l.caseY &&
+        l.cssH === l.caseY + l.caseH + CANVAS_PAD,
     ),
-    hudLayouts.map(({ hud }) => `${Math.round(hud.w)}×${Math.round(hud.h)} @ ${Math.round(hud.cx)},${Math.round(hud.cy)}`).join(' · '),
+    hudLayouts.map(({ l, hud }) => `hud ${Math.round(hud.y)}–${Math.round(hud.y + hud.h)} / case top ${Math.round(l.caseY)}`).join(' · '),
   );
 
   // Every AIO exposes both fan directions, and flipping the radiator bank moves its CFM between intake & exhaust.
@@ -2219,6 +2219,123 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     `exhaust ${Math.round(radExhaust.total_exhaust_cfm)} / intake ${Math.round(radIntake.total_intake_cfm)} CFM`,
   );
   console.log(`    content: ${site.stats.pages} pages · ${locs.length} sitemap URLs · ${totalLinks} internal links · ${GUIDES.length} guides`);
+}
+
+// ===========================================================================
+section('25. Thermal mechanisms & canvas helpers: exhaust recirculation, radiator drag targets');
+{
+  // ---- 25a. Radiator drag targets (legal mounts only) ----
+  const o11 = data.cases.find((c) => c.id === 'lian_li_o11_vision_compact')!;
+  const h6 = data.cases.find((c) => c.id === 'nzxt_h6_flow')!;
+  const north = data.cases.find((c) => c.id === 'fractal_design_north')!;
+  const lf3 = data.coolers.find((c) => c.id === 'arctic_lf3_360')!;
+  const gpu = data.gpus.find((g) => g.id === 'rtx_5080')!;
+  const o11Geo = buildGeometry(o11, lf3, gpu, 'top', false);
+  const o11Targets = buildRadiatorTargets(o11Geo, evaluateRadiatorMounts(o11, lf3 as AioCooler, false));
+  const sideTarget = o11Targets.find((t) => t.zone === 'side')!;
+  const topTarget = o11Targets.find((t) => t.zone === 'top')!;
+  const glassTargets = buildRadiatorTargets(o11Geo, evaluateRadiatorMounts(o11, lf3 as AioCooler, true));
+  const northGeo = buildGeometry(north, lf3, gpu, 'front', false);
+  const northTargets = buildRadiatorTargets(northGeo, evaluateRadiatorMounts(north, lf3 as AioCooler, false));
+  check(
+    'radiator drag targets cover exactly the legal mounts: top/side/bottom on O11 (top excluded in glass-top mode) and only front on North; dropping picks the zone under the pointer and cancels in the middle of the case',
+    o11Targets.map((t) => t.zone).join() === 'top,side,bottom' &&
+      glassTargets.map((t) => t.zone).join() === 'side,bottom' &&
+      northTargets.map((t) => t.zone).join() === 'front' &&
+      o11Targets.every((t) => t.rect.w > 0.1 && t.rect.h > 0.05 && t.center.x > 0 && t.center.x < o11Geo.aspect + 0.05) &&
+      nearestRadiatorTarget(o11Targets, topTarget.center.x, topTarget.center.y, 0.1)?.zone === 'top' &&
+      nearestRadiatorTarget(o11Targets, sideTarget.center.x, sideTarget.center.y, 0.1)?.zone === 'side' &&
+      nearestRadiatorTarget(o11Targets, 0.5, 0.5, 0.1) === null,
+    `O11: ${o11Targets.map((t) => t.zone).join('/')} · glass: ${glassTargets.map((t) => t.zone).join('/')} · North: ${northTargets.map((t) => t.zone).join('/')}`,
+  );
+
+  // ---- 25b. Exhaust recirculation geometry weights ----
+  const slotOf = (c: PcCase, id: string) => c.fan_slots.find((s) => s.id === id)!;
+  const o11Aspect = o11.dimensions_mm.depth / o11.dimensions_mm.height;
+  const h6Aspect = h6.dimensions_mm.depth / h6.dimensions_mm.height;
+  const wTopAdj = exhaustRecircWeight(slotOf(o11, 'top_2'), slotOf(o11, 'top_1'), o11Aspect, o11.dimensions_mm.height);
+  const wRearPair = exhaustRecircWeight(slotOf(o11, 'rear_1'), slotOf(o11, 'rear_2'), o11Aspect, o11.dimensions_mm.height);
+  const wCorner = exhaustRecircWeight(slotOf(o11, 'top_1'), slotOf(o11, 'rear_1'), o11Aspect, o11.dimensions_mm.height);
+  const wH6Corner = exhaustRecircWeight(slotOf(h6, 'top_3'), slotOf(h6, 'front_1'), h6Aspect, h6.dimensions_mm.height);
+  const wSideCross = exhaustRecircWeight(slotOf(o11, 'top_3'), slotOf(o11, 'side_1'), o11Aspect, o11.dimensions_mm.height);
+  const wOpposite = exhaustRecircWeight(slotOf(h6, 'rear_1'), slotOf(h6, 'front_1'), h6Aspect, h6.dimensions_mm.height);
+  const wFar = exhaustRecircWeight(slotOf(o11, 'top_1'), slotOf(o11, 'side_3'), o11Aspect, o11.dimensions_mm.height);
+  check(
+    'exhaust recirculation coupling: adjacent same-panel vents are strong (top_2↔top_1, rear_1↔rear_2), in-plane corner vents are weaker (top_1↔rear_1, H6 top_3↔front_1), while opposite faces / side↔top / far vents stay at zero',
+    wTopAdj > 0.6 && wTopAdj < 0.68 &&
+      wRearPair > 0.7 &&
+      wCorner > 0.15 && wCorner < 0.3 &&
+      wH6Corner > 0.45 && wH6Corner < 0.6 &&
+      wSideCross === 0 && wOpposite === 0 && wFar === 0,
+    `top_2→top_1 ${wTopAdj.toFixed(2)} · rear_1→rear_2 ${wRearPair.toFixed(2)} · top_1→rear_1 ${wCorner.toFixed(2)} · H6 top_3→front_1 ${wH6Corner.toFixed(2)}`,
+  );
+
+  // ---- 25c. Hot exhaust pulled back in by a nearby intake fan ----
+  const airCfg = changeCooler(createDefaultConfig(data), data, 'noctua_nh_d15_g2');
+  const topOff = { ...airCfg.fans, top_3: { state: 'none' as const, rpm_pct: 0 } };
+  const recircCfg = sanitizeConfig(
+    { ...airCfg, fans: { ...topOff, top_1: { state: 'intake', rpm_pct: 65 }, top_2: { state: 'exhaust', rpm_pct: 65 } } },
+    data,
+  );
+  const recircT = computeThermal({ ...resolveBuild(data, recircCfg), config: recircCfg });
+  const cleanCfg = sanitizeConfig(
+    { ...airCfg, fans: { ...topOff, top_1: { state: 'none', rpm_pct: 0 }, top_2: { state: 'exhaust', rpm_pct: 65 } } },
+    data,
+  );
+  const cleanT = computeThermal({ ...resolveBuild(data, cleanCfg), config: cleanCfg });
+  const exhaustCfg = sanitizeConfig(
+    { ...airCfg, fans: { ...topOff, top_1: { state: 'exhaust', rpm_pct: 65 }, top_2: { state: 'exhaust', rpm_pct: 65 } } },
+    data,
+  );
+  const exhaustT = computeThermal({ ...resolveBuild(data, exhaustCfg), config: exhaustCfg });
+  const recircDiag = recircT.diagnostics.find((d) => d.code === 'diag.exhaust_recirc');
+  const strongCfg = sanitizeConfig(
+    {
+      ...airCfg,
+      gpuId: 'rtx_5090',
+      cpuId: 'amd_9800x3d',
+      load: 'stress',
+      fans: { ...topOff, top_1: { state: 'intake', rpm_pct: 100 }, top_2: { state: 'exhaust', rpm_pct: 100 } },
+    },
+    data,
+  );
+  const strongT = computeThermal({ ...resolveBuild(data, strongCfg), config: strongCfg });
+  check(
+    'hot exhaust recirculation: an intake fan beside an exhaust fan gains real intake heat (top_2→top_1), warns at ≥ 0.4 °C, escalates to danger under RTX 5090 stress, and disappears when the intake is switched off or flipped to exhaust',
+    recircT.exhaust_recirc_rise_c > 1.2 &&
+      recircT.exhaust_recirc_share > 0.05 &&
+      recircT.exhaust_recirc_cfm > 5 &&
+      recircT.exhaust_recirc_pairs.some((p) => p.exhaust_slot_id === 'top_2' && p.intake_slot_id === 'top_1') &&
+      recircT.dT_cpu_intake_c > cleanT.dT_cpu_intake_c + 0.4 &&
+      recircT.cpu_temp_c > cleanT.cpu_temp_c + 0.3 &&
+      recircDiag?.severity === 'warn' &&
+      recircDiag.params?.delta === Math.round(recircT.exhaust_recirc_rise_c * 10) / 10 &&
+      cleanT.exhaust_recirc_rise_c === 0 &&
+      cleanT.exhaust_recirc_pairs.length === 0 &&
+      !cleanT.diagnostics.some((d) => d.code === 'diag.exhaust_recirc') &&
+      exhaustT.exhaust_recirc_rise_c === 0 &&
+      Math.abs(exhaustT.cpu_temp_c - cleanT.cpu_temp_c) < 0.05 &&
+      strongT.exhaust_recirc_rise_c > 2.5 &&
+      strongT.diagnostics.some((d) => d.code === 'diag.exhaust_recirc' && d.severity === 'danger'),
+    `recirc +${recircT.exhaust_recirc_rise_c.toFixed(2)} °C · ΔCPU +${(recircT.cpu_temp_c - cleanT.cpu_temp_c).toFixed(2)} °C · stress +${strongT.exhaust_recirc_rise_c.toFixed(2)} °C`,
+  );
+  // Default O11 stays clean (same 55/62/26 °C); the compact H6 Flow top-exhaust / front-intake corner shows mild recirculation.
+  const defT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  const h6Cfg = changeCooler(sanitizeConfig({ ...defaultCfg, caseId: 'nzxt_h6_flow' }, data), data, 'nzxt_kraken_elite_360');
+  const h6T = computeThermal({ ...resolveBuild(data, h6Cfg), config: h6Cfg });
+  check(
+    'exhaust recirculation leaves the default O11 build untouched (0 °C, no pair, no diagnostic, 55/62/26 °C display) while the compact H6 Flow top-exhaust / front-intake corner registers a mild warning',
+    defT.exhaust_recirc_rise_c === 0 &&
+      defT.exhaust_recirc_pairs.length === 0 &&
+      !defT.diagnostics.some((d) => d.code === 'diag.exhaust_recirc') &&
+      Math.round(defT.cpu_temp_c) === 55 &&
+      Math.round(defT.gpu_temp_c) === 62 &&
+      Math.round(defT.case_avg_temp_c) === 26 &&
+      h6T.exhaust_recirc_rise_c > 0.4 &&
+      h6T.exhaust_recirc_pairs.some((p) => p.exhaust_slot_id === 'top_3' && p.intake_slot_id === 'front_1') &&
+      h6T.diagnostics.some((d) => d.code === 'diag.exhaust_recirc' && d.severity === 'warn'),
+    `O11 0 °C · H6 +${h6T.exhaust_recirc_rise_c.toFixed(2)} °C`,
+  );
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

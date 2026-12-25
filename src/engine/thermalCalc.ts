@@ -56,6 +56,58 @@ export const RETENTION_MAX = 0.35;
 export const RAM_WARN_TEMP_C = 60;
 export const RAM_DANGER_TEMP_C = 72;
 
+/**
+ * External exhaust recirculation ("hot air blown out and sucked straight back in"):
+ * an exhaust fan and an intake fan close together on the outside of the case exchange air.
+ * - Same-panel vents: weight ramps from 1 at ≤ RECIRC_SAME_CORE_MM to 0 at ≥ RECIRC_SAME_REACH_MM.
+ * - Around an in-plane corner (top/bottom/front/rear panels only): same idea with a longer ramp
+ *   scaled by RECIRC_CORNER_FACTOR, because the plume has to turn the corner.
+ * - Side-panel (z-plane) vents never pair across panels: the 2D slice does not model the outside
+ *   of the side panel. Opposite faces (front↔rear, top↔bottom) are far too apart to recirculate.
+ */
+export const RECIRC_SAME_REACH_MM = 160;
+export const RECIRC_SAME_CORE_MM = 85;
+export const RECIRC_CORNER_REACH_MM = 160;
+export const RECIRC_CORNER_CORE_MM = 90;
+export const RECIRC_CORNER_FACTOR = 0.7;
+/** At most this share of an intake fan's air can be recirculated exhaust, and the rise is capped. */
+export const RECIRC_MAX_INTAKE_SHARE = 0.65;
+export const RECIRC_MAX_RISE_C = 12;
+/** Intake-air temperature-rise thresholds (°C) for the exhaust-recirculation diagnostic. */
+export const EXHAUST_RECIRC_WARN_C = 0.4;
+export const EXHAUST_RECIRC_DANGER_C = 2.5;
+
+const OPPOSITE_FAN_ZONES: ReadonlyArray<readonly [FanZone, FanZone]> = [
+  ['front', 'rear'],
+  ['top', 'bottom'],
+];
+
+/**
+ * Geometric coupling weight (0–1) for an exhaust vent and an intake vent. 0 means the two
+ * openings are too far apart (or on faces that cannot share outside air).
+ */
+export function exhaustRecircWeight(
+  exhaust: { zone: FanZone; pos: { x: number; y: number } },
+  intake: { zone: FanZone; pos: { x: number; y: number } },
+  aspect: number,
+  heightMm: number,
+): number {
+  const sameZone = exhaust.zone === intake.zone;
+  if (!sameZone) {
+    if (exhaust.zone === 'side' || intake.zone === 'side') return 0;
+    if (OPPOSITE_FAN_ZONES.some(([a, b]) => (exhaust.zone === a && intake.zone === b) || (exhaust.zone === b && intake.zone === a))) {
+      return 0;
+    }
+  }
+  const dx = (exhaust.pos.x - intake.pos.x) * aspect * heightMm;
+  const dy = (exhaust.pos.y - intake.pos.y) * heightMm;
+  const d = Math.hypot(dx, dy);
+  if (sameZone) {
+    return clamp((RECIRC_SAME_REACH_MM - d) / (RECIRC_SAME_REACH_MM - RECIRC_SAME_CORE_MM), 0, 1);
+  }
+  return RECIRC_CORNER_FACTOR * clamp((RECIRC_CORNER_REACH_MM - d) / (RECIRC_CORNER_REACH_MM - RECIRC_CORNER_CORE_MM), 0, 1);
+}
+
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 const round0 = (v: number): number => Math.round(v);
@@ -405,7 +457,95 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     return q;
   };
 
-  const solveZones = (q: number[]): number[] => {
+  // -------------------------------------------------------------------------
+  // 6b. External exhaust recirculation: hot air blown out of the case is pulled
+  //     straight back in by nearby intake fans.
+  //     - Each exhaust → intake vent pair has a geometric coupling weight w.
+  //     - The intake fan's recirculated share is min(cap, Σ w·min(CFM_e, CFM_i)) / CFM_i.
+  //     - Exhaust air temperature rise = source-zone rise (+ CPU heat carried by an exhaust radiator).
+  //     - The warmed intake air is injected as extra heat into the zone that intake blows into.
+  //     - Because exhaust temperatures depend on zone temperatures, the solve iterates.
+  // -------------------------------------------------------------------------
+  const activeIntakes = fans.filter((f) => !f.disabled && f.state === 'intake' && f.effective_cfm > 0.01);
+  const activeExhausts = fans.filter((f) => !f.disabled && f.state === 'exhaust' && f.effective_cfm > 0.01);
+  const recircPairs: Array<{ e: FanCalc; i: FanCalc; w: number }> = [];
+  if (activeIntakes.length > 0 && activeExhausts.length > 0) {
+    for (const e of activeExhausts) {
+      for (const i of activeIntakes) {
+        const w = exhaustRecircWeight(e.slot, i.slot, aspect, pcCase.dimensions_mm.height);
+        if (w > 0.001) recircPairs.push({ e, i, w });
+      }
+    }
+  }
+  interface ExhaustRecircState {
+    /** Extra heat injected into each zone from recirculated intake air (°C·CFM). */
+    zoneHeat: number[];
+    /** Temperature rise (°C) of each intake fan's incoming air caused by recirculated exhaust. */
+    riseByIntake: Map<string, number>;
+    /** Recirculated exhaust airflow (CFM) drawn in by each intake fan. */
+    cfmByIntake: Map<string, number>;
+    pairs: ThermalResult['exhaust_recirc_pairs'];
+  }
+  const computeExhaustRecirc = (tauNow: number[]): ExhaustRecircState => {
+    const zoneHeat = [0, 0, 0, 0];
+    const riseByIntake = new Map<string, number>();
+    const cfmByIntake = new Map<string, number>();
+    const pairs: ThermalResult['exhaust_recirc_pairs'] = [];
+    if (recircPairs.length === 0) return { zoneHeat, riseByIntake, cfmByIntake, pairs };
+
+    // Temperature rise of the air each exhaust fan throws out (above ambient).
+    const exhaustRise = new Map<string, number>();
+    for (const e of activeExhausts) {
+      const ze = fanSlotZone(e.slot.zone, e.slot.pos.y);
+      let rise = tauNow[ze];
+      if (e.is_radiator && aioExhaust && radiatorCfm > 0.01) {
+        // An exhaust radiator adds the CPU heat it removes to the air leaving the case.
+        rise += powerCpu / (AIR_HEAT_CAPACITY_W_PER_CFM_K * radiatorCfm);
+      }
+      exhaustRise.set(e.slot.id, Math.max(0, rise));
+    }
+
+    const byIntake = new Map<string, Array<{ e: FanCalc; i: FanCalc; w: number }>>();
+    for (const p of recircPairs) {
+      const list = byIntake.get(p.i.slot.id) ?? [];
+      list.push(p);
+      byIntake.set(p.i.slot.id, list);
+    }
+    for (const i of activeIntakes) {
+      const list = byIntake.get(i.slot.id);
+      if (!list || list.length === 0) continue;
+      let qSum = 0;
+      let qRiseSum = 0;
+      for (const { e, w } of list) {
+        const q = w * Math.min(e.effective_cfm, i.effective_cfm);
+        qSum += q;
+        qRiseSum += q * (exhaustRise.get(e.slot.id) ?? 0);
+      }
+      if (qSum <= 1e-9) continue;
+      const recircCfm = Math.min(RECIRC_MAX_INTAKE_SHARE * i.effective_cfm, qSum);
+      const share = recircCfm / i.effective_cfm;
+      const rise = Math.min(RECIRC_MAX_RISE_C, share * (qRiseSum / qSum));
+      if (rise <= 1e-9) continue;
+      riseByIntake.set(i.slot.id, rise);
+      cfmByIntake.set(i.slot.id, recircCfm);
+      zoneHeat[fanSlotZone(i.slot.zone, i.slot.pos.y)] += i.effective_cfm * derate * rise;
+      for (const { e, w } of list) {
+        const eRise = exhaustRise.get(e.slot.id) ?? 0;
+        pairs.push({
+          exhaust_slot_id: e.slot.id,
+          intake_slot_id: i.slot.id,
+          weight: w,
+          exhaust_rise_c: eRise,
+          intake_rise_c: Math.min(RECIRC_MAX_RISE_C, share * eRise),
+        });
+      }
+    }
+    // Strongest coupling first (weight × exhaust temperature rise).
+    pairs.sort((a, b) => b.weight * b.exhaust_rise_c - a.weight * a.exhaust_rise_c || b.weight - a.weight);
+    return { zoneHeat, riseByIntake, cfmByIntake, pairs };
+  };
+
+  const solveZones = (q: number[], extraHeat: number[] = [0, 0, 0, 0]): number[] => {
     // Signed upward flow across each boundary: f[0] bottom→gpu, f[1] gpu→cpu, f[2] cpu→top,
     // f[3] top↔outside (positive = leaks out, negative = ambient leak-in).
     const f = [0, 0, 0, 0];
@@ -444,16 +584,47 @@ export function computeThermal(input: ThermalInput): ThermalResult {
       }
     }
     if (f[3] > 0) A[Z_TOP][Z_TOP] += f[3];
-    const rhs = q.map((v) => v / AIR_HEAT_CAPACITY_W_PER_CFM_K);
+    const rhs = q.map((v, idx) => v / AIR_HEAT_CAPACITY_W_PER_CFM_K + extraHeat[idx]);
     const tau = solveLinear(A, rhs);
     return tau.map((v) => clamp(Number.isFinite(v) ? v : 0, 0, 90));
   };
 
-  const tau = solveZones(buildZoneHeat(true, true));
-  const tauNoPlume = solveZones(buildZoneHeat(false, true));
-  const tauNoCpu = solveZones(buildZoneHeat(true, false));
+  const baseZoneHeat = buildZoneHeat(true, true);
+  // Fixed-point iteration: zone temperatures ↔ exhaust temperatures ↔ recirculated intake heat.
+  let exhaustRecirc = computeExhaustRecirc([0, 0, 0, 0]);
+  let tau = solveZones(baseZoneHeat, exhaustRecirc.zoneHeat);
+  for (let iter = 0; iter < 4; iter++) {
+    exhaustRecirc = computeExhaustRecirc(tau);
+    tau = solveZones(baseZoneHeat, exhaustRecirc.zoneHeat);
+  }
+  // Decomposition runs reuse the converged recirculation heat so plume / CPU-dump deltas stay clean.
+  const tauNoPlume = solveZones(buildZoneHeat(false, true), exhaustRecirc.zoneHeat);
+  const tauNoCpu = solveZones(buildZoneHeat(true, false), exhaustRecirc.zoneHeat);
   const meanZoneRise = (tau[0] + tau[1] + tau[2] + tau[3]) / 4;
   const dTBulk = meanZoneRise;
+
+  // ---- Exhaust recirculation summary numbers ----
+  // Rise = the worst-affected intake fan; share = recirculated CFM over total intake CFM.
+  let exhaustRecircCfm = 0;
+  let exhaustRecircRise = 0;
+  for (const i of activeIntakes) {
+    exhaustRecircCfm += exhaustRecirc.cfmByIntake.get(i.slot.id) ?? 0;
+    exhaustRecircRise = Math.max(exhaustRecircRise, exhaustRecirc.riseByIntake.get(i.slot.id) ?? 0);
+  }
+  const exhaustRecircShare = totalIntake > 0.01 ? Math.min(1, exhaustRecircCfm / totalIntake) : 0;
+
+  // Intake radiators pull outside air through their bound fans; any recirculated share warms that intake air.
+  let boundIntakeRecirc = 0;
+  if (isAio && aioIntake && boundFans.length > 0) {
+    let cfmSum = 0;
+    let riseSum = 0;
+    for (const f of boundFans) {
+      if (f.state !== 'intake' || f.effective_cfm <= 0.01) continue;
+      cfmSum += f.effective_cfm;
+      riseSum += f.effective_cfm * (exhaustRecirc.riseByIntake.get(f.slot.id) ?? 0);
+    }
+    boundIntakeRecirc = cfmSum > 0.01 ? riseSum / cfmSum : 0;
+  }
 
   // ---- Intake temperature rises (above ambient) from the solved zones ----
   let rawCpuIntake: number;
@@ -465,8 +636,8 @@ export function computeThermal(input: ThermalInput): ThermalResult {
       rawCpuIntake = (rearIntakeRpmShare > 0.01 ? 0.25 : 0.38) * tau[Z_CPU];
     }
   } else if (aioIntake) {
-    // External air pulled through the radiator → CPU intake ≈ ambient.
-    rawCpuIntake = 0.02 * meanZoneRise;
+    // External air pulled through the radiator → CPU intake ≈ ambient (+ any recirculated exhaust).
+    rawCpuIntake = 0.02 * meanZoneRise + boundIntakeRecirc;
   } else if (!boundOption) {
     // No radiator mounted: pump block only.
     rawCpuIntake = 0.5 * tau[Z_CPU];
@@ -479,7 +650,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   // Same formula for the decomposition runs (GPU flow-through effect, CPU-dump effect)
   let rawCpuNoPlume: number;
   if (isAir) rawCpuNoPlume = (airR2L ? 1 : rearIntakeRpmShare > 0.01 ? 0.25 : 0.38) * tauNoPlume[Z_CPU];
-  else if (aioIntake) rawCpuNoPlume = 0.02 * ((tauNoPlume[0] + tauNoPlume[1] + tauNoPlume[2] + tauNoPlume[3]) / 4);
+  else if (aioIntake) rawCpuNoPlume = 0.02 * ((tauNoPlume[0] + tauNoPlume[1] + tauNoPlume[2] + tauNoPlume[3]) / 4) + boundIntakeRecirc;
   else if (!boundOption) rawCpuNoPlume = 0.5 * tauNoPlume[Z_CPU];
   else rawCpuNoPlume = tauNoPlume[radiatorZoneIdx];
 
@@ -569,6 +740,14 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     } else {
       push('diag.heat_retention', 'warn', { pct, delta });
     }
+  }
+
+  // External exhaust recirculation: hot air leaving an exhaust vent gets pulled back in by a nearby intake fan.
+  if (exhaustRecircRise >= EXHAUST_RECIRC_WARN_C) {
+    push('diag.exhaust_recirc', exhaustRecircRise >= EXHAUST_RECIRC_DANGER_C ? 'danger' : 'warn', {
+      delta: round1(exhaustRecircRise),
+      share: round0(exhaustRecircShare * 100),
+    });
   }
 
   if (gpuPlumeToCpu >= 2.0 && powerGpu >= 180) {
@@ -676,6 +855,10 @@ export function computeThermal(input: ThermalInput): ThermalResult {
       stagnation: rStagnation,
     },
     retention_extra_c: retentionExtra,
+    exhaust_recirc_rise_c: exhaustRecircRise,
+    exhaust_recirc_share: exhaustRecircShare,
+    exhaust_recirc_cfm: exhaustRecircCfm,
+    exhaust_recirc_pairs: exhaustRecirc.pairs,
     zone_rises_c: {
       top: tau[Z_TOP],
       cpu: tau[Z_CPU],

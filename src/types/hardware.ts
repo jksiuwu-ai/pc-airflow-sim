@@ -353,6 +353,24 @@ export interface ThermalResult {
   };
   /** Extra intake temperature rise caused by heat retention (°C, max of CPU / GPU intake). */
   retention_extra_c: number;
+  // External exhaust recirculation (hot exhaust air pulled straight back in by nearby intake fans)
+  /** Temperature rise (°C) on the worst-affected intake fan caused by recirculated exhaust air. */
+  exhaust_recirc_rise_c: number;
+  /** Share (0–1) of total intake airflow that is recirculated exhaust air. */
+  exhaust_recirc_share: number;
+  /** Recirculated exhaust airflow (CFM). */
+  exhaust_recirc_cfm: number;
+  /** Exhaust → intake vent pairs driving the recirculation, strongest first. */
+  exhaust_recirc_pairs: Array<{
+    exhaust_slot_id: string;
+    intake_slot_id: string;
+    /** 0–1 geometric proximity weight. */
+    weight: number;
+    /** Temperature rise (°C) of that exhaust stream above ambient. */
+    exhaust_rise_c: number;
+    /** Temperature rise (°C) this pair contributes to the intake fan's incoming air. */
+    intake_rise_c: number;
+  }>;
   /** Solved air-zone temperature rises above ambient (°C). */
   zone_rises_c: {
     top: number;

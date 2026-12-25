@@ -5,10 +5,11 @@ import type {
   Gpu,
   Locale,
   PcCase,
+  RadiatorZone,
   SimConfig,
   ThermalResult,
 } from '../../types/hardware';
-import type { FanVisual, Geometry, HitTarget, Rect as SimRect } from '../../engine/geometry';
+import type { FanVisual, Geometry, HitTarget, RadiatorTarget, Rect as SimRect } from '../../engine/geometry';
 import type { AirflowSimulation, FlowField } from '../../engine/airflowSim';
 import { fanFlowDirection, heatColor, sampleFlow } from '../../engine/airflowSim';
 import { fanLabel, shortName, translate } from '../../i18n/translations';
@@ -25,6 +26,8 @@ export interface CanvasLayout {
 }
 
 export const CANVAS_PAD = 10;
+/** Band above the case reserved for the CPU/GPU temperature HUD. */
+export const CANVAS_TOP_BAND = 54;
 
 export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout {
   const width = Math.max(120, cssW);
@@ -32,9 +35,9 @@ export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout 
   const caseH = caseW / aspect;
   return {
     cssW: width,
-    cssH: caseH + CANVAS_PAD * 2,
+    cssH: caseH + CANVAS_PAD * 2 + CANVAS_TOP_BAND,
     caseX: CANVAS_PAD,
-    caseY: CANVAS_PAD,
+    caseY: CANVAS_PAD + CANVAS_TOP_BAND,
     caseW,
     caseH,
     scale: caseH,
@@ -54,6 +57,12 @@ export interface RenderScene {
   hovered: HitTarget;
   showHeatmap: boolean;
   showVectors: boolean;
+  /** Available AIO radiator mount zones (targets shown while dragging the radiator). */
+  radiatorTargets: RadiatorTarget[];
+  /** Mount zone currently under the pointer during a radiator drag. */
+  dragTargetZone: RadiatorZone | null;
+  /** True while an AIO radiator (plate or bound fan) is being dragged. */
+  draggingRadiator: boolean;
 }
 
 const FONT_SANS = 'Inter, "Segoe UI", system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif';
@@ -1223,10 +1232,10 @@ export interface TempHudLayout {
 }
 
 /**
- * Pure layout helper for the CPU/GPU temperature HUD drawn in the centre of the case.
+ * Pure layout helper for the CPU/GPU temperature HUD drawn in the band ABOVE the case.
  * `cpuEntryW` / `gpuEntryW` are measured entry widths (dot + gap + text, in px) at `fontPx`.
- * The HUD is always symmetric around the exact centre of the case rectangle and shrinks
- * (via `cellW`) so it never spills outside narrow canvases.
+ * The HUD is centred horizontally over the case, sits fully above the case rectangle (inside the
+ * top band) and shrinks (via `cellW`) so it never spills outside narrow canvases.
  */
 export function tempHudLayout(l: CanvasLayout, cpuEntryW: number, gpuEntryW: number, fontPx: number): TempHudLayout {
   const padX = Math.round(fontPx * 0.65);
@@ -1238,7 +1247,7 @@ export function tempHudLayout(l: CanvasLayout, cpuEntryW: number, gpuEntryW: num
   const w = cellW * 2;
   const h = Math.round(fontPx * 2.15);
   const cx = l.caseX + l.caseW / 2;
-  const cy = l.caseY + l.caseH / 2;
+  const cy = CANVAS_PAD + CANVAS_TOP_BAND / 2;
   return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy, fontPx, padX, dividerGap, cellW };
 }
 
@@ -1251,8 +1260,8 @@ function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rend
   const cpuDot = cpuAccent === '#e2e8f0' ? COL.intake : cpuAccent;
   const gpuDot = gpuAccent === '#e2e8f0' ? COL.exhaust : gpuAccent;
 
-  // Largest readable size that still fits the case width (phones pick a smaller size).
-  const maxFont = Math.max(12, Math.min(23, Math.round(l.caseH * 0.036)));
+  // Largest readable size that fits the case width (narrow phones shrink a step or two).
+  const maxFont = 19;
   let fontPx = maxFont;
   let entryCpu = 0;
   let entryGpu = 0;
@@ -1313,6 +1322,73 @@ function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rend
   drawEntry(cpuText, entryCpu, hud.cx - hud.cellW / 2, cpuAccent, cpuDot);
   drawEntry(gpuText, entryGpu, hud.cx + hud.cellW / 2, gpuAccent, gpuDot);
   ctx.restore();
+}
+
+/**
+ * While an AIO radiator is being dragged, outline every legal mount zone, highlight the zone
+ * under the pointer and show a zone label so it is obvious where the radiator will land.
+ */
+function drawRadiatorDragHints(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  if (!scene.draggingRadiator || scene.geo.cooler.kind !== 'aio') return;
+  const { radiatorTargets, dragTargetZone, config, locale } = scene;
+  for (const t of radiatorTargets) {
+    const r = pxRect(l, t.rect);
+    const isTarget = t.zone === dragTargetZone;
+    const isCurrent = t.zone === config.aioZone;
+    const highlight = isTarget && !isCurrent;
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 10);
+    if (highlight) {
+      ctx.fillStyle = 'rgba(167,139,250,0.2)';
+      ctx.fill();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(196,181,253,0.95)';
+      ctx.lineWidth = 2.2;
+      ctx.shadowColor = 'rgba(167,139,250,0.65)';
+      ctx.shadowBlur = 14;
+    } else if (isTarget && isCurrent) {
+      ctx.fillStyle = 'rgba(148,163,184,0.08)';
+      ctx.fill();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(203,213,225,0.8)';
+      ctx.lineWidth = 1.6;
+    } else {
+      ctx.fillStyle = 'rgba(167,139,250,0.05)';
+      ctx.fill();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = isCurrent ? 'rgba(167,139,250,0.32)' : 'rgba(167,139,250,0.62)';
+      ctx.lineWidth = 1.4;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    const label = translate(locale, 'zone.' + t.zone);
+    const pillH = highlight ? 24 : 20;
+    const pillY = Math.max(l.caseY + 4, Math.min(l.caseY + l.caseH - pillH - 4, r.y + r.h / 2 - pillH / 2));
+    drawPill(ctx, r.x + r.w / 2, pillY, label, {
+      align: 'center',
+      bg: highlight ? 'rgba(76,29,149,0.95)' : 'rgba(4,9,20,0.86)',
+      border: highlight ? 'rgba(196,181,253,0.95)' : 'rgba(167,139,250,0.45)',
+      color: highlight ? '#f5f3ff' : 'rgba(221,214,254,0.9)',
+      font: `700 ${highlight ? 12 : 10.5}px ${FONT_SANS}`,
+      h: pillH,
+    });
+    ctx.restore();
+  }
+  // Short instruction near the bottom of the case while dragging.
+  const hint =
+    dragTargetZone && dragTargetZone !== config.aioZone
+      ? translate(locale, 'aio.dragDrop', { zone: translate(locale, 'zone.' + dragTargetZone) })
+      : translate(locale, 'aio.dragCurrent');
+  drawPill(ctx, l.caseX + l.caseW / 2, l.caseY + l.caseH - 30, hint, {
+    align: 'center',
+    bg: 'rgba(4,9,20,0.9)',
+    border: 'rgba(148,163,184,0.4)',
+    color: 'rgba(226,232,240,0.92)',
+    font: `600 10.5px ${FONT_SANS}`,
+    h: 21,
+  });
 }
 
 function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
@@ -1463,5 +1539,6 @@ export function drawScene(
     if (fc) drawFanLabels(ctx, l, scene, vis, fc);
   }
   drawFanHighlights(ctx, l, geo, scene.selectedFanId, hovered);
+  drawRadiatorDragHints(ctx, l, scene);
   drawBadges(ctx, l, scene);
 }

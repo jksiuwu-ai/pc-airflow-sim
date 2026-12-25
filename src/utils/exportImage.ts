@@ -420,7 +420,11 @@ export function renderDiagnosticCard(input: ExportCardInput): HTMLCanvasElement 
     thermal.recirculation_ratio >= 0.01
       ? ` · ${t('export.retention', { pct: Math.round(thermal.recirculation_ratio * 100) })}`
       : '';
-  const secondLine = `${secondLineBase} · ${t('advice.dust')} ${t('dust.level.' + thermal.dust_level)} ${thermal.dust_index}/100${retentionPart}`;
+  const exhaustRecircPart =
+    thermal.exhaust_recirc_rise_c >= 0.05
+      ? ` · ${t('export.exhaustRecirc', { delta: formatNumber(thermal.exhaust_recirc_rise_c, 1) })}`
+      : '';
+  const secondLine = `${secondLineBase} · ${t('advice.dust')} ${t('dust.level.' + thermal.dust_level)} ${thermal.dust_index}/100${retentionPart}${exhaustRecircPart}`;
   ctx.font = `500 13px ${FONT}`;
   ctx.fillStyle = breakdownParts.length > 0 ? 'rgba(251,191,36,0.9)' : 'rgba(148,163,184,0.9)';
   ctx.fillText(fitText(ctx, secondLine, RW - 30), RX + 15, boxY + 50);

@@ -483,12 +483,14 @@ export default function App() {
       thermal={thermal}
       locale={locale}
       selectedFanId={selectedFanId}
+      mountOptions={mountOptions}
       onSelectFan={setSelectedFanId}
       onCycleFan={handleCycleFan}
       onSetFanState={handleSetFanState}
       onSetFanRpm={handleSetFanRpm}
       onSetAioRpm={handleAioRpmChange}
       onSetAioFanMode={handleAioFanModeChange}
+      onAioZoneChange={handleAioZoneChange}
       onToggleAirDirection={handleToggleAirDirection}
       onResetFans={handleResetFans}
     />
