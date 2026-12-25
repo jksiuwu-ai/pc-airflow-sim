@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 // Engine verification suite (`npm run verify`) — pure Node, no browser needed.
 import {
   getCase,
@@ -57,6 +57,10 @@ import {
 } from '../src/config/monetization';
 import { ADS_CONSENT_KEY, clearAdsConsent, readAdsConsent, writeAdsConsent } from '../src/utils/consent';
 import { loadAdsenseScript, requestAdsenseFill, resetAdsenseLoaderForTests } from '../src/utils/ads';
+import { generateSite } from './content/generate';
+import { stripHtml, type HubKind } from './content/html';
+import { GUIDES } from './content/guides';
+import { evaluateRadiatorMounts } from '../src/engine/compatibility';
 
 let passed = 0;
 function check(name: string, cond: boolean): void {
@@ -1802,6 +1806,289 @@ section('23. Monetization slots: affiliate offers, consent-gated AdSense, house 
     !!adsLineMatch && (!pubIdMatch || adsLineMatch[1] === `pub-${pubIdMatch[1]}`),
     adsLineMatch ? `${adsLineMatch[1]} · ADSENSE_CLIENT ${pubIdMatch ? 'matched' : 'not set yet (review pending)'}` : 'ads.txt missing/invalid',
   );
+}
+
+// ===========================================================================
+section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hreflang, link mesh & sitemap');
+{
+  const site = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
+  const pages = new Map(site.pages.map((p) => [p.path, p]));
+
+  // ---- 24a. Coverage ----
+  const expected = new Set<string>();
+  for (const c of data.cases) {
+    expected.add(`/cases/${c.id}/`);
+    expected.add(`/en/cases/${c.id}/`);
+  }
+  for (const c of data.coolers) {
+    expected.add(`/coolers/${c.id}/`);
+    expected.add(`/en/coolers/${c.id}/`);
+  }
+  for (const c of data.cpus) {
+    expected.add(`/cpus/${c.id}/`);
+    expected.add(`/en/cpus/${c.id}/`);
+  }
+  for (const g of data.gpus) {
+    expected.add(`/gpus/${g.id}/`);
+    expected.add(`/en/gpus/${g.id}/`);
+  }
+  for (const g of GUIDES) {
+    expected.add(`/guides/${g.slug}/`);
+    expected.add(`/en/guides/${g.slug}/`);
+  }
+  for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus']) {
+    expected.add(`/${h}/`);
+    expected.add(`/en/${h}/`);
+  }
+  expected.add('/en/');
+  const missingPaths = [...expected].filter((p) => !pages.has(p));
+  check(
+    'generator emits 187 pages: 160 hardware + 16 guide + 11 hub/landing, covering every case, cooler, CPU, GPU and guide in both languages',
+    site.pages.length === 187 && site.stats.items === 160 && site.stats.guides === GUIDES.length * 2 && GUIDES.length >= 8 && expected.size === 187 && missingPaths.length === 0,
+    `${site.pages.length} pages · ${GUIDES.length} guides · missing=${missingPaths.length}`,
+  );
+  check(
+    'page paths are unique, lowercase and end with a slash (clean canonical URLs)',
+    new Set(site.pages.map((p) => p.path)).size === site.pages.length &&
+      site.pages.every((p) => p.path.startsWith('/') && p.path.endsWith('/') && !p.path.includes('//') && p.path === p.path.toLowerCase()),
+  );
+
+  // ---- 24b. Head / SEO / hreflang for every page ----
+  const seoIssues: string[] = [];
+  const titlesByLocale = new Map<string, Set<string>>();
+  const descsByLocale = new Map<string, Set<string>>();
+  for (const page of site.pages) {
+    const h = page.html;
+    const wantLang = page.locale === 'en' ? 'en' : 'zh-HK';
+    if (!h.includes(`<html lang="${wantLang}">`)) seoIssues.push(`${page.path}: lang`);
+    const title = (h.match(/<title>([^<]*)<\/title>/) || [])[1] ?? '';
+    const desc = (h.match(/<meta name="description" content="([^"]*)"/) || [])[1] ?? '';
+    if (title.length < 15 || desc.length < 30 || desc.length > 220) seoIssues.push(`${page.path}: title/desc length`);
+    const canonical = (h.match(/<link rel="canonical" href="([^"]+)"/) || [])[1];
+    if (canonical !== `${SITE_URL}${page.path}`) seoIssues.push(`${page.path}: canonical`);
+    const zhAlt = (h.match(/<link rel="alternate" hreflang="zh-HK" href="([^"]+)"/) || [])[1] ?? '';
+    const enAlt = (h.match(/<link rel="alternate" hreflang="en" href="([^"]+)"/) || [])[1] ?? '';
+    const xDef = (h.match(/<link rel="alternate" hreflang="x-default" href="([^"]+)"/) || [])[1] ?? '';
+    const myZh = page.locale === 'en' ? zhAlt.replace(SITE_URL, '') : page.path;
+    const myEn = page.locale === 'en' ? page.path : enAlt.replace(SITE_URL, '');
+    const zhExists = myZh === '/' || pages.has(myZh);
+    const enExists = pages.has(myEn);
+    if (!zhExists || !enExists || xDef !== zhAlt) seoIssues.push(`${page.path}: hreflang targets`);
+    const altPage = pages.get(page.locale === 'en' ? myZh : myEn);
+    if (altPage) {
+      // The alternate-language page must point back to this page with its own hreflang (reciprocal).
+      const backUrl = `${SITE_URL}${page.path}`;
+      if (page.locale === 'zh-HK' && !altPage.html.includes(`hreflang="zh-HK" href="${backUrl}"`)) seoIssues.push(`${page.path}: hreflang not reciprocal`);
+      if (page.locale === 'en' && !altPage.html.includes(`hreflang="en" href="${backUrl}"`)) seoIssues.push(`${page.path}: hreflang not reciprocal`);
+    }
+    if (!h.includes(`rel="canonical" href="${SITE_URL}${page.path}"`) || !h.includes(`property="og:url" content="${SITE_URL}${page.path}"`)) seoIssues.push(`${page.path}: canonical/og:url`);
+    if (!h.includes(`property="og:image" content="${SITE_URL}/og-image.png"`) || !h.includes('name="twitter:card" content="summary_large_image"')) seoIssues.push(`${page.path}: og/twitter`);
+    if (!h.includes('href="/content.css"')) seoIssues.push(`${page.path}: css`);
+    if ((h.match(/<h1[\s>]/g) ?? []).length !== 1) seoIssues.push(`${page.path}: h1 count`);
+    const ldBlocks = [...h.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    if (ldBlocks.length === 0) seoIssues.push(`${page.path}: no json-ld`);
+    for (const m of ldBlocks) {
+      try {
+        const ld = JSON.parse(m[1]);
+        if (ld['@context'] !== 'https://schema.org') seoIssues.push(`${page.path}: ld context`);
+      } catch {
+        seoIssues.push(`${page.path}: ld json`);
+      }
+    }
+    if (/^\/(en\/)?(cases|coolers|cpus|gpus|guides)\/[^/]+\/$/.test(page.path)) {
+      if (!titlesByLocale.has(page.locale)) {
+        titlesByLocale.set(page.locale, new Set());
+        descsByLocale.set(page.locale, new Set());
+      }
+      titlesByLocale.get(page.locale)!.add(title);
+      descsByLocale.get(page.locale)!.add(desc);
+    }
+  }
+  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + GUIDES.length) * 2;
+  const uniqueTitles = (titlesByLocale.get('zh-HK')?.size ?? 0) + (titlesByLocale.get('en')?.size ?? 0);
+  const uniqueDescs = (descsByLocale.get('zh-HK')?.size ?? 0) + (descsByLocale.get('en')?.size ?? 0);
+  check(
+    'every page: correct html lang, title/description lengths, self canonical, reciprocal zh-HK/en/x-default hreflang, OG/Twitter, one h1, /content.css and valid JSON-LD',
+    seoIssues.length === 0,
+    seoIssues.slice(0, 4).join(' | '),
+  );
+  check(
+    'all 176 item + guide pages (88 × 2 languages) have unique titles and unique meta descriptions within each language',
+    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 176,
+    `${uniqueTitles} titles / ${uniqueDescs} descriptions of ${itemGuidePageCount}`,
+  );
+
+  // ---- 24c. Internal link mesh ----
+  const pubDir = resolve(process.cwd(), 'public');
+  const pubFiles = new Set<string>();
+  const walkPub = (dir: string): void => {
+    for (const f of readdirSync(dir)) {
+      const full = resolve(dir, f);
+      if (statSync(full).isDirectory()) walkPub(full);
+      else pubFiles.add('/' + relative(pubDir, full).replace(/\\/g, '/'));
+    }
+  };
+  walkPub(pubDir);
+  const validTargets = new Set<string>([...pages.keys(), '/', ...pubFiles]);
+  let totalLinks = 0;
+  const brokenLinks: string[] = [];
+  const noSimulatorLink: string[] = [];
+  const textArtifacts: string[] = [];
+  for (const page of site.pages) {
+    let hasSim = false;
+    for (const m of page.html.matchAll(/href="([^"]+)"/g)) {
+      const href = m[1];
+      if (/^(https?:|mailto:|#)/.test(href)) continue;
+      totalLinks++;
+      if (/#v=1/.test(href) || href.split('#')[0].split('?')[0] === '/') hasSim = true;
+      const clean = href.split('#')[0].split('?')[0] || '/';
+      if (!validTargets.has(clean)) brokenLinks.push(`${page.path} → ${href}`);
+    }
+    if (!hasSim) noSimulatorLink.push(page.path);
+    if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
+  }
+  check(
+    'internal link mesh: every site-absolute href across all 187 pages resolves to a generated page or a real public asset (0 broken links)',
+    totalLinks > 5000 && brokenLinks.length === 0,
+    `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
+  );
+  check(
+    'every content page links back to the simulator and no page leaks NaN / undefined / [object Object] into visible text',
+    noSimulatorLink.length === 0 && textArtifacts.length === 0,
+    `missingSimulatorLink=${noSimulatorLink.length} · artifacts=${textArtifacts.length}`,
+  );
+
+  // ---- 24d. Hardware item pages: key numbers + decodable simulator deep links ----
+  const bodyProblems: string[] = [];
+  for (const c of data.cases) {
+    const h = pages.get(`/cases/${c.id}/`)!.html;
+    if (!h.includes(`${c.clearances_mm.max_gpu_length} mm`) || !h.includes(`${c.clearances_mm.max_cooler_height} mm`)) bodyProblems.push(`case:${c.id}`);
+  }
+  for (const g of data.gpus) {
+    const h = pages.get(`/gpus/${g.id}/`)!.html;
+    if (!h.includes(`${g.dimensions_mm.length} mm`)) bodyProblems.push(`gpu:${g.id}`);
+  }
+  for (const c of data.cpus) {
+    const h = pages.get(`/cpus/${c.id}/`)!.html;
+    if (!h.includes(c.socket) || !h.includes(`${c.power_w.stress} W`) || !h.includes(`${c.thermal_spec.tj_max_c}°C`)) bodyProblems.push(`cpu:${c.id}`);
+  }
+  for (const c of data.coolers) {
+    const h = pages.get(`/coolers/${c.id}/`)!.html;
+    const res = c.cooling_spec.thermal_resistance_c_per_w.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+    if (!h.includes(`${c.cooling_spec.max_tdp_w} W`) || !h.includes(`${res} °C/W`)) bodyProblems.push(`cooler:${c.id}`);
+  }
+  check(
+    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance)',
+    bodyProblems.length === 0,
+    bodyProblems.slice(0, 6).join(', '),
+  );
+  const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId'; list: Array<{ id: string }> }> = [
+    { kind: 'cases', field: 'caseId', list: data.cases },
+    { kind: 'coolers', field: 'coolerId', list: data.coolers },
+    { kind: 'cpus', field: 'cpuId', list: data.cpus },
+    { kind: 'gpus', field: 'gpuId', list: data.gpus },
+  ];
+  const deepLinkFailures: string[] = [];
+  let deepLinksChecked = 0;
+  let unsafePresets = 0;
+  for (const { kind, field, list } of itemKinds) {
+    for (const item of list) {
+      for (const locale of ['zh-HK', 'en'] as Locale[]) {
+        const path = `${locale === 'en' ? '/en' : ''}/${kind}/${item.id}/`;
+        const page = pages.get(path);
+        if (!page) {
+          deepLinkFailures.push(`${path}: missing`);
+          continue;
+        }
+        const links = [...page.html.matchAll(/href="([^"]*#v=1[^"]*)"/g)].map((m) => m[1]);
+        if (links.length === 0) {
+          deepLinkFailures.push(`${path}: no deep link`);
+          continue;
+        }
+        const primary = links[0];
+        const hashIdx = primary.indexOf('#');
+        const prefix = primary.slice(0, hashIdx);
+        const decoded = decodeShareHash(primary.slice(hashIdx), data);
+        deepLinksChecked++;
+        if (prefix !== (locale === 'en' ? '/?lang=en' : '/') || !decoded || (decoded as unknown as Record<string, string>)[field] !== item.id) {
+          deepLinkFailures.push(`${path}: ${primary.slice(0, 48)}`);
+        }
+        if (decoded && kind === 'cases') {
+          const pc = data.cases.find((c) => c.id === item.id)!;
+          const cooler = data.coolers.find((c) => c.id === decoded.coolerId)!;
+          const gpu = data.gpus.find((g) => g.id === decoded.gpuId)!;
+          const coolerClean =
+            cooler.type === 'air'
+              ? cooler.dimensions_mm.height_z <= pc.clearances_mm.max_cooler_height
+              : evaluateRadiatorMounts(pc, cooler, false).some((o) => o.available && o.over_mm <= 0);
+          if (!coolerClean || gpu.dimensions_mm.length > pc.clearances_mm.max_gpu_length) unsafePresets++;
+        }
+      }
+    }
+  }
+  check(
+    'all 160 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language (?lang=en for /en/)',
+    deepLinksChecked === 160 && deepLinkFailures.length === 0,
+    `${deepLinksChecked} links · failures=${deepLinkFailures.length}${deepLinkFailures.length ? ' ' + deepLinkFailures.slice(0, 3).join(' | ') : ''}`,
+  );
+  check(
+    'case presets are conflict-free: the auto-picked cooler fits the case cleanly and the GPU fits within the length limit for all 20 cases',
+    unsafePresets === 0,
+    `unsafe presets=${unsafePresets}`,
+  );
+
+  // ---- 24e. Guides ----
+  const guideProblems: string[] = [];
+  for (const guide of GUIDES) {
+    if (guide.en.sections.length !== guide['zh-HK'].sections.length || guide.en.faqs.length !== guide['zh-HK'].faqs.length || guide.en.faqs.length < 3) {
+      guideProblems.push(`${guide.slug}: language parity`);
+    }
+    for (const locale of ['zh-HK', 'en'] as Locale[]) {
+      const path = `${locale === 'en' ? '/en' : ''}/guides/${guide.slug}/`;
+      const page = pages.get(path);
+      if (!page) {
+        guideProblems.push(`${path}: missing`);
+        continue;
+      }
+      const article = page.html.slice(page.html.indexOf('<article'), page.html.indexOf('</article>'));
+      const text = stripHtml(article);
+      const minChars = locale === 'en' ? 3000 : 1200;
+      if (text.length < minChars) guideProblems.push(`${path}: only ${text.length} chars`);
+      if (!page.html.includes('"@type":"Article"') || !page.html.includes('"@type":"FAQPage"') || !page.html.includes('"@type":"BreadcrumbList"')) guideProblems.push(`${path}: json-ld types`);
+      if ((page.html.match(/<details>/g) ?? []).length !== guide[locale].faqs.length) guideProblems.push(`${path}: faq count`);
+      const sim = page.html.match(/href="([^"]*#v=1[^"]*)"/);
+      if (!sim || !sim[1].startsWith(locale === 'en' ? '/?lang=en#v=1' : '/#v=1') || !decodeShareHash(sim[1].slice(sim[1].indexOf('#')), data)) {
+        guideProblems.push(`${path}: simulator cta`);
+      }
+    }
+  }
+  check(
+    'bilingual guides: ≥ 3000 EN / ≥ 1200 ZH characters of article text each, ≥ 3 FAQs, Article + FAQPage + BreadcrumbList JSON-LD, mirrored section structure and a valid simulator CTA',
+    guideProblems.length === 0,
+    guideProblems.slice(0, 4).join(' | '),
+  );
+
+  // ---- 24f. Sitemap, robots & determinism ----
+  const locs = [...site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  const locSet = new Set(locs);
+  const wantUrls = new Set<string>([`${SITE_URL}/`, ...site.pages.map((p) => `${SITE_URL}${p.path}`)]);
+  const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
+  const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
+  check(
+    'sitemap.xml lists all 188 URLs (SPA home + 187 content pages, zh-HK & en) with 3 hreflang alternates per URL in the xhtml namespace',
+    locs.length === 188 && locSet.size === 188 && missingUrls.length === 0 && altLinkCount === 188 * 3 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
+    `${locs.length} URLs · ${altLinkCount} alternates`,
+  );
+  check(
+    'robots.txt points at sitemap.xml and the generated file map contains sitemap.xml + robots.txt (written into dist by npm run build)',
+    site.robots.includes(`Sitemap: ${SITE_URL}/sitemap.xml`) && site.files.get('sitemap.xml') === site.sitemap && site.files.get('robots.txt') === site.robots,
+  );
+  const again = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
+  check(
+    'generator output is deterministic for a fixed date (same paths, page count and sitemap bytes)',
+    again.pages.length === site.pages.length && again.sitemap === site.sitemap && again.pages.every((p, i) => p.path === site.pages[i].path && p.html.length === site.pages[i].html.length),
+  );
+  console.log(`    content: ${site.stats.pages} pages · ${locs.length} sitemap URLs · ${totalLinks} internal links · ${GUIDES.length} guides`);
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

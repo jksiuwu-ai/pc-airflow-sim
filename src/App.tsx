@@ -45,6 +45,14 @@ const NEXT_FAN_STATE: Record<FanState, FanState> = {
 
 function detectLocale(): Locale {
   try {
+    // Static content pages link to the simulator with ?lang=en / ?lang=zh-HK so the right language opens directly.
+    const param = new URLSearchParams(window.location.search).get('lang');
+    if (param === 'en' || param === 'zh-HK') return param;
+    if (param === 'zh' || param === 'zh-TW' || param === 'zh-Hant') return 'zh-HK';
+  } catch {
+    /* ignore malformed URLs */
+  }
+  try {
     const saved = window.localStorage.getItem('pc-airflow-locale');
     if (saved === 'en' || saved === 'zh-HK') return saved;
   } catch {
@@ -337,6 +345,7 @@ export default function App() {
     const hash = `#${encodeShareHash(config)}`;
     const clean = new URL(window.location.href);
     clean.searchParams.delete('page');
+    clean.searchParams.delete('lang');
     const url = `${clean.origin}${clean.pathname}${clean.search}${hash}`;
     try {
       window.history.replaceState(null, '', `${clean.pathname}${clean.search}${hash}`);
@@ -516,8 +525,31 @@ export default function App() {
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-4 sm:px-5">
           <AdSlot slot="footer" locale={locale} adsGranted={adsGranted} />
           <nav
-            aria-label={t('info.nav.label')}
+            aria-label={t('explore.label')}
             className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium"
+          >
+            {(
+              [
+                ['guides', 'explore.guides', '/guides/'],
+                ['cases', 'explore.cases', '/cases/'],
+                ['coolers', 'explore.coolers', '/coolers/'],
+                ['cpus', 'explore.cpus', '/cpus/'],
+                ['gpus', 'explore.gpus', '/gpus/'],
+              ] as const
+            ).map(([id, key, href]) => (
+              <a
+                key={id}
+                href={`${locale === 'en' ? '/en' : ''}${href}`}
+                data-explore-link={id}
+                className="rounded px-0.5 py-0.5 text-slate-400 underline-offset-4 transition-colors hover:text-cyan-200 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan-300/70"
+              >
+                {t(key)}
+              </a>
+            ))}
+          </nav>
+          <nav
+            aria-label={t('info.nav.label')}
+            className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium"
           >
             {INFO_PAGE_IDS.map((id) => (
               <button

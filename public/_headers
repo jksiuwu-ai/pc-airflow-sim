@@ -23,5 +23,8 @@
 /og-image.png
   Cache-Control: public, max-age=86400
 
+/content.css
+  Cache-Control: public, max-age=86400
+
 /404.html
   Cache-Control: public, max-age=3600

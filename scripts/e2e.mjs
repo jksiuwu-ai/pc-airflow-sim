@@ -787,7 +787,7 @@ const robotsTxt = await robotsRes.text();
 check('robots.txt served: allows crawling & points at sitemap.xml on the site origin', robotsRes.status === 200 && robotsTxt.includes('User-agent: *') && robotsTxt.includes('Allow: /') && robotsTxt.includes(`Sitemap: ${siteOrigin}/sitemap.xml`), robotsTxt.replace(/\n/g, ' | '));
 const sitemapRes = await fetch(new URL('/sitemap.xml', BASE));
 const sitemapXml = await sitemapRes.text();
-check('sitemap.xml served: valid urlset listing the site root with lastmod', sitemapRes.status === 200 && sitemapXml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">') && sitemapXml.includes(`<loc>${siteOrigin}/</loc>`) && /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(sitemapXml));
+check('sitemap.xml served: valid urlset (with hreflang namespace) listing the site root with lastmod', sitemapRes.status === 200 && /<urlset[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/.test(sitemapXml) && sitemapXml.includes(`<loc>${siteOrigin}/</loc>`) && /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(sitemapXml));
 
 const fetchPng = async (p) => {
   const r = await fetch(new URL(p, BASE));
@@ -976,6 +976,166 @@ await moneyPage.evaluate(() => window.scrollTo(0, document.documentElement.scrol
 await sleep(350);
 await moneyPage.screenshot({ path: path.join(OUT, 'footer-house-ad.png') });
 await moneyPage.close();
+
+console.log('\n=== 16. Content engine: guides, hardware pages, hreflang & simulator deep links ===');
+const contentPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+const guidesHubRes = await fetch(new URL('/guides/', BASE));
+const guidesHubHtml = await guidesHubRes.text();
+const guidesHubCards = (guidesHubHtml.match(/class="card" href="\/guides\/[a-z0-9-]+\//g) || []).length;
+check(
+  'guides hub served: zh-HK static page with canonical, hreflang alternates, shared stylesheet & ≥ 8 guide cards',
+  guidesHubRes.status === 200 &&
+    guidesHubHtml.includes('<html lang="zh-HK">') &&
+    guidesHubHtml.includes(`rel="canonical" href="${siteOrigin}/guides/"`) &&
+    guidesHubHtml.includes(`hreflang="en" href="${siteOrigin}/en/guides/"`) &&
+    guidesHubHtml.includes('href="/content.css"') &&
+    guidesHubHtml.includes('PC 風道與散熱指南') &&
+    guidesHubCards >= 8,
+  `${guidesHubCards} guide cards`,
+);
+const cssRes = await fetch(new URL('/content.css', BASE));
+check('shared content stylesheet served (200, text/css)', cssRes.status === 200 && (cssRes.headers.get('content-type') || '').includes('text/css'));
+const sitemapRes2 = await fetch(new URL('/sitemap.xml', BASE));
+const sitemapXml2 = await sitemapRes2.text();
+const sitemapLocs = (sitemapXml2.match(/<loc>/g) || []).length;
+check(
+  'sitemap.xml lists all content URLs with hreflang alternates (188 URLs including SPA home)',
+  sitemapRes2.status === 200 &&
+    sitemapLocs === 188 &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/guides/positive-vs-negative-pressure/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/en/gpus/rtx_5090/</loc>`) &&
+    sitemapXml2.includes('hreflang="en"') &&
+    sitemapXml2.includes('hreflang="zh-HK"'),
+  `${sitemapLocs} URLs`,
+);
+
+// Guide page (zh-HK)
+await contentPage.goto(`${BASE}guides/positive-vs-negative-pressure/`, { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const guideInfo = await contentPage.evaluate(() => {
+  const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => { try { return JSON.parse(s.textContent || '{}'); } catch { return null; } }).filter(Boolean);
+  return {
+    lang: document.documentElement.lang,
+    h1: document.querySelector('h1')?.textContent || '',
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    ldTypes: ld.map((x) => x['@type']),
+    faqs: document.querySelectorAll('details').length,
+    simLinks: document.querySelectorAll('a[href^="/#v=1"]').length,
+    textLen: (document.querySelector('article')?.innerText || '').length,
+  };
+});
+check(
+  'guide page: zh-HK Article + FAQPage JSON-LD, ≥ 3 FAQs, substantial text, self canonical and simulator CTA',
+  guideInfo.lang === 'zh-HK' &&
+    guideInfo.h1 === '正壓 vs 負壓：溫度、入塵與實際取捨' &&
+    guideInfo.canonical === `${siteOrigin}/guides/positive-vs-negative-pressure/` &&
+    guideInfo.ldTypes.includes('Article') &&
+    guideInfo.ldTypes.includes('FAQPage') &&
+    guideInfo.ldTypes.includes('BreadcrumbList') &&
+    guideInfo.faqs >= 3 &&
+    guideInfo.simLinks >= 1 &&
+    guideInfo.textLen > 1000,
+  JSON.stringify({ ...guideInfo, h1: guideInfo.h1.slice(0, 24) }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-guide-zh.png') });
+
+// Case page → simulator deep link (zh-HK)
+await contentPage.goto(`${BASE}cases/lian_li_o11_vision_compact/`, { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const caseInfo = await contentPage.evaluate(() => ({
+  h1: document.querySelector('h1')?.textContent || '',
+  hasClearances: (document.body.innerText || '').includes('408 mm') && (document.body.innerText || '').includes('167 mm'),
+  gpuLink: !!document.querySelector('a[href="/gpus/rtx_5090/"]'),
+  faqs: document.querySelectorAll('details').length,
+  ctaHref: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
+}));
+check(
+  'case page shows clearances, links to related GPU pages & FAQs and carries a simulator deep link',
+  caseInfo.h1 === 'Lian Li O11 Vision Compact' && caseInfo.hasClearances && caseInfo.gpuLink && caseInfo.faqs >= 3 && caseInfo.ctaHref.startsWith('/#v=1'),
+  JSON.stringify({ ...caseInfo, ctaHref: caseInfo.ctaHref.slice(0, 44) }),
+);
+await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(900);
+const openedZh = await contentPage.evaluate(() => ({
+  caseId: document.querySelector('#sel-case')?.value || '',
+  hash: location.hash.slice(0, 12),
+  canvas: !!document.querySelector('canvas'),
+  study: document.querySelector('[data-cfd-backend]')?.getAttribute('data-cfd-backend') || '',
+}));
+check(
+  'clicking a case page CTA opens the simulator preloaded with that case (hash decoded, canvas running)',
+  openedZh.caseId === 'lian_li_o11_vision_compact' && openedZh.hash.startsWith('#v=1') && openedZh.canvas && ['webgpu', 'cpu'].includes(openedZh.study),
+  JSON.stringify(openedZh),
+);
+
+// English case page → English simulator via ?lang=en
+await contentPage.goto(`${BASE}en/cases/antec_c5_argb/`, { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const enCase = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
+  h1: document.querySelector('h1')?.textContent || '',
+  hreflangZh: document.querySelector('link[rel="alternate"][hreflang="zh-HK"]')?.getAttribute('href') || '',
+  ctaHref: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
+}));
+check(
+  'English case page: lang=en, reciprocal hreflang to the zh-HK page and a ?lang=en simulator CTA',
+  enCase.lang === 'en' &&
+    enCase.h1 === 'Antec Constellation Series C5 ARGB ATX' &&
+    enCase.hreflangZh === `${siteOrigin}/cases/antec_c5_argb/` &&
+    enCase.ctaHref.startsWith('/?lang=en#v=1'),
+  JSON.stringify({ ...enCase, ctaHref: enCase.ctaHref.slice(0, 48) }),
+);
+await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1000);
+const openedEn = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
+  caseId: document.querySelector('#sel-case')?.value || '',
+  search: location.search,
+  hash: location.hash.slice(0, 5),
+  title: document.title,
+  explore: [...document.querySelectorAll('[data-explore-link]')].map((a) => a.getAttribute('href')),
+  headerTitle: document.querySelector('header h1')?.textContent || '',
+}));
+check(
+  '?lang=en simulator CTA opens the simulator in English with the decoded case and English explore links',
+  openedEn.lang === 'en' &&
+    openedEn.caseId === 'antec_c5_argb' &&
+    openedEn.search === '?lang=en' &&
+    openedEn.hash === '#v=1&' &&
+    openedEn.headerTitle.includes('PC Airflow & Thermal Simulator') &&
+    openedEn.explore.length === 5 &&
+    openedEn.explore.every((h) => (h || '').startsWith('/en/')),
+  JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, search: openedEn.search, explore: openedEn.explore }),
+);
+
+// Hubs & English landing
+await contentPage.goto(`${BASE}gpus/`, { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const gpuHub = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/gpus/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+}));
+check('GPU hub lists all 20 GPU pages', gpuHub.cards === 20 && gpuHub.h1.includes('顯示卡資料庫'), JSON.stringify(gpuHub));
+await contentPage.goto(`${BASE}en/`, { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const enLanding = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
+  h1: document.querySelector('h1')?.textContent || '',
+  hubs: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => !!document.querySelector(`a[href="${h}"]`)),
+  sim: !!document.querySelector('a[href^="/?lang=en#v=1"]'),
+}));
+check('English landing page (/en/) links to every hub and the English simulator with the default build', enLanding.lang === 'en' && enLanding.h1 === 'PC Airflow & Thermal Simulator' && enLanding.hubs && enLanding.sim, JSON.stringify(enLanding));
+await contentPage.screenshot({ path: path.join(OUT, 'content-en-landing.png') });
+
+// Mobile layout of a content page
+await contentPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+await contentPage.goto(`${BASE}cases/lian_li_o11_vision_compact/`, { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const contentOverflow = await contentPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check('content pages are responsive (no horizontal overflow at 390px)', contentOverflow <= 0, `overflow=${contentOverflow}px`);
+await contentPage.close();
 
 console.log('\n=== Errors collected ===');
 console.log(errors.length ? errors.join('\n') : 'none');
