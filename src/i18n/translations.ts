@@ -18,6 +18,12 @@ const en: Dict = {
   'header.exported': 'Diagnostic card exported as PNG',
   'header.exportFailed': 'Export failed — please try again',
   'lang.label': 'Language',
+  'pause.pause': 'Pause simulation',
+  'pause.resume': 'Resume simulation',
+  'pause.pauseTitle': 'Pause the CFD solver, particles and canvas animation to save CPU / GPU — resume anytime',
+  'pause.resumeTitle': 'Resume the real-time CFD simulation and particle animation',
+  'pause.pausedTitle': 'Simulation paused',
+  'pause.pausedHint': 'CFD, particles and canvas updates are stopped to save resources',
 
   // Config panel
   'config.title': 'Hardware & Environment',
@@ -308,6 +314,12 @@ const zhHK: Dict = {
   'header.exported': '已匯出風道診斷圖（PNG）',
   'header.exportFailed': '匯出失敗，請再試一次',
   'lang.label': '語言',
+  'pause.pause': '暫停模擬',
+  'pause.resume': '繼續模擬',
+  'pause.pauseTitle': '暫停 CFD 運算、粒子同畫布動畫以節省 CPU／GPU，可隨時繼續',
+  'pause.resumeTitle': '恢復即時 CFD 模擬同粒子動畫',
+  'pause.pausedTitle': '已暫停模擬',
+  'pause.pausedHint': 'CFD、粒子同畫面更新已停止，慳緊資源',
 
   // Config panel
   'config.title': '硬件與環境設定',

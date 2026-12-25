@@ -18,8 +18,8 @@ export interface CfdWorkerInit {
   rows?: number;
 }
 
-export interface CfdWorkerStop {
-  type: 'stop';
+export interface CfdWorkerControl {
+  type: 'stop' | 'pause' | 'resume';
 }
 
 export interface CfdWorkerSnapshot {
@@ -28,7 +28,7 @@ export interface CfdWorkerSnapshot {
   field: ReturnType<typeof packCfdSnapshot>;
 }
 
-type CfdWorkerIn = CfdWorkerInit | CfdWorkerStop;
+type CfdWorkerIn = CfdWorkerInit | CfdWorkerControl;
 
 const ctx = self as unknown as {
   onmessage: ((ev: MessageEvent<CfdWorkerIn>) => void) | null;
@@ -37,21 +37,43 @@ const ctx = self as unknown as {
 
 let currentRun = -1;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let paused = false;
+let resumeTick: (() => void) | null = null;
+
+function clearTimer(): void {
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+  }
+}
 
 ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
   const msg = ev.data;
   if (msg.type === 'stop') {
     currentRun = -1;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    paused = false;
+    resumeTick = null;
+    clearTimer();
+    return;
+  }
+  if (msg.type === 'pause') {
+    // Go idle: no timers, no solver steps — the worker keeps its state ready for an instant resume.
+    paused = true;
+    clearTimer();
+    return;
+  }
+  if (msg.type === 'resume') {
+    if (!paused) return;
+    paused = false;
+    clearTimer();
+    if (resumeTick && currentRun >= 0) resumeTick();
     return;
   }
   if (msg.type !== 'init') return;
 
   currentRun = msg.runId;
-  if (timer !== null) clearTimeout(timer);
+  paused = false;
+  clearTimer();
 
   const mask = buildCfdMask(msg.geo, msg.thermal, msg.pcCase, msg.cooler, msg.gpu, msg.config, {
     rows: msg.rows ?? 92,
@@ -61,7 +83,7 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
   let msPerStep = 2;
 
   const tick = (): void => {
-    if (currentRun !== msg.runId) return;
+    if (paused || currentRun !== msg.runId) return;
     const t0 = performance.now();
     for (let s = 0; s < stepsPerBatch; s++) solver.step();
     const elapsed = performance.now() - t0;
@@ -102,5 +124,6 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
     ]);
     timer = setTimeout(tick, 8);
   };
+  resumeTick = tick;
   tick();
 };

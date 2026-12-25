@@ -29,6 +29,7 @@ import { buildGeometry, buildRadiatorTargets, nearestRadiatorTarget } from '../s
 import { AirflowSimulation, buildFlowField, isSolidAt, sampleFlow, sampleHeat } from '../src/engine/airflowSim';
 import { CFD_EXT_MARGIN, CFD_HEAT_PER_WATT, CFD_HEAT_REF_ROWS, buildCfdMask, packCfdSnapshot } from '../src/engine/cfd/maskBuilder';
 import { CpuLbmSolver } from '../src/engine/cfd/lbmSolver';
+import { CfdClient } from '../src/engine/cfd/cfdClient';
 import {
   CFD_HEAT_REF,
   CFD_VEL_TO_SIM,
@@ -2630,6 +2631,148 @@ section('26. Home UX: auto-saved visitor build, privacy disclosure & intro/fan c
       translations.en['intro.open'] !== translations['zh-HK']['intro.open'] &&
       translations.en['fans.allTitle'] !== translations['zh-HK']['fans.allTitle'],
   );
+}
+
+section('27. Pause simulation: top-centre button, deferred CFD work & zero-work pause state');
+{
+  // ---- Pause / resume copy exists in both languages ----
+  const pauseKeys = ['pause.pause', 'pause.resume', 'pause.pauseTitle', 'pause.resumeTitle', 'pause.pausedTitle', 'pause.pausedHint'];
+  check(
+    'pause / resume copy exists in both en & zh-HK and is translated (button labels, tooltips, canvas paused badge)',
+    pauseKeys.every(
+      (k) =>
+        typeof translations.en[k] === 'string' &&
+        translations.en[k].trim().length > 0 &&
+        typeof translations['zh-HK'][k] === 'string' &&
+        translations['zh-HK'][k].trim().length > 0 &&
+        translations.en[k] !== translations['zh-HK'][k],
+    ),
+    `${translations['zh-HK']['pause.pause']} / ${translations.en['pause.pause']}`,
+  );
+
+  // ---- CfdClient: pausing before the debounced scene starts defers ALL work until resume ----
+  {
+    const sc = (() => {
+      const b = resolveBuild(data, defaultCfg);
+      const th = computeThermal({ ...b, config: defaultCfg });
+      return { geo: buildGeometry(b.pcCase, b.cooler, b.gpu, defaultCfg.aioZone, defaultCfg.topGlass), thermal: th, ...b, config: defaultCfg };
+    })();
+    const statuses: string[] = [];
+    const client = new CfdClient({ onSnapshot: () => {}, onStatus: (s) => statuses.push(s.backend) });
+    const prevWarn = console.warn;
+    console.warn = () => {};
+    try {
+      client.setScene(sc);
+      client.setPaused(true);
+      await new Promise((r) => setTimeout(r, 170));
+      const whilePaused = statuses.length;
+      client.setPaused(false);
+      await new Promise((r) => setTimeout(r, 30));
+      const afterResume = statuses.slice();
+      client.setPaused(true);
+      await new Promise((r) => setTimeout(r, 20));
+      const pausedAt = statuses.length;
+      await new Promise((r) => setTimeout(r, 120));
+      const pausedSettled = statuses.length;
+      client.setPaused(false);
+      client.stop();
+      check(
+        'CfdClient: pausing cancels / defers the pending scene (no solver starts while paused); resuming starts the deferred scene once',
+        whilePaused === 0 && afterResume[0] === 'init' && afterResume.length >= 2 && pausedSettled === pausedAt,
+        `while paused=${whilePaused} · after resume=${afterResume.join('→')} · extra while paused again=${pausedSettled - pausedAt}`,
+      );
+    } finally {
+      console.warn = prevWarn;
+    }
+  }
+
+  // ---- CfdWorker: pause clears its timer; resume continues; stop ends the run ----
+  {
+    const g = globalThis as unknown as { self?: unknown };
+    const hadSelf = 'self' in g;
+    const prevSelf = g.self;
+    const snaps: number[] = [];
+    const workerGlobal = {
+      onmessage: null as ((ev: { data: unknown }) => void) | null,
+      postMessage: (msg: { type?: string; field?: { stats?: { steps?: number } } }) => {
+        if (msg?.type === 'snapshot') snaps.push(msg.field?.stats?.steps ?? 0);
+      },
+    };
+    g.self = workerGlobal;
+    try {
+      await import('../src/engine/cfd/cfdWorker');
+      const b = resolveBuild(data, defaultCfg);
+      const th = computeThermal({ ...b, config: defaultCfg });
+      const geo = buildGeometry(b.pcCase, b.cooler, b.gpu, defaultCfg.aioZone, defaultCfg.topGlass);
+      workerGlobal.onmessage?.({
+        data: {
+          type: 'init',
+          runId: 1,
+          geo,
+          thermal: th,
+          pcCase: b.pcCase,
+          cooler: b.cooler,
+          gpu: b.gpu,
+          config: defaultCfg,
+          rows: 48,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 70));
+      const beforePause = snaps.length;
+      workerGlobal.onmessage?.({ data: { type: 'pause' } });
+      await new Promise((r) => setTimeout(r, 25));
+      const pausedAt = snaps.length;
+      await new Promise((r) => setTimeout(r, 80));
+      const whilePaused = snaps.length;
+      workerGlobal.onmessage?.({ data: { type: 'resume' } });
+      await new Promise((r) => setTimeout(r, 70));
+      const afterResume = snaps.length;
+      workerGlobal.onmessage?.({ data: { type: 'stop' } });
+      await new Promise((r) => setTimeout(r, 20));
+      const stoppedAt = snaps.length;
+      await new Promise((r) => setTimeout(r, 60));
+      const afterStop = snaps.length;
+      check(
+        'CfdWorker: pause clears its timer (zero snapshots / solver steps while paused), resume continues the same run and stop ends it',
+        beforePause >= 2 && whilePaused === pausedAt && afterResume > whilePaused && afterStop === stoppedAt,
+        `before pause=${beforePause} · paused for 80ms=${whilePaused - pausedAt} extra · after resume=+${afterResume - whilePaused} · after stop=+${afterStop - stoppedAt}`,
+      );
+    } finally {
+      if (hadSelf) g.self = prevSelf;
+      else delete g.self;
+    }
+  }
+
+  // ---- Wiring audit: header button, App state, CaseCanvas loop gating & paused overlay ----
+  {
+    const headerSrc = readFileSync(resolve(process.cwd(), 'src/components/Header.tsx'), 'utf8');
+    const appSrc = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const canvasSrc = readFileSync(resolve(process.cwd(), 'src/components/CaseCanvas.tsx'), 'utf8');
+    const clientSrc = readFileSync(resolve(process.cwd(), 'src/engine/cfd/cfdClient.ts'), 'utf8');
+    const workerSrc = readFileSync(resolve(process.cwd(), 'src/engine/cfd/cfdWorker.ts'), 'utf8');
+    const linked =
+      headerSrc.includes('data-pause-toggle') &&
+      headerSrc.includes('aria-pressed={paused}') &&
+      headerSrc.includes('lg:absolute lg:left-1/2 lg:top-1/2 lg:w-auto lg:-translate-x-1/2 lg:-translate-y-1/2') &&
+      appSrc.includes('const [paused, setPaused] = useState(false)') &&
+      appSrc.includes("track('sim_pause'") &&
+      appSrc.includes('paused={paused}') &&
+      canvasSrc.includes('data-canvas-paused') &&
+      canvasSrc.includes('data-paused={paused') &&
+      canvasSrc.includes('data-cfd-steps={cfdStatus.steps}') &&
+      canvasSrc.includes('cfdRef.current?.setPaused(paused)') &&
+      canvasSrc.includes('renderCanvasFrame(canvas, scene, sim, now, dt)') &&
+      canvasSrc.includes('renderCanvasFrame(canvas, scene, sim, performance.now(), null)') &&
+      clientSrc.includes('setPaused(paused: boolean)') &&
+      clientSrc.includes('this.paused || this.solver !== solver') &&
+      clientSrc.includes("type: 'pause'") &&
+      workerSrc.includes("msg.type === 'pause'") &&
+      workerSrc.includes("msg.type === 'resume'");
+    check(
+      'pause wiring: top-centre header button (aria-pressed + data-pause-toggle) ↔ App paused state (sim_pause event) ↔ CaseCanvas RAF/CFD gating + paused overlay ↔ CfdClient/CfdWorker pause-resume protocol',
+      linked,
+    );
+  }
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

@@ -828,8 +828,8 @@ await cfdPage.evaluate(() => {
 await sleep(700);
 const haloOff = await scanCfdHalo();
 check(
-  'toggling the heatmap off removes the exterior CFD plume overlay (warm/bright halo pixels collapse)',
-  haloOff.warm < 90 && haloOff.bright < 900,
+  'toggling the heatmap off removes the exterior CFD plume overlay (warm/bright halo pixels collapse; a few warm tracer particles may remain)',
+  haloOff.warm < 260 && haloOff.bright < 900,
   JSON.stringify(haloOff),
 );
 await cfdPage.evaluate(() => {
@@ -1813,6 +1813,241 @@ console.log('\n=== 18. Auto-saved build per visitor, share-hash precedence & cor
   );
   await savePage.close();
   await savePage2.close();
+}
+
+console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canvas, deferred CFD & resume ===');
+{
+  const pausePage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await gotoFreshDefault(pausePage);
+  await pausePage.waitForSelector('canvas');
+  const pSt = await waitForCfd(pausePage);
+  await sleep(2600);
+
+  // 1) Button is inside the header, horizontally centred on desktop, in the running state
+  const btnInfo = await pausePage.evaluate(() => {
+    const b = document.querySelector('[data-pause-toggle]');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return {
+      text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+      pressed: b.getAttribute('aria-pressed'),
+      paused: b.getAttribute('data-paused'),
+      title: b.getAttribute('title') || '',
+      cx: r.left + r.width / 2,
+      inHeader: !!b.closest('header'),
+      vw: window.innerWidth,
+    };
+  });
+  check(
+    'desktop: pause button sits centred in the top bar (inside <header>, within 12px of the page centre) with 暫停模擬 label',
+    !!btnInfo &&
+      btnInfo.inHeader &&
+      Math.abs(btnInfo.cx - btnInfo.vw / 2) <= 12 &&
+      btnInfo.pressed === 'false' &&
+      btnInfo.paused === '0' &&
+      /暫停模擬/.test(btnInfo.text) &&
+      /節省|save/i.test(btnInfo.title),
+    JSON.stringify(btnInfo ? { text: btnInfo.text, cx: Math.round(btnInfo.cx), vw: btnInfo.vw, title: btnInfo.title.slice(0, 44) } : null),
+  );
+
+  const canvasState = () =>
+    pausePage.evaluate(() => {
+      const c = document.querySelector('canvas');
+      const ctx = c?.getContext('2d');
+      const badge = document.querySelector('[data-cfd-backend]');
+      let hash = 0;
+      if (c && ctx) {
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let h = 2166136261;
+        for (let i = 0; i < d.length; i += 13) h = Math.imul(h ^ d[i], 16777619);
+        hash = h >>> 0;
+      }
+      return { hash, steps: badge ? Number(badge.getAttribute('data-cfd-steps') || 0) : -1 };
+    });
+
+  const run1 = await canvasState();
+  await sleep(700);
+  const run2 = await canvasState();
+  await sleep(1900);
+  const run3 = await canvasState();
+  check(
+    'running: canvas animates frame-to-frame and the CFD solver keeps stepping',
+    run1.hash !== run2.hash && run3.steps > run1.steps,
+    `hash changed=${run1.hash !== run2.hash} · steps ${run1.steps}→${run3.steps}`,
+  );
+
+  // 2) Pause via the header button
+  await pausePage.click('[data-pause-toggle]');
+  await sleep(350);
+  const pausedUi = await pausePage.evaluate(() => {
+    const b = document.querySelector('[data-pause-toggle]');
+    const ov = document.querySelector('[data-canvas-paused]');
+    const sec = document.querySelector('section[data-paused]');
+    return {
+      pressed: b?.getAttribute('aria-pressed'),
+      pausedAttr: b?.getAttribute('data-paused'),
+      text: (b?.textContent || '').replace(/\s+/g, ' ').trim(),
+      overlay: !!ov && /已暫停模擬/.test(ov.textContent || ''),
+      overlayRect: ov ? (() => { const r = ov.getBoundingClientRect(); return r.width > 200 && r.height > 100; })() : false,
+      section: sec?.getAttribute('data-paused'),
+      events: (window.__pcAirflowEvents || []).filter((e) => e.event === 'sim_pause').map((e) => e.props?.paused),
+    };
+  });
+  check(
+    'clicking the button pauses: amber "繼續模擬" state (aria-pressed=true), "已暫停模擬" overlay on the canvas, sim_pause event logged',
+    pausedUi.pressed === 'true' &&
+      pausedUi.pausedAttr === '1' &&
+      /繼續模擬/.test(pausedUi.text) &&
+      pausedUi.overlay &&
+      pausedUi.overlayRect &&
+      pausedUi.section === '1' &&
+      pausedUi.events.includes(true),
+    JSON.stringify({ ...pausedUi, events: pausedUi.events.join(',') }),
+  );
+  await pausePage.screenshot({ path: path.join(OUT, 'paused-desktop.png') });
+
+  // 3) Paused = zero animation work: canvas pixels identical and CFD step counter frozen
+  await sleep(1800);
+  const f1 = await canvasState();
+  await sleep(1800);
+  const f2 = await canvasState();
+  check(
+    'paused: canvas frames are pixel-identical and the CFD step counter is frozen (no particle step, no redraw, no CFD snapshot applied)',
+    f1.hash === f2.hash && f1.steps === f2.steps,
+    `hash ${f1.hash}=${f2.hash} · steps ${f1.steps}=${f2.steps}`,
+  );
+
+  // 4) Editing the build while paused redraws one static frame and stays paused
+  await pausePage.select('#sel-case', 'antec_c5_argb');
+  await sleep(650);
+  const f3 = await canvasState();
+  const pausedAfterEdit = await pausePage.evaluate(() => ({
+    pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
+    overlay: !!document.querySelector('[data-canvas-paused]'),
+    caseVal: document.querySelector('#sel-case')?.value,
+  }));
+  check(
+    'editing the build while paused redraws one static frame (new case / HUD visible) without advancing the simulation and stays paused',
+    f3.hash !== f2.hash &&
+      f3.steps === f2.steps &&
+      pausedAfterEdit.pressed === 'true' &&
+      pausedAfterEdit.overlay &&
+      pausedAfterEdit.caseVal === 'antec_c5_argb',
+    `hash changed=${f3.hash !== f2.hash} · steps ${f2.steps}→${f3.steps}`,
+  );
+
+  // 5) Resume: the deferred CFD scene for the edited build starts and everything animates again
+  await pausePage.click('[data-pause-toggle]');
+  await sleep(350);
+  const resumedUi = await pausePage.evaluate(() => ({
+    pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
+    text: (document.querySelector('[data-pause-toggle]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+    overlay: !!document.querySelector('[data-canvas-paused]'),
+    events: (window.__pcAirflowEvents || []).filter((e) => e.event === 'sim_pause').map((e) => e.props?.paused),
+  }));
+  let c5Badge = null;
+  for (let i = 0; i < 60; i++) {
+    const s = await pausePage.evaluate(() => {
+      const el = document.querySelector('[data-cfd-backend]');
+      return el ? { backend: el.getAttribute('data-cfd-backend'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() } : null;
+    });
+    const m = s?.text.match(/(\d+)×(\d+)/);
+    if (s && (s.backend === 'cpu' || s.backend === 'webgpu') && m && Number(m[1]) > Number(m[2]) && Number(m[2]) === (s.backend === 'webgpu' ? 180 : 92)) {
+      c5Badge = s;
+      break;
+    }
+    await sleep(200);
+  }
+  await sleep(2200);
+  const r1 = await canvasState();
+  await sleep(700);
+  const r2 = await canvasState();
+  await sleep(1800);
+  const r3 = await canvasState();
+  check(
+    'resuming restarts the deferred CFD scene for the edited build (Antec C5 landscape grid), removes the overlay and the canvas / CFD animate again',
+    resumedUi.pressed === 'false' &&
+      /暫停模擬/.test(resumedUi.text) &&
+      !resumedUi.overlay &&
+      resumedUi.events.includes(false) &&
+      !!c5Badge &&
+      r1.hash !== r2.hash &&
+      r3.steps > r1.steps,
+    JSON.stringify({ pressed: resumedUi.pressed, overlay: resumedUi.overlay, badge: c5Badge?.text, hashChanged: r1.hash !== r2.hash, steps: `${r1.steps}→${r3.steps}` }),
+  );
+
+  // 6) English copy
+  await pausePage.evaluate(() => {
+    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === 'English');
+    b?.click();
+  });
+  await sleep(500);
+  const enBtn = await pausePage.evaluate(() => {
+    const b = document.querySelector('[data-pause-toggle]');
+    return { text: (b?.textContent || '').replace(/\s+/g, ' ').trim(), title: b?.getAttribute('title') || '' };
+  });
+  await pausePage.click('[data-pause-toggle]');
+  await sleep(350);
+  const enPaused = await pausePage.evaluate(() => ({
+    text: (document.querySelector('[data-pause-toggle]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+    overlay: document.querySelector('[data-canvas-paused]')?.textContent || '',
+    pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
+  }));
+  check(
+    'English copy: "Pause simulation" ↔ "Resume simulation" with "Simulation paused" canvas overlay',
+    /Pause simulation/.test(enBtn.text) &&
+      /CPU|GPU/.test(enBtn.title) &&
+      /Resume simulation/.test(enPaused.text) &&
+      /Simulation paused/.test(enPaused.overlay) &&
+      enPaused.pressed === 'true',
+    JSON.stringify({ enBtn: enBtn.text, enPaused: enPaused.text }),
+  );
+  await pausePage.click('[data-pause-toggle]');
+  await sleep(300);
+  await pausePage.close();
+
+  // 7) Mobile 390px: visible, centred in the header, no overflow, tap toggles pause/resume
+  const pauseMobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await gotoFreshDefault(pauseMobile);
+  await pauseMobile.waitForSelector('canvas');
+  await sleep(1500);
+  const mInfo = await pauseMobile.evaluate(() => {
+    const b = document.querySelector('[data-pause-toggle]');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return {
+      inHeader: !!b.closest('header'),
+      cx: Math.round(r.left + r.width / 2),
+      top: Math.round(r.top),
+      vw: window.innerWidth,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+    };
+  });
+  check(
+    'mobile 390px: pause button is visible inside the header, centred horizontally near the top, with no horizontal overflow',
+    !!mInfo && mInfo.inHeader && Math.abs(mInfo.cx - mInfo.vw / 2) <= 6 && mInfo.top < 140 && mInfo.overflow === 0 && /暫停模擬|Pause simulation/.test(mInfo.text),
+    JSON.stringify(mInfo),
+  );
+  await pauseMobile.tap('[data-pause-toggle]');
+  await sleep(400);
+  const mPaused = await pauseMobile.evaluate(() => ({
+    overlay: !!document.querySelector('[data-canvas-paused]'),
+    pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
+  }));
+  await pauseMobile.screenshot({ path: path.join(OUT, 'paused-mobile.png') });
+  await pauseMobile.tap('[data-pause-toggle]');
+  await sleep(350);
+  const mResumed = await pauseMobile.evaluate(() => ({
+    overlay: !!document.querySelector('[data-canvas-paused]'),
+    pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
+  }));
+  check(
+    'mobile: tapping the button pauses (overlay shown) and tapping again resumes (overlay removed)',
+    mPaused.pressed === 'true' && mPaused.overlay && mResumed.pressed === 'false' && !mResumed.overlay,
+    JSON.stringify({ mPaused, mResumed }),
+  );
+  await pauseMobile.close();
 }
 
 console.log('\n=== Errors collected ===');

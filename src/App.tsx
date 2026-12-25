@@ -110,6 +110,8 @@ export default function App() {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [mobileTab, setMobileTab] = useState<'config' | 'results'>('config');
   const [introOpen, setIntroOpen] = useState(false);
+  // Pause / resume the live simulation (CFD solver + particles + canvas loop) to save CPU / GPU.
+  const [paused, setPaused] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPageId | null>(() =>
     typeof window !== 'undefined' ? parseInfoPage(window.location.search) : null,
   );
@@ -241,6 +243,13 @@ export default function App() {
     setIntroOpen(false);
     track('intro_close');
   }, []);
+
+  // ---- Pause / resume the simulation (top-centre button) --------------------
+  const handleTogglePause = useCallback((): void => {
+    const next = !paused;
+    setPaused(next);
+    track('sim_pause', { paused: next });
+  }, [paused]);
 
   const handleLocaleChange = useCallback(
     (next: Locale): void => {
@@ -516,6 +525,7 @@ export default function App() {
       config={config}
       thermal={thermal}
       locale={locale}
+      paused={paused}
       selectedFanId={selectedFanId}
       mountOptions={mountOptions}
       onSelectFan={setSelectedFanId}
@@ -556,6 +566,8 @@ export default function App() {
         onShare={() => void handleShare()}
         onExport={() => void handleExport()}
         exporting={exporting}
+        paused={paused}
+        onTogglePause={handleTogglePause}
       />
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">

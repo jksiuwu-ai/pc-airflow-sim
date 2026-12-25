@@ -9,6 +9,26 @@ export interface HeaderProps {
   onShare: () => void;
   onExport: () => void;
   exporting: boolean;
+  /** True while the CFD / particle simulation is paused to save CPU & GPU. */
+  paused: boolean;
+  onTogglePause: () => void;
+}
+
+function PauseIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+      <rect x="5" y="4" width="3.6" height="12" rx="1.1" />
+      <rect x="11.4" y="4" width="3.6" height="12" rx="1.1" />
+    </svg>
+  );
+}
+
+function PlayIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+      <path d="M6.6 4.1v11.8a.6.6 0 0 0 .92.5l8.7-5.9a.6.6 0 0 0 0-1L7.52 3.6a.6.6 0 0 0-.92.5Z" />
+    </svg>
+  );
 }
 
 function LogoMark(): JSX.Element {
@@ -63,11 +83,11 @@ function InfoIcon(): JSX.Element {
   );
 }
 
-export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting }: HeaderProps) {
+export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting, paused, onTogglePause }: HeaderProps) {
   const t = (key: string): string => translate(locale, key);
   return (
     <header className="z-40 border-b border-white/[0.06] bg-[#050912]/85 backdrop-blur-xl lg:sticky lg:top-0">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-5 lg:h-16 lg:flex-nowrap lg:py-0">
+      <div className="relative mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-5 lg:h-16 lg:flex-nowrap lg:py-0">
         <div className="flex w-full min-w-0 items-center gap-3 lg:w-auto lg:flex-1">
           <LogoMark />
           <div className="min-w-0">
@@ -83,6 +103,23 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
           </div>
         </div>
 
+        {/* Pause / resume simulation: centered in the top bar on desktop, its own centered row on mobile.
+            Pauses the CFD solver, particles and canvas loop to save CPU / GPU. */}
+        <div className="flex w-full justify-center lg:absolute lg:left-1/2 lg:top-1/2 lg:w-auto lg:-translate-x-1/2 lg:-translate-y-1/2">
+          <button
+            type="button"
+            onClick={onTogglePause}
+            className={`pause-btn ${paused ? 'pause-btn-active' : ''}`}
+            title={paused ? t('pause.resumeTitle') : t('pause.pauseTitle')}
+            aria-pressed={paused}
+            data-pause-toggle
+            data-paused={paused ? '1' : '0'}
+          >
+            {paused ? <PlayIcon /> : <PauseIcon />}
+            <span>{paused ? t('pause.resume') : t('pause.pause')}</span>
+          </button>
+        </div>
+
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
           {/* Intro popup (about the simulator, hardware database, guides, FAQ) */}
           <button
@@ -94,7 +131,7 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
             data-intro-open
           >
             <InfoIcon />
-            <span className="hidden sm:inline">{t('intro.open')}</span>
+            <span className="hidden 2xl:inline">{t('intro.open')}</span>
           </button>
 
           {/* Language switch */}
@@ -127,11 +164,11 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
 
           <button type="button" onClick={onShare} className="btn-ghost" title={t('header.share')} aria-label={t('header.share')}>
             <LinkIcon />
-            <span className="hidden sm:inline">{t('header.share')}</span>
+            <span className="hidden 2xl:inline">{t('header.share')}</span>
           </button>
           <button type="button" onClick={onExport} disabled={exporting} className="btn-primary" title={t('header.export')} aria-label={t('header.export')}>
             <DownloadIcon />
-            <span className="hidden sm:inline">{t('header.export')}</span>
+            <span className="hidden 2xl:inline">{t('header.export')}</span>
             <span className="font-mono text-[10px] opacity-70 sm:ml-0.5">PNG</span>
           </button>
         </div>

@@ -31,6 +31,8 @@ export interface CaseCanvasProps {
   config: SimConfig;
   thermal: ThermalResult;
   locale: Locale;
+  /** True while the simulation (CFD solver, particles, canvas loop) is paused to save CPU / GPU. */
+  paused: boolean;
   selectedFanId: string | null;
   /** Mount options for the selected AIO (only `available` zones can be drag targets). */
   mountOptions: MountOption[];
@@ -91,6 +93,27 @@ function LockIcon(): JSX.Element {
   );
 }
 
+/** Draw one canvas frame; when `dt` is non-null the particle simulation advances by dt seconds. */
+function renderCanvasFrame(canvas: HTMLCanvasElement, scene: RenderScene, sim: AirflowSimulation, now: number, dt: number | null): void {
+  const cssW = canvas.clientWidth;
+  if (cssW <= 0) return;
+  const layout = computeCanvasLayout(cssW, scene.geo.aspect);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.round(layout.cssW * dpr);
+  const bh = Math.round(layout.cssH * dpr);
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+  }
+  const expectedH = `${Math.round(layout.cssH)}px`;
+  if (canvas.style.height !== expectedH) canvas.style.height = expectedH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (dt !== null) sim.step(dt);
+  drawScene(ctx, layout, scene, sim, now);
+}
+
 export default function CaseCanvas(props: CaseCanvasProps) {
   const {
     canvasRef: externalCanvasRef,
@@ -101,6 +124,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     config,
     thermal,
     locale,
+    paused,
     selectedFanId,
     mountOptions,
     onSelectFan,
@@ -202,8 +226,22 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     [],
   );
 
-  // 60 fps render + particle loop
+  // Pause / resume the CFD solver together with the canvas loop below. Changing the build while
+  // paused defers the new CFD scene until resume (the 2D cross-section still updates instantly).
   useEffect(() => {
+    cfdRef.current?.setPaused(paused);
+  }, [paused]);
+
+  // 60 fps render + particle loop. While paused no animation frame is scheduled at all: no particle
+  // step, no canvas redraw, and the CFD solver is paused too — a paused page does zero sim work.
+  useEffect(() => {
+    if (paused) {
+      const canvas = canvasRef.current;
+      const scene = sceneRef.current;
+      const sim = simRef.current;
+      if (canvas && scene && sim) renderCanvasFrame(canvas, scene, sim, performance.now(), null);
+      return;
+    }
     let raf = 0;
     let last = performance.now();
     const loop = (now: number): void => {
@@ -212,29 +250,24 @@ export default function CaseCanvas(props: CaseCanvasProps) {
       const scene = sceneRef.current;
       const sim = simRef.current;
       if (!canvas || !scene || !sim) return;
-      const cssW = canvas.clientWidth;
-      if (cssW <= 0) return;
-      const layout = computeCanvasLayout(cssW, scene.geo.aspect);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const bw = Math.round(layout.cssW * dpr);
-      const bh = Math.round(layout.cssH * dpr);
-      if (canvas.width !== bw || canvas.height !== bh) {
-        canvas.width = bw;
-        canvas.height = bh;
-      }
-      const expectedH = `${Math.round(layout.cssH)}px`;
-      if (canvas.style.height !== expectedH) canvas.style.height = expectedH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      sim.step(dt);
-      drawScene(ctx, layout, scene, sim, now);
+      renderCanvasFrame(canvas, scene, sim, now, dt);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [paused, canvasRef]);
+
+  // While paused, redraw one static frame whenever the visible build / overlay toggles change so the
+  // frozen canvas still reflects config edits (thermal HUD, hardware, heatmap/arrow toggles).
+  useEffect(() => {
+    if (!paused) return;
+    const canvas = canvasRef.current;
+    const scene = sceneRef.current;
+    const sim = simRef.current;
+    if (canvas && scene && sim) renderCanvasFrame(canvas, scene, sim, performance.now(), null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused, canvasRef, geo, thermal, pcCase, cpu, gpu, cooler, config, locale, selectedFanId, showHeatmap, showVectors, radiatorTargets, dragTargetZone, draggingRadiator]);
 
   // Clicking / right-clicking a fan on the canvas opens the per-fan fine-tuning panel.
   useEffect(() => {
@@ -419,7 +452,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const recircOverlayActive = thermal.exhaust_recirc_pairs.some((p) => p.intake_rise_c >= 0.15);
 
   return (
-    <section className="panel overflow-hidden">
+    <section className="panel overflow-hidden" data-paused={paused ? '1' : '0'}>
       <div className="relative">
         <canvas
           ref={canvasRef}
@@ -438,6 +471,28 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           data-dragging-radiator={draggingRadiator ? '1' : undefined}
           data-drag-target={dragTargetZone ?? undefined}
         />
+        {paused && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center px-4" data-canvas-paused>
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-2xl border border-amber-300/40 bg-[#081120]/85 px-4 py-2.5 shadow-2xl shadow-black/50 backdrop-blur"
+            >
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-amber-300/40 bg-amber-400/15 text-amber-200"
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="currentColor">
+                  <rect x="5" y="4" width="3.4" height="12" rx="1" />
+                  <rect x="11.6" y="4" width="3.4" height="12" rx="1" />
+                </svg>
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[13px] font-extrabold tracking-tight text-amber-100">{t('pause.pausedTitle')}</span>
+                <span className="block text-[10.5px] leading-snug text-amber-200/75">{t('pause.pausedHint')}</span>
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="space-y-3 border-t border-white/5 p-3 sm:p-4">
@@ -455,6 +510,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             }`}
             title={t('cfd.title')}
             data-cfd-backend={cfdStatus.backend}
+            data-cfd-steps={cfdStatus.steps}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
