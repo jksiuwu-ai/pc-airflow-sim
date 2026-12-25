@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase } from '../types/hardware';
+import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase, Psu } from '../types/hardware';
 import { fans as allFans } from '../data';
 import { buildSelectedBuildOffers } from '../config/hardwareOffers';
 import { track } from '../utils/analytics';
@@ -12,6 +12,8 @@ export interface SelectedPartsCardProps {
   cooler: Cooler;
   /** Selected case fan model; null = case-default profile (a matching recommended fan is shown instead). */
   fan: FanModel | null;
+  /** Selected power supply. */
+  psu: Psu;
   locale: Locale;
 }
 
@@ -33,16 +35,17 @@ export function recommendedFanForCase(pcCase: PcCase): FanModel | undefined {
  * stay easy to find on both desktop and mobile. Amazon Associates links — see
  * src/config/hardwareOffers.ts; hidden entirely when no tracking ID is configured.
  */
-export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, locale }: SelectedPartsCardProps): JSX.Element | null {
+export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, psu, locale }: SelectedPartsCardProps): JSX.Element | null {
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
   const shownFan = fan ?? recommendedFanForCase(pcCase);
-  const parts: Array<{ category: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan'; id: string; name: string }> = [
+  const parts: Array<{ category: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan' | 'psu'; id: string; name: string }> = [
     { category: 'case', id: pcCase.id, name: pcCase.name },
     { category: 'cooler', id: cooler.id, name: cooler.name },
     { category: 'cpu', id: cpu.id, name: cpu.name },
     { category: 'gpu', id: gpu.id, name: gpu.name },
   ];
   if (shownFan) parts.push({ category: 'fan', id: shownFan.id, name: shownFan.name });
+  parts.push({ category: 'psu', id: psu.id, name: psu.name });
   const selectedOffers = buildSelectedBuildOffers(parts);
   if (selectedOffers.length === 0) return null;
 
@@ -56,7 +59,7 @@ export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, local
           {t('buy.badge')}
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {selectedOffers.map((offer) => (
           <a
             key={offer.category}

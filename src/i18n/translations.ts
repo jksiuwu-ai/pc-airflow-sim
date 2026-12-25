@@ -12,7 +12,7 @@ const en: Dict = {
   'app.version': 'MVP 1.0',
   'meta.title': 'PC Airflow & Thermal Simulator — Real-time 2D CFD Airflow, Cooling & Clearance Check',
   'meta.description':
-    'Free interactive PC build tool: real-time 2D CFD airflow heatmap, fan-layout advisor, plus temperature and clearance estimates for 20 cases, coolers, CPUs, GPUs and case fans.',
+    'Free interactive PC build tool: real-time 2D CFD airflow heatmap, fan-layout advisor, plus temperature and clearance estimates for 20 cases, coolers, CPUs, GPUs, case fans and PSUs.',
   'header.share': 'Share build',
   'header.export': 'Export diagnostic PNG',
   'header.copied': 'Share link copied to clipboard',
@@ -34,6 +34,9 @@ const en: Dict = {
   'field.cooler': 'CPU Cooler',
   'field.gpu': 'Graphics Card',
   'field.fan': 'Case fan',
+  'field.psu': 'Power supply',
+  'psu.title': 'PSU waste heat',
+  'psu.desc': 'DC load {load} W at {eff}% efficiency → {input} W from the wall; {heat} W is released as heat inside the case (bottom zone) · {pct}% of the {watt} W rating.',
   'hw.change': 'Change {field}',
   'hw.fanDefault': 'Case default',
   'hw.fanDefaultNote': 'Keeps each slot’s built-in rated CFM',
@@ -44,6 +47,8 @@ const en: Dict = {
   'hw.cat.cooler': 'Cooler',
   'hw.cat.gpu': 'GPU',
   'hw.cat.fan': 'Fan',
+  'hw.cat.psu': 'PSU',
+  'hw.psuHint': 'PSU waste heat = DC load (CPU + GPU + 40 W platform) × (1 / efficiency − 1), released into the bottom zone. Higher efficiency means less heat inside the case.',
   'cooler.group.air': 'Air coolers',
   'cooler.group.aio': 'All-in-one liquid coolers',
   'hint.case': 'D {depth} × H {height} mm · GPU ≤ {maxGpu} mm · Cooler ≤ {maxCooler} mm · {volume} L',
@@ -214,6 +219,7 @@ const en: Dict = {
   'diag.legend.danger': 'Fix needed',
 
   // Diagnostics
+  'diag.psu_overload': 'Power supply overloaded: {load} W DC load exceeds the {watt} W PSU rating — choose a higher-wattage unit.',
   'diag.no_fans': 'No active case fans — only passive convection remains, so internal temperatures climb fast.',
   'diag.no_intake': 'No intake fans at all — exhausting {exhaust} CFM forces air in through gaps under negative pressure.',
   'diag.no_exhaust': 'No exhaust fans — the {intake} CFM intake has nowhere to go and hot air leaks out through gaps.',
@@ -263,6 +269,7 @@ const en: Dict = {
   'buy.cat.cpu': 'CPU',
   'buy.cat.gpu': 'GPU',
   'buy.cat.fan': 'Fan',
+  'buy.cat.psu': 'PSU',
   'buy.productTitle': 'Open the Amazon product page (affiliate link, new tab)',
   'buy.searchTitle': 'Search this model on Amazon (affiliate link, new tab)',
   'buy.disclosure':
@@ -292,6 +299,7 @@ const en: Dict = {
   'explore.cpus': 'CPUs',
   'explore.gpus': 'GPUs',
   'explore.fans': 'Fans',
+  'explore.psus': 'PSUs',
   'info.nav.label': 'Site information',
   'info.about': 'About',
   'info.privacy': 'Privacy',
@@ -334,7 +342,7 @@ const zhHK: Dict = {
   'app.version': 'MVP 1.0',
   'meta.title': 'PC 機箱風道與溫度模擬器｜即時 2D CFD 風道、散熱與尺寸相容性檢查',
   'meta.description':
-    '免費互動 PC 風道模擬器：即時 2D CFD 熱力圖、風扇配置建議，以及 20 款機箱、散熱器、CPU、GPU、風扇的溫度與尺寸相容性估算。',
+    '免費互動 PC 風道模擬器：即時 2D CFD 熱力圖、風扇配置建議，以及 20 款機箱、散熱器、CPU、GPU、風扇、電源的溫度、廢熱與尺寸相容性估算。',
   'header.share': '分享配置連結',
   'header.export': '匯出風道診斷圖',
   'header.copied': '已複製分享連結到剪貼簿',
@@ -356,6 +364,9 @@ const zhHK: Dict = {
   'field.cooler': 'CPU 散熱器',
   'field.gpu': '顯示卡（GPU）',
   'field.fan': '機箱風扇',
+  'field.psu': '電源供應器',
+  'psu.title': '電源發熱',
+  'psu.desc': '直流負載 {load} W、效率 {eff}% → 牆身輸入 {input} W；其中 {heat} W 會以熱能形式釋放喺機箱底部（電源區）· 佔 {watt} W 額定 {pct}%。',
   'hw.change': '更改{field}',
   'hw.fanDefault': '機箱預設',
   'hw.fanDefaultNote': '用返每個槽位原本嘅額定 CFM',
@@ -366,6 +377,8 @@ const zhHK: Dict = {
   'hw.cat.cooler': '散熱器',
   'hw.cat.gpu': 'GPU',
   'hw.cat.fan': '風扇',
+  'hw.cat.psu': '電源',
+  'hw.psuHint': '電源廢熱 = 直流負載（CPU＋GPU＋40 W 平台基線）×（1／效率 − 1），會釋放喺機箱底部區域；效率越高，機箱內廢熱越少。',
   'cooler.group.air': '風冷散熱器',
   'cooler.group.aio': '一體式水冷',
   'hint.case': '深 {depth} × 高 {height} mm · 顯卡 ≤ {maxGpu} mm · 風冷限高 ≤ {maxCooler} mm · {volume} L',
@@ -536,6 +549,7 @@ const zhHK: Dict = {
   'diag.legend.danger': '需處理',
 
   // Diagnostics
+  'diag.psu_overload': '電源供應器過載：直流負載 {load} W 超出 {watt} W 額定功率，請揀更高瓦數型號。',
   'diag.no_fans': '沒有運作中的機箱風扇，只剩自然對流，內部溫度會急劇上升。',
   'diag.no_intake': '完全沒有入風風扇，排風量 {exhaust} CFM 全靠負壓由縫隙抽入空氣。',
   'diag.no_exhaust': '完全沒有出風風扇，{intake} CFM 入風的熱空氣只能由縫隙滲出。',
@@ -585,6 +599,7 @@ const zhHK: Dict = {
   'buy.cat.cpu': '處理器',
   'buy.cat.gpu': '顯示卡',
   'buy.cat.fan': '風扇',
+  'buy.cat.psu': '電源',
   'buy.productTitle': '喺新分頁開 Amazon 產品頁（聯盟連結）',
   'buy.searchTitle': '喺新分頁用 Amazon 搜尋呢個型號（聯盟連結）',
   'buy.disclosure':
@@ -613,6 +628,7 @@ const zhHK: Dict = {
   'explore.cpus': 'CPU',
   'explore.gpus': 'GPU',
   'explore.fans': '風扇',
+  'explore.psus': '電源',
   'info.nav.label': '網站資訊',
   'info.about': '關於',
   'info.privacy': '私隱政策',

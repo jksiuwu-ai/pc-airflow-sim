@@ -229,6 +229,33 @@ export interface FansFile {
 }
 
 // ---------------------------------------------------------------------------
+// psus.json (power supplies — rated wattage, efficiency class and waste heat)
+// ---------------------------------------------------------------------------
+
+export interface Psu {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  /** Rated DC output power in watts. */
+  wattage_w: number;
+  /** Certification label, e.g. "80 PLUS Gold". */
+  efficiency_rating: string;
+  /** Typical efficiency in percent used by the heat model (e.g. 90 → 90%). */
+  efficiency_pct: number;
+  modular: 'full' | 'semi' | 'none';
+  /** ATX 3.x / native 12V-2x6 (PCIe 5) support. */
+  atx3: boolean;
+  length_mm: number;
+  fan_size_mm: number;
+}
+
+export interface PsusFile {
+  schema_version: string;
+  psus: Psu[];
+}
+
+// ---------------------------------------------------------------------------
 // Simulation state
 // ---------------------------------------------------------------------------
 
@@ -245,6 +272,8 @@ export interface SimConfig {
   coolerId: string;
   /** Selected case fan model for same-size (120 / 140 mm) case fan slots; null = each case slot's default fan. */
   fanModelId: string | null;
+  /** Selected power supply (wattage, efficiency & waste heat released into the bottom zone). */
+  psuId: string;
   /** Ambient temperature in °C, clamped to 15–35. */
   ambientC: number;
   load: LoadMode;
@@ -362,6 +391,17 @@ export interface ThermalResult {
   /** Estimated RAM (DIMM) temperature in °C and its rise above ambient. */
   ram_temp_c: number;
   ram_rise_c: number;
+  // Power supply load & waste heat (released into the bottom zone)
+  /** DC load drawn from the PSU (CPU + GPU + 40 W platform baseline), in watts. */
+  psu_dc_load_w: number;
+  /** AC power drawn from the wall: DC load / efficiency, in watts. */
+  psu_input_w: number;
+  /** Waste heat released inside the case: input − DC load, in watts. */
+  psu_heat_w: number;
+  /** DC load as a percentage of the PSU's rated wattage. */
+  psu_load_pct: number;
+  /** Rated wattage of the PSU used for this result. */
+  psu_wattage_w: number;
   cpu_headroom_c: number;
   gpu_headroom_c: number;
   // Dust ingress estimate

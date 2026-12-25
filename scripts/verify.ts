@@ -6,10 +6,11 @@ import {
   getCase,
   getCooler,
   getFan,
+  getPsu,
   hardwareData,
   validateHardwareData,
 } from '../src/data/index';
-import type { AioCooler, AirCooler, Cooler, FanModel, FanState, PcCase, SimConfig, ThermalResult } from '../src/types/hardware';
+import type { AioCooler, AirCooler, Cooler, FanModel, FanState, PcCase, Psu, SimConfig, ThermalResult } from '../src/types/hardware';
 import { recommendedFanForCase } from '../src/components/SelectedPartsCard';
 import {
   checkCompatibility,
@@ -1621,8 +1622,8 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
       ['추정치', '실험실', '상표', '어필리에이트'].every((k) => termsKo.includes(k)),
   );
   check(
-    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback), the 100-item hardware set & the in-case hardware dropdowns in all 4 languages',
-    locales.every((loc) => ['D2Q9', 'D2Q5', 'WebGPU', '100'].every((k) => pageText('about', loc).includes(k))),
+    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback), the 120-item hardware set (incl. PSU waste heat) & the in-case hardware dropdowns in all 4 languages',
+    locales.every((loc) => ['D2Q9', 'D2Q5', 'WebGPU', '120'].every((k) => pageText('about', loc).includes(k))),
   );
   check(
     'contact page shows the contact e-mail in all 4 languages & supports mailto',
@@ -2053,7 +2054,7 @@ section('23. Monetization slots: affiliate offers, consent-gated AdSense, house 
 }
 
 // ===========================================================================
-section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hreflang, link mesh & sitemap');
+section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hreflang, link mesh & sitemap');
 {
   const site = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
   const pages = new Map(site.pages.map((p) => [p.path, p]));
@@ -2068,13 +2069,14 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     for (const c of data.cpus) expected.add(lp(`/cpus/${c.id}/`, locale));
     for (const g of data.gpus) expected.add(lp(`/gpus/${g.id}/`, locale));
     for (const f of data.fans) expected.add(lp(`/fans/${f.id}/`, locale));
+    for (const p of data.psus) expected.add(lp(`/psus/${p.id}/`, locale));
     for (const g of GUIDES) expected.add(lp(`/guides/${g.slug}/`, locale));
-    for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus', 'fans']) expected.add(lp(`/${h}/`, locale));
+    for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus', 'fans', 'psus']) expected.add(lp(`/${h}/`, locale));
   }
   const missingPaths = [...expected].filter((p) => !pages.has(p));
   check(
-    'generator emits 456 content pages: 400 hardware (20 cases + 20 coolers + 20 CPUs + 20 GPUs + 20 fans, ×4) + 32 guide + 24 hub, covering every item and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
-    site.pages.length === 456 && site.stats.items === 400 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 24 && GUIDES.length >= 8 && expected.size === 456 && missingPaths.length === 0,
+    'generator emits 540 content pages: 480 hardware (20 cases + 20 coolers + 20 CPUs + 20 GPUs + 20 fans + 20 PSUs, ×4) + 32 guide + 28 hub, covering every item and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
+    site.pages.length === 540 && site.stats.items === 480 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 28 && GUIDES.length >= 8 && expected.size === 540 && missingPaths.length === 0,
     `${site.pages.length} pages · ${GUIDES.length} guides × 4 · missing=${missingPaths.length}`,
   );
   check(
@@ -2126,7 +2128,7 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
         seoIssues.push(`${page.path}: ld json`);
       }
     }
-    if (/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans|guides)\/[^/]+\/$/.test(page.path)) {
+    if (/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans|psus|guides)\/[^/]+\/$/.test(page.path)) {
       if (!titlesByLocale.has(page.locale)) {
         titlesByLocale.set(page.locale, new Set());
         descsByLocale.set(page.locale, new Set());
@@ -2135,7 +2137,7 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
       descsByLocale.get(page.locale)!.add(desc);
     }
   }
-  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length + GUIDES.length) * 4;
+  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length + data.psus.length + GUIDES.length) * 4;
   const uniqueTitles = L4.reduce((sum, loc) => sum + (titlesByLocale.get(loc)?.size ?? 0), 0);
   const uniqueDescs = L4.reduce((sum, loc) => sum + (descsByLocale.get(loc)?.size ?? 0), 0);
   check(
@@ -2144,8 +2146,8 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     seoIssues.slice(0, 4).join(' | ') || `${site.pages.length} pages`,
   );
   check(
-    'all 432 item + guide pages (108 × 4 languages) have unique titles and unique meta descriptions within each language',
-    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 432,
+    'all 512 item + guide pages (128 × 4 languages) have unique titles and unique meta descriptions within each language',
+    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 512,
     `${uniqueTitles} titles / ${uniqueDescs} descriptions of ${itemGuidePageCount}`,
   );
 
@@ -2179,7 +2181,7 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
   }
   check(
-    'internal link mesh: every site-absolute href across all 456 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
+    'internal link mesh: every site-absolute href across all 540 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
     totalLinks > 10000 && brokenLinks.length === 0,
     `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
   );
@@ -2215,18 +2217,26 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
         bodyProblems.push(`fan:${locale}:${f.id}`);
       }
     }
+    for (const p of data.psus) {
+      const h = pages.get(lp(`/psus/${p.id}/`, locale))!.html;
+      if (!h.includes(`${p.wattage_w} W`) || !h.includes(p.efficiency_rating) || !h.includes(`${p.efficiency_pct}%`) || !h.includes(`${p.length_mm} mm`)) {
+        bodyProblems.push(`psu:${locale}:${p.id}`);
+      }
+      if (!/\d+(?:\.\d+)? W<\/span>/.test(h) || !h.includes('data-buy-box')) bodyProblems.push(`psu-heat:${locale}:${p.id}`);
+    }
   }
   check(
-    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance, fan size/airflow/RPM/noise) in all 4 languages (400 pages)',
+    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance, fan size/airflow/RPM/noise, PSU wattage/rating/efficiency/length & heat table) in all 4 languages (480 pages)',
     bodyProblems.length === 0,
-    bodyProblems.slice(0, 6).join(', ') || '400/400 pages',
+    bodyProblems.slice(0, 6).join(', ') || '480/480 pages',
   );
-  const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId' | 'fanModelId'; list: Array<{ id: string }> }> = [
+  const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId' | 'fanModelId' | 'psuId'; list: Array<{ id: string }> }> = [
     { kind: 'cases', field: 'caseId', list: data.cases },
     { kind: 'coolers', field: 'coolerId', list: data.coolers },
     { kind: 'cpus', field: 'cpuId', list: data.cpus },
     { kind: 'gpus', field: 'gpuId', list: data.gpus },
     { kind: 'fans', field: 'fanModelId', list: data.fans },
+    { kind: 'psus', field: 'psuId', list: data.psus },
   ];
   const deepLinkFailures: string[] = [];
   let deepLinksChecked = 0;
@@ -2267,8 +2277,8 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     }
   }
   check(
-    'all 400 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item (fan pages set fan=<id>), in the matching language home (/, /zh-HK/, /ja/, /ko/)',
-    deepLinksChecked === 400 && deepLinkFailures.length === 0,
+    'all 480 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item (fan pages set fan=<id>, PSU pages set psu=<id>), in the matching language home (/, /zh-HK/, /ja/, /ko/)',
+    deepLinksChecked === 480 && deepLinkFailures.length === 0,
     `${deepLinksChecked} links · failures=${deepLinkFailures.length}${deepLinkFailures.length ? ' ' + deepLinkFailures.slice(0, 3).join(' | ') : ''}`,
   );
   check(
@@ -2292,7 +2302,7 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     let totalBuyLinks = 0;
     let totalAmazonHrefs = 0;
     for (const page of site.pages) {
-      const itemMatch = page.path.match(/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans)\/([^/]+)\/$/);
+      const itemMatch = page.path.match(/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans|psus)\/([^/]+)\/$/);
       const guideMatch = page.path.match(/^\/(?:(?:zh-HK|ja|ko)\/)?guides\/([^/]+)\/$/);
       if (!itemMatch && !guideMatch) {
         if (/data-buy-link=|data-buy-box/.test(page.html)) affiliateIssues.push(`${page.path}: buy block on a hub/guide-hub page`);
@@ -2318,7 +2328,7 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
         if (!/data-buy-id="[a-z0-9_]+"/.test(a)) affiliateIssues.push(`${page.path}: bad id`);
       }
       if (itemMatch) {
-        const kindToCat: Record<string, string> = { cases: 'case', coolers: 'cooler', cpus: 'cpu', gpus: 'gpu', fans: 'fan' };
+        const kindToCat: Record<string, string> = { cases: 'case', coolers: 'cooler', cpus: 'cpu', gpus: 'gpu', fans: 'fan', psus: 'psu' };
         const cat = kindToCat[itemMatch[1]];
         const id = itemMatch[2];
         const mainBox = page.html.match(/<section class="buy-box"[\s\S]*?<\/section>/);
@@ -2344,16 +2354,24 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
       }
     }
     check(
-      'affiliate blocks: all 400 hardware item pages carry a main "Where to buy" box for that exact item + all 32 guide pages carry a related-hardware box; every buy link is a direct tagged amazon.com URL with rel="sponsored nofollow noopener noreferrer" & target="_blank" (no untagged Amazon links)',
-      itemPages.size === 400 && guideBuyPages.size === 32 && totalBuyLinks > 1000 && totalBuyLinks === totalAmazonHrefs && affiliateIssues.length === 0,
+      'affiliate blocks: all 480 hardware item pages carry a main "Where to buy" box for that exact item + all 32 guide pages carry a related-hardware box; every buy link is a direct tagged amazon.com URL with rel="sponsored nofollow noopener noreferrer" & target="_blank" (no untagged Amazon links)',
+      itemPages.size === 480 && guideBuyPages.size === 32 && totalBuyLinks > 1200 && totalBuyLinks === totalAmazonHrefs && affiliateIssues.length === 0,
       `${itemPages.size} item pages · ${guideBuyPages.size} guide pages · ${totalBuyLinks} buy links (amazon hrefs ${totalAmazonHrefs}) · issues=${affiliateIssues.length}${affiliateIssues.length ? ' ' + affiliateIssues.slice(0, 3).join(' | ') : ''}`,
     );
     check(
-      'affiliate disclosure: every item/guide page shows the localized Amazon Associate sentence in its own language (footer data-affiliate-disclosure + visible affine-note)',
-      (['cases', 'coolers', 'cpus', 'gpus', 'fans'] as const).every((kind) =>
+      'affiliate disclosure: every item/guide page shows the localized Amazon Associate sentence in its own language (footer data-affiliate-disclosure + visible affiliate-note)',
+      (
+        [
+          ['case', data.cases[0].id],
+          ['cooler', data.coolers[0].id],
+          ['cpu', data.cpus[0].id],
+          ['gpu', data.gpus[0].id],
+          ['fan', data.fans[0].id],
+          ['psu', data.psus[0].id],
+        ] as const
+      ).every(([cat, first]) =>
         L4.every((loc) => {
-          const first = kind === 'cases' ? data.cases[0].id : kind === 'coolers' ? data.coolers[0].id : kind === 'cpus' ? data.cpus[0].id : kind === 'gpus' ? data.gpus[0].id : data.fans[0].id;
-          const html = itemPages.get(`${loc}:${kind === 'cases' ? 'case' : kind === 'coolers' ? 'cooler' : kind === 'cpus' ? 'cpu' : kind === 'gpus' ? 'gpu' : 'fan'}:${first}`) ?? '';
+          const html = itemPages.get(`${loc}:${cat}:${first}`) ?? '';
           return html.includes(disclosureByLocale[loc]) && html.includes('data-affiliate-disclosure');
         }),
       ),
@@ -2402,8 +2420,8 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
   const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
   const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
   check(
-    'sitemap.xml lists all 460 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 456 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
-    locs.length === 460 && locSet.size === 460 && missingUrls.length === 0 && altLinkCount === 460 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
+    'sitemap.xml lists all 544 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 540 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
+    locs.length === 544 && locSet.size === 544 && missingUrls.length === 0 && altLinkCount === 544 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
     `${locs.length} URLs · ${altLinkCount} alternates`,
   );
   check(
@@ -2424,8 +2442,8 @@ section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hr
     const c = HOME_EXPLORE[loc];
     const en = HOME_EXPLORE.en;
     return (
-      c.stats.length === en.stats.length && c.stats.length === 4 && c.stats[0].value === '100' &&
-      c.database.length === en.database.length && c.database.length === 5 && c.database.some((d) => d.kind === 'fans') &&
+      c.stats.length === en.stats.length && c.stats.length === 4 && c.stats[0].value === '120' &&
+      c.database.length === en.database.length && c.database.length === 6 && c.database.some((d) => d.kind === 'fans') && c.database.some((d) => d.kind === 'psus') &&
       c.guides.length === en.guides.length && c.guides.length === 6 &&
       c.faqs.length === en.faqs.length && c.faqs.length === 4 &&
       c.inside.length === en.inside.length && c.inside.length === 4 &&
@@ -2903,6 +2921,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     cpu: {},
     gpu: {},
     fan: {},
+    psu: {},
   };
   const asinOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers });
   const shortOffer = buildSelectedPartOffer('case', 'short_asin', 'Test Case Short', { offers: customOffers });
@@ -2938,12 +2957,13 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     cpu: hardwareData.cpus,
     gpu: hardwareData.gpus,
     fan: hardwareData.fans,
+    psu: hardwareData.psus,
   };
   let totalItems = 0;
   let productLinks = 0;
   let searchLinks = 0;
   const badItems: string[] = [];
-  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan'] as HardwareOfferCategory[]) {
+  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan', 'psu'] as HardwareOfferCategory[]) {
     for (const item of itemLists[category]) {
       totalItems++;
       const offer = buildSelectedPartOffer(category, item.id, item.name);
@@ -2963,8 +2983,8 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     }
   }
   check(
-    'all 100 hardware items (20 cases / 20 coolers / 20 CPUs / 20 GPUs / 20 fans) resolve to valid tagged Amazon https links: verified ASIN product pages where available, tagged search fallback otherwise (both kinds present)',
-    totalItems === 100 && productLinks > 0 && searchLinks > 0 && badItems.length === 0,
+    'all 120 hardware items (20 cases / 20 coolers / 20 CPUs / 20 GPUs / 20 fans / 20 PSUs) resolve to valid tagged Amazon https links: verified ASIN product pages where available, tagged search fallback otherwise (both kinds present)',
+    totalItems === 120 && productLinks > 0 && searchLinks > 0 && badItems.length === 0,
     `${productLinks} product (ASIN) + ${searchLinks} search fallback · ${badItems.slice(0, 4).join(',') || 'no bad links'}`,
   );
 
@@ -2975,10 +2995,11 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     cpu: new Set(hardwareData.cpus.map((x) => x.id)),
     gpu: new Set(hardwareData.gpus.map((x) => x.id)),
     fan: new Set(hardwareData.fans.map((x) => x.id)),
+    psu: new Set(hardwareData.psus.map((x) => x.id)),
   };
   const mapProblems: string[] = [];
   const seenAsins = new Map<string, string>();
-  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan'] as HardwareOfferCategory[]) {
+  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan', 'psu'] as HardwareOfferCategory[]) {
     for (const [id, entry] of Object.entries(HARDWARE_OFFERS[category] ?? {})) {
       if (!knownIds[category].has(id)) mapProblems.push(`unknown ${category}:${id}`);
       const asin = (entry?.asin ?? '').trim().toUpperCase();
@@ -2997,7 +3018,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     mapProblems.slice(0, 4).join(', ') || `${seenAsins.size} unique ASINs`,
   );
 
-  // ---- Default build → 5 offers in display order (case, cooler, CPU, GPU, recommended fan) ----
+  // ---- Default build → 6 offers in display order (case, cooler, CPU, GPU, recommended fan, PSU) ----
   const defaultBuild = resolveBuild(data, defaultCfg);
   const recFan = recommendedFanForCase(defaultBuild.pcCase);
   const buildOffers = buildSelectedBuildOffers([
@@ -3006,11 +3027,12 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     { category: 'cpu', id: defaultBuild.cpu.id, name: defaultBuild.cpu.name },
     { category: 'gpu', id: defaultBuild.gpu.id, name: defaultBuild.gpu.name },
     ...(recFan ? [{ category: 'fan' as const, id: recFan.id, name: recFan.name }] : []),
+    { category: 'psu', id: defaultBuild.psu.id, name: defaultBuild.psu.name },
   ]);
   check(
-    'default build yields 5 selected-part offers in order (case → cooler → CPU → GPU → recommended 120 mm fan), each on amazon.com with tag=pcairflowsim-20',
-    buildOffers.length === 5 &&
-      buildOffers.map((o) => o.category).join(',') === 'case,cooler,cpu,gpu,fan' &&
+    'default build yields 6 selected-part offers in order (case → cooler → CPU → GPU → recommended 120 mm fan → PSU Corsair RM850x), each on amazon.com with tag=pcairflowsim-20',
+    buildOffers.length === 6 &&
+      buildOffers.map((o) => o.category).join(',') === 'case,cooler,cpu,gpu,fan,psu' &&
       buildOffers[0].hardwareId === defaultBuild.pcCase.id &&
       buildOffers[1].hardwareId === defaultBuild.cooler.id &&
       buildOffers[2].hardwareId === defaultBuild.cpu.id &&
@@ -3018,6 +3040,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
       !!recFan &&
       recFan.size_mm === 120 &&
       buildOffers[4].hardwareId === recFan.id &&
+      buildOffers[5].hardwareId === 'corsair_rm850x' &&
       buildOffers.every((o) => o.url.startsWith('https://www.amazon.com/') && o.url.includes('tag=pcairflowsim-20')),
     buildOffers.map((o) => `${o.category}:${o.kind}`).join(' · '),
   );
@@ -3038,6 +3061,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     'buy.cat.cpu',
     'buy.cat.gpu',
     'buy.cat.fan',
+    'buy.cat.psu',
     'buy.productTitle',
     'buy.searchTitle',
     'buy.disclosure',
@@ -3078,8 +3102,10 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     partsSrc.includes("track('buy_click'") &&
     partsSrc.includes("t('buy.disclosure')") &&
     partsSrc.includes('recommendedFanForCase') &&
-    partsSrc.includes('xl:grid-cols-5') &&
+    partsSrc.includes('xl:grid-cols-6') &&
     appSrc.includes('fan={fanModel}') &&
+    appSrc.includes('psu={psu}') &&
+    appSrc.includes('id="sel-psu"') &&
     partsIdx > afterPanelsIdx &&
     partsIdx < mainCloseIdx &&
     !resultSrc.includes('data-selected-parts-card') &&
@@ -3089,7 +3115,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     appSrc.includes('data-affiliate-disclosure') &&
     appSrc.includes("t('footer.affiliate')");
   check(
-    'selected-parts section wiring: full-width SelectedPartsCard pinned at the very bottom of <main> (after the desktop grid / mobile tabs, before the footer), 5 rows incl. the selected/recommended fan, with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement — removed from ResultPanel & absent from ConfigPanel',
+    'selected-parts section wiring: full-width SelectedPartsCard pinned at the very bottom of <main> (after the desktop grid / mobile tabs, before the footer), 6 rows incl. the selected/recommended fan & selected PSU, with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement — removed from ResultPanel & absent from ConfigPanel',
     wiringOk,
   );
 }
@@ -3261,7 +3287,7 @@ section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardwar
     overlaySrc.includes("e.key === 'End'") &&
     overlaySrc.includes("e.key === 'Escape'") &&
     overlaySrc.includes("addEventListener('pointerdown'") &&
-    overlaySrc.includes("const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan']") &&
+    overlaySrc.includes("const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan', 'psu']") &&
     canvasSrc.includes("import HardwareSelectorOverlay from './HardwareSelectorOverlay'") &&
     canvasSrc.includes('<HardwareSelectorOverlay') &&
     canvasSrc.includes('data-case-canvas-wrap') &&
@@ -3272,10 +3298,10 @@ section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardwar
     ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan'].every((id) => appSrc2.includes(`id="${id}"`)) &&
     appSrc2.includes('handleFanModelChange') &&
     appSrc2.includes('fanModel={fanModel}') &&
-    appSrc2.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel })') &&
+    appSrc2.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu })') &&
     thermalSrc.includes('fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm');
   check(
-    'in-canvas hardware selector: 5 floating dropdown pills (case / CPU / cooler / GPU / fan) with listbox ARIA, keyboard navigation, Esc & outside-click close; visible sidebar selects removed from ConfigPanel; hidden #sel-* native selects kept in sync for automation',
+    'in-canvas hardware selector: 6 floating dropdown pills (case / CPU / cooler / GPU / fan / PSU) with listbox ARIA, keyboard navigation, Esc & outside-click close; visible sidebar selects removed from ConfigPanel; hidden #sel-* native selects kept in sync for automation',
     selectorOk,
   );
   const i18nKeys = ['field.fan', 'hw.change', 'hw.fanDefault', 'hw.fanDefaultNote', 'hw.fanHint', 'hw.fanSpec', 'hw.cat.case', 'hw.cat.cpu', 'hw.cat.cooler', 'hw.cat.gpu', 'hw.cat.fan', 'buy.cat.fan', 'explore.fans'];
@@ -3284,6 +3310,235 @@ section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardwar
     i18nKeys.every((k) => (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)) &&
       ['{size}', '{cfm}', '{pressure}', '{rpm}', '{db}'].every((ph) => (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) => translations[loc]['hw.fanSpec'].includes(ph))),
   );
+}
+
+section('30. Power supplies (20 models), PSU waste-heat model, selector pill & PSU pages');
+{
+  // ---- 30a. Data ----
+  const psus = data.psus as Psu[];
+  const psuIds = new Set(psus.map((p) => p.id));
+  const psuSorted = psus.every((p, i) => i === 0 || psus[i - 1].name.localeCompare(p.name, 'en', { sensitivity: 'base' }) <= 0);
+  const psuFieldOk = psus.every(
+    (p) =>
+      p.id &&
+      p.name &&
+      p.brand &&
+      p.wattage_w >= 450 &&
+      p.wattage_w <= 2000 &&
+      /80 PLUS/.test(p.efficiency_rating) &&
+      p.efficiency_pct >= 80 &&
+      p.efficiency_pct <= 96 &&
+      ['full', 'semi', 'non'].includes(p.modular) &&
+      typeof p.atx3 === 'boolean' &&
+      p.length_mm >= 100 &&
+      p.length_mm <= 250 &&
+      [120, 130, 135, 140].includes(p.fan_size_mm),
+  );
+  check(
+    'PSU database: 20 ATX power supplies sorted A → Z with wattage, 80 PLUS rating, efficiency %, modular type, ATX 3 flag, length & fan size; validateHardwareData() accepts all six categories',
+    psus.length === 20 &&
+      psuIds.size === 20 &&
+      psuSorted &&
+      psuFieldOk &&
+      dataIssues.length === 0 &&
+      psus.some((p) => p.atx3) &&
+      psus.some((p) => !p.atx3) &&
+      new Set(psus.map((p) => p.efficiency_pct)).size >= 3 &&
+      new Set(psus.map((p) => p.efficiency_rating)).size >= 3,
+    `watt ${Math.min(...psus.map((p) => p.wattage_w))}–${Math.max(...psus.map((p) => p.wattage_w))} W · eff ${Math.min(...psus.map((p) => p.efficiency_pct))}–${Math.max(...psus.map((p) => p.efficiency_pct))}%`,
+  );
+  check(
+    'PSU helpers: getPsu() resolves ids, default build uses Corsair RM850x (2024) at 90% efficiency and the share hash omits psu=',
+    getPsu('corsair_rm850x')?.name === 'Corsair RM850x (2024)' &&
+      getPsu('ghost') === undefined &&
+      defaultCfg.psuId === 'corsair_rm850x' &&
+      !encodeShareHash(defaultCfg).includes('psu='),
+  );
+
+  // ---- 30b. PSU heat model: DC = CPU + GPU + 40 W; AC = DC / eff; heat = AC − DC → bottom zone ----
+  const rm850x = getPsu('corsair_rm850x')!;
+  const tDef = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, psu: rm850x });
+  const noPsu = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, psu: null });
+  const expDc = tDef.power_cpu_w + tDef.power_gpu_w + 40;
+  const expInput = expDc / (rm850x.efficiency_pct / 100);
+  const expHeat = expInput - expDc;
+  check(
+    'PSU heat formula at the default gaming build: DC load = CPU + GPU + 40 W (430 W), AC input = DC / 90% (477.8 W), waste heat = 47.8 W, load = 50.6% of the 850 W rating; all PSU result fields populated',
+    Math.abs(tDef.psu_dc_load_w - expDc) < 1e-9 &&
+      Math.abs(expDc - 430) < 1e-9 &&
+      Math.abs(tDef.psu_input_w - expInput) < 1e-9 &&
+      Math.abs(tDef.psu_heat_w - expHeat) < 1e-9 &&
+      Math.abs(tDef.psu_heat_w - 47.7778) < 0.01 &&
+      Math.abs(tDef.psu_load_pct - (expDc / rm850x.wattage_w) * 100) < 1e-9 &&
+      tDef.psu_wattage_w === 850 &&
+      typeof noPsu.psu_heat_w === 'number',
+    `DC ${tDef.psu_dc_load_w} W · AC ${tDef.psu_input_w.toFixed(1)} W · heat ${tDef.psu_heat_w.toFixed(2)} W · ${tDef.psu_load_pct.toFixed(1)}%`,
+  );
+  check(
+    'PSU waste heat enters the bottom zone: removing the PSU lowers the bottom zone rise, case average & CPU/GPU temperatures (diagnostics otherwise unchanged)',
+    tDef.zone_rises_c.bottom > noPsu.zone_rises_c.bottom + 0.3 &&
+      tDef.case_avg_temp_c > noPsu.case_avg_temp_c &&
+      tDef.gpu_temp_c > noPsu.gpu_temp_c &&
+      tDef.cpu_temp_c >= noPsu.cpu_temp_c &&
+      noPsu.psu_heat_w === 0 &&
+      !tDef.diagnostics.some((d) => d.code === 'diag.psu_overload'),
+    `bottom ${noPsu.zone_rises_c.bottom.toFixed(2)} → ${tDef.zone_rises_c.bottom.toFixed(2)}°C · GPU ${noPsu.gpu_temp_c.toFixed(2)} → ${tDef.gpu_temp_c.toFixed(2)}°C`,
+  );
+
+  // ---- 30c. Efficiency & load response ----
+  const titanium = getPsu('bequiet_dark_power_13_1000w')!;
+  const cfgTi = sanitizeConfig({ ...defaultCfg, psuId: titanium.id }, data);
+  const tTi = computeThermal({ ...resolveBuild(data, cfgTi), config: cfgTi, psu: titanium });
+  check(
+    'efficiency matters: the 94% Titanium Dark Power 13 (same 430 W DC) wastes far less heat than the 90% Gold RM850x and runs the bottom zone, case average & GPU slightly cooler',
+    titanium.efficiency_pct > rm850x.efficiency_pct &&
+      Math.abs(tTi.psu_dc_load_w - expDc) < 1e-9 &&
+      tTi.psu_heat_w < tDef.psu_heat_w - 15 &&
+      Math.abs(tTi.psu_heat_w - expDc * (100 / titanium.efficiency_pct - 1)) < 1e-9 &&
+      tTi.zone_rises_c.bottom < tDef.zone_rises_c.bottom &&
+      tTi.case_avg_temp_c < tDef.case_avg_temp_c &&
+      tTi.gpu_temp_c < tDef.gpu_temp_c &&
+      tTi.cpu_temp_c >= expDc * 0 &&
+      tTi.cpu_temp_c <= tDef.cpu_temp_c + 1e-9,
+    `Gold ${tDef.psu_heat_w.toFixed(1)} W → Titanium ${tTi.psu_heat_w.toFixed(1)} W · GPU ${tDef.gpu_temp_c.toFixed(2)} → ${tTi.gpu_temp_c.toFixed(2)}°C`,
+  );
+  const tIdle = computeThermal({ ...resolveBuild(data, { ...defaultCfg, load: 'idle' }), config: { ...defaultCfg, load: 'idle' }, psu: rm850x });
+  const tStress = computeThermal({ ...resolveBuild(data, { ...defaultCfg, load: 'stress' }), config: { ...defaultCfg, load: 'stress' }, psu: rm850x });
+  check(
+    'PSU heat scales with load: idle 80 W DC (≈8.9 W heat) < gaming 430 W (≈47.8 W) < stress 525 W (≈58.3 W); load % tracks DC / wattage',
+    tIdle.psu_dc_load_w === 80 &&
+      tStress.psu_dc_load_w === 525 &&
+      tIdle.psu_heat_w < tDef.psu_heat_w &&
+      tDef.psu_heat_w < tStress.psu_heat_w &&
+      Math.abs(tIdle.psu_heat_w - 8.8889) < 0.01 &&
+      Math.abs(tStress.psu_heat_w - 58.3333) < 0.01 &&
+      Math.abs(tIdle.psu_load_pct - (80 / 850) * 100) < 1e-9 &&
+      Math.abs(tStress.psu_load_pct - (525 / 850) * 100) < 1e-9,
+    `idle ${tIdle.psu_heat_w.toFixed(1)} W · gaming ${tDef.psu_heat_w.toFixed(1)} W · stress ${tStress.psu_heat_w.toFixed(1)} W`,
+  );
+
+  // ---- 30d. Overload diagnostic ----
+  const lowPsu = getPsu('msi_mag_a750gl_pcie5')!;
+  let cfgOver = changeCase(defaultCfg, data, 'lian_li_o11_vision_compact');
+  cfgOver = sanitizeConfig({ ...cfgOver, cpuId: 'intel_i9_14900k', gpuId: 'rtx_5090', load: 'stress', psuId: lowPsu.id }, data);
+  const tOver = computeThermal({ ...resolveBuild(data, cfgOver), config: cfgOver, psu: lowPsu });
+  const overDiag = tOver.diagnostics.find((d) => d.code === 'diag.psu_overload');
+  const cfgOk = sanitizeConfig({ ...cfgOver, psuId: 'corsair_hx1200i' }, data);
+  const tOk = computeThermal({ ...resolveBuild(data, cfgOk), config: cfgOk, psu: getPsu('corsair_hx1200i')! });
+  check(
+    'overload diagnostic: Core i9-14900K + RTX 5090 stress load on the 750 W MSI MAG A750GL raises diag.psu_overload (danger) with load/watt params; the 1200 W HX1200i clears it',
+    tOver.psu_dc_load_w > 750 &&
+      overDiag?.severity === 'danger' &&
+      overDiag.params?.watt === 750 &&
+      overDiag.params?.load === Math.round(tOver.psu_dc_load_w) &&
+      tOver.psu_load_pct > 100 &&
+      tOk.psu_dc_load_w === tOver.psu_dc_load_w &&
+      tOk.psu_load_pct < 100 &&
+      !tOk.diagnostics.some((d) => d.code === 'diag.psu_overload'),
+    `DC ${tOver.psu_dc_load_w} W → 750 W: ${tOver.psu_load_pct.toFixed(0)}% · 1200 W: ${tOk.psu_load_pct.toFixed(0)}%`,
+  );
+
+  // ---- 30e. Share hash & sanitisation ----
+  const psuHash = `#${encodeShareHash({ ...defaultCfg, psuId: 'seasonic_prime_tx_1000' })}`;
+  const psuRound = decodeShareHash(psuHash, data);
+  const psuGhost = decodeShareHash('#v=1&case=lian_li_o11_vision_compact&psu=ghost_psu', data);
+  const psuDefault = decodeShareHash(`#${encodeShareHash(defaultCfg)}`, data);
+  check(
+    'share hash: psu=<id> is written only for a non-default PSU, round-trips through decodeShareHash(), and unknown PSU ids sanitise back to corsair_rm850x',
+    psuHash.includes('psu=seasonic_prime_tx_1000') &&
+      psuRound?.psuId === 'seasonic_prime_tx_1000' &&
+      psuRound.caseId === defaultCfg.caseId &&
+      psuGhost?.psuId === 'corsair_rm850x' &&
+      psuDefault?.psuId === 'corsair_rm850x' &&
+      sanitizeConfig({ ...defaultCfg, psuId: 'not_a_psu' }, data).psuId === 'corsair_rm850x' &&
+      sanitizeConfig({ ...defaultCfg, psuId: 'corsair_hx1200i' }, data).psuId === 'corsair_hx1200i',
+  );
+
+  // ---- 30f. UI wiring & copy ----
+  const appSrc3 = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const overlaySrc3 = readFileSync(resolve(process.cwd(), 'src/components/HardwareSelectorOverlay.tsx'), 'utf8');
+  const resultSrc3 = readFileSync(resolve(process.cwd(), 'src/components/ResultPanel.tsx'), 'utf8');
+  const partsSrc3 = readFileSync(resolve(process.cwd(), 'src/components/SelectedPartsCard.tsx'), 'utf8');
+  const shareSrc3 = readFileSync(resolve(process.cwd(), 'src/utils/shareState.ts'), 'utf8');
+  const psuUiOk =
+    appSrc3.includes('const { pcCase, cpu, gpu, cooler, psu } = useMemo(() => resolveBuild(hardwareData, config)') &&
+    appSrc3.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu })') &&
+    appSrc3.includes('onPsuChange={handlePsuChange}') &&
+    appSrc3.includes('psu={psu}') &&
+    appSrc3.includes('id="sel-psu"') &&
+    appSrc3.includes('hardwareData.psus.map') &&
+    overlaySrc3.includes("'psu'") &&
+    overlaySrc3.includes("psu: t('hw.cat.psu')") &&
+    overlaySrc3.includes('data.psus.map') &&
+    overlaySrc3.includes('const order: HwSelectorKey[] = [\'case\', \'cpu\', \'cooler\', \'gpu\', \'fan\', \'psu\']') &&
+    overlaySrc3.includes('!narrow') &&
+    resultSrc3.includes('data-psu-heat') &&
+    resultSrc3.includes('data-psu-id') &&
+    resultSrc3.includes('data-psu-load-w') &&
+    resultSrc3.includes('psu_heat_w') &&
+    resultSrc3.includes('psu_input_w') &&
+    resultSrc3.includes('psu_dc_load_w') &&
+    resultSrc3.includes("t('psu.title')") &&
+    partsSrc3.includes("'psu'") &&
+    partsSrc3.includes('xl:grid-cols-6') &&
+    shareSrc3.includes("params.get('psu')") &&
+    (shareSrc3.includes("'psu'") || shareSrc3.includes('psu='));
+  check(
+    'PSU UI wiring: resolved PSU passed to computeThermal / advisor / ResultPanel / SelectedPartsCard, in-canvas PSU pill (6th data-hw-btn pill, hidden on narrow cat chip), hidden #sel-psu select, ResultPanel waste-heat card (data-psu-heat / -id / -load-w), share hash psu param',
+    psuUiOk,
+  );
+  const i18nKeys2 = ['field.psu', 'psu.title', 'psu.desc', 'hw.psuHint', 'hw.cat.psu', 'buy.cat.psu', 'explore.psus', 'diag.psu_overload'];
+  const phOf = (s: string) => (s.match(/\{[a-z]+\}/g) ?? []).sort().join(',');
+  const locales4: Locale[] = ['en', 'zh-HK', 'ja', 'ko'];
+  const phOk = (k: string) => {
+    const p = locales4.map((loc) => phOf(translations[loc][k]));
+    return p.every((x) => x === p[0]);
+  };
+  check(
+    'PSU UI copy exists in all 4 dictionaries with identical {placeholder} sets (psu.desc: {load} {eff} {input} {heat} {watt} {pct}; diag.psu_overload: {load} {watt})',
+    i18nKeys2.every((k) => locales4.every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)) &&
+      phOk('psu.desc') &&
+      phOk('diag.psu_overload') &&
+      ['{load}', '{eff}', '{input}', '{heat}', '{watt}', '{pct}'].every((ph) => translations.en['psu.desc'].includes(ph)) &&
+      ['{load}', '{watt}'].every((ph) => translations.en['diag.psu_overload'].includes(ph)),
+  );
+
+  // ---- 30g. Static PSU pages ----
+  const site30 = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
+  const pages = new Map(site30.pages.map((p) => [p.path, p]));
+  const lp = (enPath: string, locale: Locale): string => `${locale === 'en' ? '' : LOCALE_PREFIX[locale]}${enPath}`;
+  const psuHubOk = locales4.every((loc) => {
+    const hub = pages.get(lp('/psus/', loc))?.html ?? '';
+    return (
+      psus.every((p) => hub.includes(`href="${lp(`/psus/${p.id}/`, loc)}"`)) &&
+      (hub.includes('waste heat') || hub.includes('廢熱') || hub.includes('廃熱') || hub.includes('폐열'))
+    );
+  });
+  const psuPagesList = [...pages.values()].filter((p) => /^\/(?:(?:zh-HK|ja|ko)\/)?psus\/[^/]+\/$/.test(p.path));
+  const psuPageIssues: string[] = [];
+  for (const p of psus) {
+    for (const loc of locales4) {
+      const html = pages.get(lp(`/psus/${p.id}/`, loc))?.html ?? '';
+      if (!html) psuPageIssues.push(`missing:${loc}:${p.id}`);
+      else {
+        if (!html.includes('data-buy-box')) psuPageIssues.push(`buy:${loc}:${p.id}`);
+        // the default PSU (RM850x) is implicit in the share hash, every other PSU is written as psu=<id>
+        if (p.id === defaultCfg.psuId ? html.includes('psu=') : !html.includes(`psu=${p.id}`)) psuPageIssues.push(`cta:${loc}:${p.id}`);
+        if (!html.includes('PSU load &amp; waste heat') && !/電源負載與廢熱|電源負荷と廃熱|파워 부하 및 폐열/.test(html)) psuPageIssues.push(`heat:${loc}:${p.id}`);
+        if (!html.includes('"@type":"FAQPage"')) psuPageIssues.push(`faq:${loc}:${p.id}`);
+      }
+    }
+  }
+  check(
+    'static PSU pages: /psus/ hub in 4 languages lists all 20 PSUs; 80 PSU item pages (20 × 4) carry the waste-heat table, 3-question FAQ schema, Where-to-buy box and a simulator deep link (psu=<id> for every non-default PSU; the default RM850x is implicit)',
+    psuHubOk && psuPagesList.length === 80 && psuPageIssues.length === 0,
+    `${psuPagesList.length} PSU pages${psuPageIssues.length ? ' · ' + psuPageIssues.slice(0, 4).join(', ') : ''}`,
+  );
+  const navOk = locales4.every((loc) => {
+    const html = pages.get(lp('/guides/', loc))?.html ?? '';
+    return html.includes(`href="${lp('/psus/', loc)}"`);
+  });
+  check('static pages link to the PSU hub (localized /psus/ path) from the header/footer navigation', navOk);
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

@@ -13,7 +13,7 @@
  * Links are purely informational: they never change thermal numbers, diagnostics or advisor rankings.
  */
 
-export type HardwareOfferCategory = 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan';
+export type HardwareOfferCategory = 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan' | 'psu';
 
 export const AMAZON_MARKETPLACE = 'www.amazon.com';
 /** Amazon Associates tracking ID (public). Empty string = selected-parts purchase card disabled. */
@@ -131,6 +131,26 @@ export const HARDWARE_OFFERS: Record<HardwareOfferCategory, Record<string, Hardw
     // noctua_nf_a14_pwm, arctic_p14_pwm_pst, lian_li_uni_fan_tl_140, bequiet_silent_wings_4_140,
     // phanteks_m25_140_gen2, thermaltake_swafan_ex14.
   },
+  // Power supplies — exact retail listing on amazon.com where verified via Amazon search; otherwise tagged search.
+  psu: {
+    corsair_rm1000x: { asin: 'B0DJ1M9C62' },
+    corsair_rm850x: { asin: 'B0FLFGG1CC' },
+    seasonic_focus_gx_850: { asin: 'B0DLFMTX12' },
+    bequiet_dark_power_13_1000w: { asin: 'B0BS91Y54H' },
+    superflower_leadex_vii_xg_850: { asin: 'B0CYTVTW83' },
+    superflower_leadex_vii_xg_1000: { asin: 'B0CYTJ5YLS' },
+    msi_mpg_a850g_pcie5: { asin: 'B0B4345YV7' },
+    msi_mag_a750gl_pcie5: { asin: 'B0CC3QBGDL' },
+    asus_tuf_gaming_850w_gold: { asin: 'B0BK541686' },
+    thermaltake_toughpower_gf3_850w: { asin: 'B0BF3YF9KY' },
+    coolermaster_mwe_gold_850_v2: { asin: 'B08M9M6DB9' },
+    nzxt_c850_gold_2024: { asin: 'B0D1VDTX8B' },
+    // Tagged search fallback (exact model not listed on amazon.com — only a different variant / wattage was found):
+    // corsair_hx1200i (2025 ATX 3.1 variant), seasonic_prime_tx_1000 (TX-1300 / TX-1600 only),
+    // seasonic_vertex_px_850 (PX-1000 / PX-1200 only), bequiet_straight_power_12_1000w (marketplace listing without price),
+    // bequiet_pure_power_12_m_850w, asus_rog_thor_1200p2 (Platinum III only), lian_li_edge_1200w (Platinum V2 / Gold variants),
+    // fractal_design_ion_plus_2_platinum_860w (Ion 3 Gold only).
+  },
 };
 
 export interface SelectedPartOffer {
@@ -208,7 +228,7 @@ export function buildSelectedPartOffer(
   };
 }
 
-/** Build the offers for the currently selected build (case, cooler, CPU, GPU, fan) in display order. */
+/** Build the offers for the currently selected build (case, cooler, CPU, GPU, fan, PSU) in display order. */
 export function buildSelectedBuildOffers(
   parts: Array<{ category: HardwareOfferCategory; id: string; name: string }>,
   options: OfferBuildOptions = {},

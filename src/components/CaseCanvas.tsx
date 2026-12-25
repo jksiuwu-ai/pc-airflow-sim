@@ -10,6 +10,7 @@ import type {
   Locale,
   MountOption,
   PcCase,
+  Psu,
   RadiatorZone,
   SimConfig,
   ThermalResult,
@@ -33,6 +34,7 @@ export interface CaseCanvasProps {
   gpu: Gpu;
   cooler: Cooler;
   fanModel: FanModel | null;
+  psu: Psu;
   config: SimConfig;
   thermal: ThermalResult;
   locale: Locale;
@@ -58,6 +60,7 @@ export interface CaseCanvasProps {
   onCoolerChange: (id: string) => void;
   onGpuChange: (id: string) => void;
   onFanModelChange: (id: string | null) => void;
+  onPsuChange: (id: string) => void;
 }
 
 const FAN_STATES: FanState[] = ['none', 'intake', 'exhaust'];
@@ -134,6 +137,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     gpu,
     cooler,
     fanModel,
+    psu,
     config,
     thermal,
     locale,
@@ -155,6 +159,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     onCoolerChange,
     onGpuChange,
     onFanModelChange,
+    onPsuChange,
   } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
 
@@ -521,12 +526,14 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           gpu={gpu}
           cooler={cooler}
           fanModel={fanModel}
+          psu={psu}
           locale={locale}
           onCaseChange={onCaseChange}
           onCpuChange={onCpuChange}
           onCoolerChange={onCoolerChange}
           onGpuChange={onGpuChange}
           onFanModelChange={onFanModelChange}
+          onPsuChange={onPsuChange}
         />
       </div>
 

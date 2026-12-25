@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import type { HardwareData } from '../data';
-import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase } from '../types/hardware';
+import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase, Psu } from '../types/hardware';
 import type { Geometry } from '../engine/geometry';
 import { computeCanvasLayout } from './canvas/renderer';
 import { formatNumber, shortName, translate } from '../i18n/translations';
 
-export type HwSelectorKey = 'case' | 'cpu' | 'cooler' | 'gpu' | 'fan';
+export type HwSelectorKey = 'case' | 'cpu' | 'cooler' | 'gpu' | 'fan' | 'psu';
 
 export interface HardwareSelectorOverlayProps {
   /** Wrapper around the canvas used for measuring the overlay coordinate space. */
@@ -18,12 +18,14 @@ export interface HardwareSelectorOverlayProps {
   gpu: Gpu;
   cooler: Cooler;
   fanModel: FanModel | null;
+  psu: Psu;
   locale: Locale;
   onCaseChange: (id: string) => void;
   onCpuChange: (id: string) => void;
   onCoolerChange: (id: string) => void;
   onGpuChange: (id: string) => void;
   onFanModelChange: (id: string | null) => void;
+  onPsuChange: (id: string) => void;
 }
 
 interface MenuState {
@@ -79,12 +81,14 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     gpu,
     cooler,
     fanModel,
+    psu,
     locale,
     onCaseChange,
     onCpuChange,
     onCoolerChange,
     onGpuChange,
     onFanModelChange,
+    onPsuChange,
   } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
 
@@ -154,7 +158,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
       const br = e.currentTarget.getBoundingClientRect();
       const menuW = Math.max(200, Math.min(330, wr.width - 12));
       let left = br.left - wr.left;
-      if (key === 'fan' || key === 'cooler') left = br.right - wr.left - menuW;
+      if (key === 'fan' || key === 'cooler' || key === 'psu') left = br.right - wr.left - menuW;
       if (key === 'cpu') left = br.left - wr.left + br.width / 2 - menuW / 2;
       left = Math.max(6, Math.min(wr.width - menuW - 6, left));
       const btnTop = br.top - wr.top;
@@ -233,6 +237,11 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
   const gpuMidY = px(0, geo.gpu.rect.y + geo.gpu.rect.h / 2).y;
   const gpuMaxW = Math.min(176, Math.max(88, layout.caseW * (narrow ? 0.52 : 0.34)), Math.max(44, dims.w - 6 - gpuLeft));
 
+  // PSU pill: bottom-right corner of the case (kept narrow enough to clear the bottom fan centres).
+  const psuRight = Math.max(6, dims.w - (layout.caseX + layout.caseW) + 6);
+  const psuBottom = Math.max(6, dims.h - (layout.caseY + layout.caseH) + 6);
+  const psuMaxW = Math.max(62, Math.min(150, layout.caseW * 0.26 - (narrow ? 8 : 0)));
+
   // ---- Labels, options & hints --------------------------------------------------------------
   const catLabel: Record<HwSelectorKey, string> = {
     case: t('hw.cat.case'),
@@ -240,6 +249,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     cooler: t('hw.cat.cooler'),
     gpu: t('hw.cat.gpu'),
     fan: t('hw.cat.fan'),
+    psu: t('hw.cat.psu'),
   };
   const values: Record<HwSelectorKey, string> = {
     case: shortName(pcCase.name, pcCase.brand),
@@ -247,6 +257,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     cooler: shortName(cooler.name, cooler.brand),
     gpu: shortName(gpu.name, gpu.brand),
     fan: fanModel ? shortName(fanModel.name, fanModel.brand) : t('hw.fanDefault'),
+    psu: shortName(psu.name, psu.brand),
   };
   const fullTitles: Record<HwSelectorKey, string> = {
     case: pcCase.name,
@@ -254,6 +265,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     cooler: cooler.name,
     gpu: gpu.name,
     fan: fanModel ? fanModel.name : `${t('hw.fanDefault')} — ${t('hw.fanDefaultNote')}`,
+    psu: `${psu.name} — ${psu.wattage_w} W ${psu.efficiency_rating}`,
   };
   const hints: Record<HwSelectorKey, string> = {
     case: t('hint.case', {
@@ -292,6 +304,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
       tjmax: gpu.thermal_spec.tj_max_c,
     }),
     fan: t('hw.fanHint'),
+    psu: t('hw.psuHint'),
   };
 
   const fanSpec = (f: FanModel): string =>
@@ -336,6 +349,13 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
         sub: `${g.dimensions_mm.length} mm · ${formatNumber(g.dimensions_mm.slots, 1)} slots · ${g.power_w.gaming}/${g.power_w.stress} W`,
       }));
     }
+    if (key === 'psu') {
+      return data.psus.map((p) => ({
+        value: p.id,
+        name: p.name,
+        sub: `${p.wattage_w} W · ${p.efficiency_rating} · ${p.efficiency_pct}% · ${p.length_mm} mm`,
+      }));
+    }
     return [
       { value: 'default', name: t('hw.fanDefault'), sub: t('hw.fanDefaultNote'), group: '' },
       ...data.fans.map((f) => ({ value: f.id, name: f.name, sub: fanSpec(f), group: '' })),
@@ -348,6 +368,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     cooler: cooler.id,
     gpu: gpu.id,
     fan: fanModel ? fanModel.id : 'default',
+    psu: psu.id,
   };
 
   const selectOption = (key: HwSelectorKey, value: string): void => {
@@ -355,6 +376,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     else if (key === 'cpu') onCpuChange(value);
     else if (key === 'cooler') onCoolerChange(value);
     else if (key === 'gpu') onGpuChange(value);
+    else if (key === 'psu') onPsuChange(value);
     else onFanModelChange(value === 'default' ? null : value);
     closeMenu(key);
   };
@@ -367,8 +389,9 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     cooler: { left: coolerRight, top: coolerTop, transform: 'translateX(-100%)', maxWidth: coolerMaxW },
     cpu: { left: socketX, top: cpuTop, transform: 'translateX(-50%)', maxWidth: cpuMaxW },
     gpu: { left: gpuLeft, top: gpuMidY, transform: 'translateY(-50%)', maxWidth: gpuMaxW },
+    psu: { right: psuRight, bottom: psuBottom, maxWidth: psuMaxW },
   };
-  const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan'];
+  const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan', 'psu'];
 
   const renderOptions = (key: HwSelectorKey): JSX.Element[] => {
     const items = optionsFor(key);
@@ -443,9 +466,11 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
                 : 'border-cyan-300/25 bg-[#07101f]/85 text-slate-200 hover:border-cyan-300/60 hover:bg-[#0a1a2e]/95 hover:text-cyan-50'
             }`}
           >
-            <span className="shrink-0 rounded bg-cyan-400/10 px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wide text-cyan-300/90">
-              {fieldLabel}
-            </span>
+            {!narrow && (
+              <span className="shrink-0 rounded bg-cyan-400/10 px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wide text-cyan-300/90">
+                {fieldLabel}
+              </span>
+            )}
             <span className="truncate">{values[key]}</span>
             <ChevronIcon />
           </button>

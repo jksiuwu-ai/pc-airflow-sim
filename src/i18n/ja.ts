@@ -8,7 +8,7 @@ export const ja: Record<string, string> = {
   'app.version': 'MVP 1.0',
   'meta.title': 'PC エアフロー＆サーマルシミュレーター — リアルタイム 2D CFD エアフロー・冷却・クリアランス診断',
   'meta.description':
-    '無料のインタラクティブ PC ビルドツール：リアルタイム 2D CFD ヒートマップ、ファンレイアウトアドバイザー、20 ケース・クーラー・CPU・GPU・ケースファンの温度とクリアランス推定。',
+    '無料のインタラクティブ PC ビルドツール：リアルタイム 2D CFD ヒートマップ、ファンレイアウトアドバイザー、20 ケース・クーラー・CPU・GPU・ケースファン・電源ユニットの温度・廃熱・クリアランス推定。',
   'header.share': 'ビルドを共有',
   'header.export': '診断 PNG を出力',
   'header.copied': '共有リンクをクリップボードにコピーしました',
@@ -30,6 +30,9 @@ export const ja: Record<string, string> = {
   'field.cooler': 'CPU クーラー',
   'field.gpu': 'グラフィックスカード',
   'field.fan': 'ケースファン',
+  'field.psu': '電源ユニット',
+  'psu.title': '電源ユニットの発熱',
+  'psu.desc': 'DC 負荷 {load} W・効率 {eff}% → コンセントから {input} W を消費し、{heat} W がケース下部（電源ゾーン）で熱として放出されます · {watt} W 定格の {pct}%。',
   'hw.change': '{field}を変更',
   'hw.fanDefault': 'ケース標準',
   'hw.fanDefaultNote': '各スロット標準の定格 CFM を使用',
@@ -40,6 +43,8 @@ export const ja: Record<string, string> = {
   'hw.cat.cooler': 'クーラー',
   'hw.cat.gpu': 'GPU',
   'hw.cat.fan': 'ファン',
+  'hw.cat.psu': '電源',
+  'hw.psuHint': '電源の廃熱 = DC 負荷（CPU + GPU + 40 W プラットフォーム）×（1 / 効率 − 1）で、ケース下部ゾーンに放出されます。効率が高いほどケース内の発熱は少なくなります。',
   'cooler.group.air': '空冷クーラー',
   'cooler.group.aio': '一体型水冷クーラー',
   'hint.case': '奥行 {depth} × 高さ {height} mm · GPU ≤ {maxGpu} mm · クーラー ≤ {maxCooler} mm · {volume} L',
@@ -210,6 +215,7 @@ export const ja: Record<string, string> = {
   'diag.legend.danger': '要改善',
 
   // Diagnostics
+  'diag.psu_overload': '電源ユニットが過負荷です：DC 負荷 {load} W が {watt} W の定格を超えています — より高いワット数のユニットを選んでください。',
   'diag.no_fans': 'ケースファンが稼働していません — 受動的な対流のみで、内部温度が急速に上昇します。',
   'diag.no_intake': '吸気ファンがありません — {exhaust} CFM の排気により負圧で隙間から空気を吸い込みます。',
   'diag.no_exhaust': '排気ファンがありません — {intake} CFM の吸気の行き場がなく、熱い空気が隙間から漏れ出します。',
@@ -258,6 +264,7 @@ export const ja: Record<string, string> = {
   'buy.cat.cpu': 'CPU',
   'buy.cat.gpu': 'GPU',
   'buy.cat.fan': 'ファン',
+  'buy.cat.psu': '電源',
   'buy.productTitle': 'Amazon 商品ページを開く（アフィリエイトリンク・新しいタブ）',
   'buy.searchTitle': 'Amazon でこのモデルを検索（アフィリエイトリンク・新しいタブ）',
   'buy.disclosure':
@@ -287,6 +294,7 @@ export const ja: Record<string, string> = {
   'explore.cpus': 'CPU',
   'explore.gpus': 'GPU',
   'explore.fans': 'ファン',
+  'explore.psus': '電源',
   'info.nav.label': 'サイト情報',
   'info.about': 'このサイトについて',
   'info.privacy': 'プライバシー',

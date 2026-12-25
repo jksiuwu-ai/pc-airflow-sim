@@ -13,6 +13,7 @@ import type {
   LoadMode,
   Locale,
   PcCase,
+  Psu,
   SimConfig,
   ThermalResult,
 } from '../../src/types/hardware.ts';
@@ -48,8 +49,8 @@ import {
 import { LOCALES, LOCALE_HTML_LANG, LOCALE_PREFIX, localizeContentPath } from '../../src/i18n/locales.ts';
 
 /**
- * Static SEO content generator: 100 hardware profile pages (20 cases, 20 coolers, 20 CPUs, 20 GPUs,
- * 20 case fans) + editorial guides + hub pages, each in 4 locales — English (default root paths),
+ * Static SEO content generator: 120 hardware profile pages (20 cases, 20 coolers, 20 CPUs, 20 GPUs,
+ * 20 case fans, 20 PSUs) + editorial guides + hub pages, each in 4 locales — English (default root paths),
  * zh-HK (/zh-HK/...), ja (/ja/...), ko (/ko/...) — wired together with internal links, hreflang
  * alternates, JSON-LD, sitemap entries, Amazon Associates purchase links (via HARDWARE_OFFERS) and
  * simulator deep links preloaded with share hashes.
@@ -79,7 +80,7 @@ export interface GeneratedSite {
   stats: { pages: number; items: number; guides: number; hubs: number };
 }
 
-const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus', 'fans'];
+const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus', 'fans', 'psus'];
 
 /** 4-language literal map (en is the default locale). */
 type L4 = Record<Locale, string>;
@@ -317,8 +318,10 @@ function hubForOfferCategory(category: HardwareOfferCategory): HubKind {
       return 'cpus';
     case 'gpu':
       return 'gpus';
-    default:
+    case 'fan':
       return 'fans';
+    default:
+      return 'psus';
   }
 }
 
@@ -333,6 +336,8 @@ function findOfferPart(data: HardwareData, id: string): OfferPart | null {
   if (gpu) return { category: 'gpu', id: gpu.id, name: gpu.name };
   const fan = data.fans.find((x) => x.id === id);
   if (fan) return { category: 'fan', id: fan.id, name: fan.name };
+  const psu = data.psus.find((x) => x.id === id);
+  if (psu) return { category: 'psu', id: psu.id, name: psu.name };
   return null;
 }
 
@@ -400,7 +405,7 @@ const GUIDE_HARDWARE: Record<string, string[]> = {
   'gpu-flow-through-and-case-airflow': ['rtx_5080', 'lian_li_o11_vision_compact', 'lian_li_lancool_217'],
   'glass-top-vs-mesh-top': ['lian_li_o11_vision_compact', 'lian_li_lancool_216', 'arctic_p12_pwm_pst'],
   'fan-count-rpm-and-noise-tradeoff': ['noctua_nf_a12x25_pwm', 'arctic_p12_pwm_pst', 'arctic_p12_max'],
-  'how-the-simulator-works': ['lian_li_o11_vision_compact', 'rtx_5080', 'arctic_lf3_360'],
+  'how-the-simulator-works': ['lian_li_o11_vision_compact', 'arctic_lf3_360', 'corsair_rm850x'],
 };
 
 function relatedHardwareHtml(locale: Locale, data: HardwareData, ids: string[]): string {
@@ -1653,6 +1658,219 @@ function fanBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   });
 }
 
+// ---------------------------------------------------------------------------
+// Power supply pages
+// ---------------------------------------------------------------------------
+
+function psuTitle(locale: Locale, psu: Psu): string {
+  return tr(
+    locale,
+    `${psu.name}: Wattage, Efficiency & PSU Waste Heat`,
+    `${psu.name}：瓦數、效率與電源廢熱估算`,
+    `${psu.name}：ワット数・効率・電源廃熱の推定`,
+    `${psu.name}: 정격 출력, 효율 및 파워 폐열`,
+  );
+}
+
+function psuDescription(locale: Locale, psu: Psu): string {
+  return tr(
+    locale,
+    `${psu.name} (${psu.wattage_w} W, ${psu.efficiency_rating}, ${psu.efficiency_pct}% efficiency): estimated PSU waste heat at idle, gaming and stress loads plus load headroom.`,
+    `${psu.name}（${psu.wattage_w} W、${psu.efficiency_rating}、效率 ${psu.efficiency_pct}%）：待機／打機／滿載負載下嘅電源廢熱同負載餘裕估算。`,
+    `${psu.name}（${psu.wattage_w} W、${psu.efficiency_rating}、効率 ${psu.efficiency_pct}%）：アイドル・ゲーミング・ストレス負荷での電源廃熱と負荷余裕の推定。`,
+    `${psu.name} (${psu.wattage_w} W, ${psu.efficiency_rating}, 효율 ${psu.efficiency_pct}%): 아이들·게이밍·스트레스 부하에서의 파워 폐열과 부하 여유 추정.`,
+  );
+}
+
+function psuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData, c: SimConfig) => ThermalResult, psu: Psu): string {
+  const path = itemPath(locale, 'psus', psu.id);
+  const refCase = data.cases.find((c) => c.id === 'lian_li_o11_vision_compact') ?? data.cases[0];
+  const cooler = data.coolers.find((c) => c.id === 'arctic_lf3_360') ?? data.coolers[0];
+  const preset = buildPreset(data, thermalOf, refCase, cooler.id, { psuId: psu.id, load: 'gaming' });
+  const cta = simLink(locale, preset.hash);
+  const atLoad = (load: LoadMode): ThermalResult => thermalOf(data, { ...preset.cfg, load });
+  const tIdle = atLoad('idle');
+  const tGame = atLoad('gaming');
+  const tStress = atLoad('stress');
+
+  const modularLabel =
+    psu.modular === 'full'
+      ? tr(locale, 'fully modular', '全模組', 'フルモジュラー', '풀 모듈러')
+      : psu.modular === 'semi'
+        ? tr(locale, 'semi-modular', '半模組', 'セミモジュラー', '세미 모듈러')
+        : tr(locale, 'non-modular', '非模組', '非モジュラー', '논 모듈러');
+  const ratingLabel = psu.efficiency_rating;
+
+  const stats = statsHtml([
+    { label: tr(locale, 'Rated wattage', '額定瓦數', '定格ワット数', '정격 출력'), value: `${psu.wattage_w} W`, note: modularLabel },
+    { label: tr(locale, 'Efficiency', '效率認證', '効率認証', '효율 등급'), value: ratingLabel, note: tr(locale, `${psu.efficiency_pct}% typical`, `${psu.efficiency_pct}% 典型效率`, `Typical ${psu.efficiency_pct}%`, `일반 효율 ${psu.efficiency_pct}%`) },
+    { label: tr(locale, 'Waste heat — gaming', '廢熱（打機）', '廃熱（ゲーミング）', '폐열(게이밍)'), value: `${round(tGame.psu_heat_w)} W`, note: tr(locale, `DC load ${round(tGame.psu_dc_load_w)} W · ${round(tGame.psu_load_pct)}% of rating`, `直流負載 ${round(tGame.psu_dc_load_w)} W · 佔額定 ${round(tGame.psu_load_pct)}%`, `DC 負荷 ${round(tGame.psu_dc_load_w)} W · 定格の ${round(tGame.psu_load_pct)}%`, `DC 부하 ${round(tGame.psu_dc_load_w)} W · 정격의 ${round(tGame.psu_load_pct)}%`) },
+    { label: tr(locale, 'Waste heat — stress', '廢熱（滿載）', '廃熱（ストレス）', '폐열(스트레스)'), value: `${round(tStress.psu_heat_w)} W`, note: tr(locale, `DC load ${round(tStress.psu_dc_load_w)} W · ${round(tStress.psu_load_pct)}% of rating`, `直流負載 ${round(tStress.psu_dc_load_w)} W · 佔額定 ${round(tStress.psu_load_pct)}%`, `DC 負荷 ${round(tStress.psu_dc_load_w)} W · 定格の ${round(tStress.psu_load_pct)}%`, `DC 부하 ${round(tStress.psu_dc_load_w)} W · 정격의 ${round(tStress.psu_load_pct)}%`) },
+    { label: tr(locale, 'Length', '長度', '長さ', '길이'), value: `${psu.length_mm} mm`, note: `${psu.fan_size_mm} mm fan` },
+    { label: tr(locale, 'ATX 3 / PCIe 5', 'ATX 3／PCIe 5', 'ATX 3 / PCIe 5', 'ATX 3 / PCIe 5'), value: psu.atx3 ? tr(locale, 'Yes', '支援', '対応', '지원') : tr(locale, 'No', '唔支援', '非対応', '미지원'), note: psu.atx3 ? '12V-2x6' : '8-pin PCIe' },
+  ]);
+
+  const lead = tr(
+    locale,
+    `The ${psu.name} is a ${psu.wattage_w} W ${modularLabel} power supply with ${ratingLabel} certification and ${psu.efficiency_pct}% typical efficiency. In the reference build (${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}) it draws about ${round(tGame.psu_dc_load_w)} W DC while gaming, pulling ${round(tGame.psu_input_w)} W from the wall; the remaining ${round(tGame.psu_heat_w)} W is released as heat inside the case. Under a stress load (${round(tStress.psu_dc_load_w)} W DC) the waste heat is about ${round(tStress.psu_heat_w)} W — ${round(tStress.psu_load_pct)}% of its ${psu.wattage_w} W rating.`,
+    `${psu.name} 係一款 ${psu.wattage_w} W ${modularLabel}電源供應器，${ratingLabel} 認證、典型效率 ${psu.efficiency_pct}%。喺參考配置（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）之下，打機時直流負載約 ${round(tGame.psu_dc_load_w)} W，牆身輸入約 ${round(tGame.psu_input_w)} W，其餘約 ${round(tGame.psu_heat_w)} W 會以熱能釋放喺機箱入面。滿載時直流負載約 ${round(tStress.psu_dc_load_w)} W，廢熱約 ${round(tStress.psu_heat_w)} W，佔 ${psu.wattage_w} W 額定約 ${round(tStress.psu_load_pct)}%。`,
+    `${psu.name} は ${psu.wattage_w} W の${modularLabel}電源ユニットで、${ratingLabel} 認証・典型効率 ${psu.efficiency_pct}% です。参考構成（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）では、ゲーミング時の DC 負荷が約 ${round(tGame.psu_dc_load_w)} W、コンセントからの入力が約 ${round(tGame.psu_input_w)} W、残りの約 ${round(tGame.psu_heat_w)} W がケース内で熱として放出されます。ストレス負荷（DC ${round(tStress.psu_dc_load_w)} W）では廃熱は約 ${round(tStress.psu_heat_w)} W（${psu.wattage_w} W 定格の約 ${round(tStress.psu_load_pct)}%）です。`,
+    `${psu.name}은(는) ${psu.wattage_w} W ${modularLabel} 파워서플라이로 ${ratingLabel} 인증, 일반 효율 ${psu.efficiency_pct}%입니다. 참고 구성(${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name})에서 게이밍 시 DC 부하는 약 ${round(tGame.psu_dc_load_w)} W, 콘센트 입력은 약 ${round(tGame.psu_input_w)} W이며, 나머지 약 ${round(tGame.psu_heat_w)} W가 케이스 내부에서 열로 방출됩니다. 스트레스 부하(DC ${round(tStress.psu_dc_load_w)} W)에서는 폐열이 약 ${round(tStress.psu_heat_w)} W(${psu.wattage_w} W 정격의 약 ${round(tStress.psu_load_pct)}%)입니다.`,
+  );
+
+  const specRows: Array<[string, string]> = [
+    [tr(locale, 'Brand', '品牌', 'ブランド', '브랜드'), esc(psu.brand)],
+    [tr(locale, 'Rated wattage', '額定瓦數', '定格ワット数', '정격 출력'), `${psu.wattage_w} W`],
+    [tr(locale, 'Efficiency rating', '效率認證', '効率認証', '효율 등급'), esc(ratingLabel)],
+    [tr(locale, 'Typical efficiency', '典型效率', '典型効率', '일반 효율'), `${psu.efficiency_pct}%`],
+    [tr(locale, 'Modular', '模組化', 'モジュラー', '모듈러'), esc(modularLabel)],
+    [tr(locale, 'ATX 3 / PCIe 5', 'ATX 3／PCIe 5', 'ATX 3 / PCIe 5', 'ATX 3 / PCIe 5'), psu.atx3 ? tr(locale, 'Yes — native 12V-2x6', '支援——原生 12V-2x6', '対応 — ネイティブ 12V-2x6', '지원 — 네이티브 12V-2x6') : tr(locale, 'No — 8-pin PCIe only', '唔支援——只有 8-pin PCIe', '非対応 — 8-pin PCIe のみ', '미지원 — 8-pin PCIe만')],
+    [tr(locale, 'Length', '長度', '長さ', '길이'), `${psu.length_mm} mm`],
+    [tr(locale, 'Fan size', '風扇尺寸', 'ファンサイズ', '팬 크기'), `${psu.fan_size_mm} mm`],
+  ];
+
+  const heatRows = [
+    { load: 'idle' as LoadMode, t: tIdle },
+    { load: 'gaming' as LoadMode, t: tGame },
+    { load: 'stress' as LoadMode, t: tStress },
+  ].map(({ load, t }) => ({
+    cells: [
+      `<strong>${esc(loadName(locale, load))}</strong>`,
+      `${fmt(t.power_cpu_w + t.power_gpu_w)} W`,
+      `${round(t.psu_dc_load_w)} W`,
+      `${round(t.psu_input_w)} W`,
+      `<span class="t-tight">${fmt1(t.psu_heat_w)} W</span>`,
+      `${round(t.psu_load_pct)}%`,
+    ],
+    numeric: [1, 2, 3, 4, 5],
+    nameCol: true,
+  }));
+  const heatTable = tableHtml(
+    [
+      tr(locale, 'Load', '負載', '負荷', '부하'),
+      tr(locale, 'CPU + GPU power', 'CPU＋GPU 功耗', 'CPU + GPU 電力', 'CPU + GPU 전력'),
+      tr(locale, 'PSU DC load (+40 W)', '電源直流負載（＋40 W）', '電源 DC 負荷（+40 W）', '파워 DC 부하(+40 W)'),
+      tr(locale, 'AC input', '牆身輸入', 'コンセント入力', '콘센트 입력'),
+      tr(locale, 'Waste heat', '廢熱', '廃熱', '폐열'),
+      tr(locale, '% of rating', '佔額定', '定格比', '정격 대비'),
+    ],
+    heatRows,
+  );
+
+  const faqs: Array<{ q: string; a: string }> = [
+    {
+      q: tr(
+        locale,
+        `How much waste heat does the ${psu.name} produce?`,
+        `${psu.name} 會產生幾多廢熱？`,
+        `${psu.name} はどのくらいの廃熱を出しますか？`,
+        `${psu.name}은(는) 얼마나 많은 폐열을 발생시키나요?`,
+      ),
+      a: tr(
+        locale,
+        `Waste heat = DC load × (1 / efficiency − 1). With ${psu.efficiency_pct}% efficiency, the reference gaming build (${round(tGame.psu_dc_load_w)} W DC) releases about ${round(tGame.psu_heat_w)} W inside the case and the stress build (${round(tStress.psu_dc_load_w)} W DC) about ${round(tStress.psu_heat_w)} W. This heat is added to the bottom zone of the thermal model.`,
+        `廢熱 = 直流負載 ×（1／效率 − 1）。以 ${psu.efficiency_pct}% 效率計，參考打機配置（直流 ${round(tGame.psu_dc_load_w)} W）約釋放 ${round(tGame.psu_heat_w)} W 熱能，滿載配置（直流 ${round(tStress.psu_dc_load_w)} W）約 ${round(tStress.psu_heat_w)} W；呢部分熱會加入熱模型嘅底部區域。`,
+        `廃熱 = DC 負荷 ×（1 / 効率 − 1）。効率 ${psu.efficiency_pct}% の場合、参考ゲーミング構成（DC ${round(tGame.psu_dc_load_w)} W）で約 ${round(tGame.psu_heat_w)} W、ストレス構成（DC ${round(tStress.psu_dc_load_w)} W）で約 ${round(tStress.psu_heat_w)} W がケース内に放出され、熱モデルの下部ゾーンに加算されます。`,
+        `폐열 = DC 부하 × (1 / 효율 − 1). 효율 ${psu.efficiency_pct}% 기준으로 참고 게이밍 구성(DC ${round(tGame.psu_dc_load_w)} W)은 약 ${round(tGame.psu_heat_w)} W, 스트레스 구성(DC ${round(tStress.psu_dc_load_w)} W)은 약 ${round(tStress.psu_heat_w)} W를 케이스 내부에 방출하며, 이 열은 열 모델의 하단 구역에 더해집니다.`,
+      ),
+    },
+    {
+      q: tr(
+        locale,
+        `Is the ${psu.name} enough for my build?`,
+        `${psu.name} 夠唔夠推我個配置？`,
+        `${psu.name} は自分の構成に十分ですか？`,
+        `${psu.name}은(는) 내 빌드에 충분한가요?`,
+      ),
+      a: tr(
+        locale,
+        `The simulator estimates DC load as CPU power + GPU power + 40 W for the motherboard, RAM, storage and fans. This unit is rated for ${psu.wattage_w} W; the reference build needs about ${round(tGame.psu_dc_load_w)} W gaming and ${round(tStress.psu_dc_load_w)} W stress. Pick a model with headroom for future upgrades — the simulator shows the load percentage and flags an overload warning above 100%.`,
+        `模擬器估算直流負載 = CPU 功耗＋GPU 功耗＋40 W（主板、RAM、儲存裝置同風扇）。呢款電源額定 ${psu.wattage_w} W；參考配置打機約需 ${round(tGame.psu_dc_load_w)} W、滿載約 ${round(tStress.psu_dc_load_w)} W。建議揀有升級餘裕嘅型號——模擬器會顯示負載百分比，超過 100% 會發出過載警告。`,
+        `シミュレーターは DC 負荷を CPU 電力 + GPU 電力 + 40 W（マザーボード・RAM・ストレージ・ファン）で推定します。このユニットは ${psu.wattage_w} W 定格で、参考構成はゲーミング約 ${round(tGame.psu_dc_load_w)} W、ストレス約 ${round(tStress.psu_dc_load_w)} W が必要です。将来のアップグレード余裕を考えて選びましょう。負荷率が表示され、100% を超えると過負荷警告が出ます。`,
+        `시뮬레이터는 DC 부하를 CPU 전력 + GPU 전력 + 40 W(메인보드, RAM, 저장장치, 팬)로 추정합니다. 이 제품은 ${psu.wattage_w} W 정격이며 참고 구성은 게이밍 약 ${round(tGame.psu_dc_load_w)} W, 스트레스 약 ${round(tStress.psu_dc_load_w)} W가 필요합니다. 업그레이드 여유를 고려해 선택하세요. 부하율이 표시되며 100%를 넘으면 과부하 경고가 나타납니다.`,
+      ),
+    },
+    {
+      q: tr(
+        locale,
+        `Does PSU efficiency change case temperatures?`,
+        `電源效率會唔會影響機箱溫度？`,
+        `電源効率はケース温度に影響しますか？`,
+        `파워 효율이 케이스 온도에 영향을 주나요?`,
+      ),
+      a: tr(
+        locale,
+        `Yes, indirectly. Every watt of PSU waste heat is released into the bottom zone of the case and eventually leaves with the exhaust air, slightly warming the intake air of the GPU and CPU. A Platinum or Titanium unit wastes a few watts less than a Gold unit of the same load — a small effect next to GPU or CPU power, but the simulator accounts for it.`,
+        `會，不過係間接嘅。每一瓦電源廢熱都會釋放喺機箱底部區域，最後跟隨排風離開機箱，令 GPU 同 CPU 嘅進氣輕微升溫。同負載下 Platinum／Titanium 型號会比 Gold 少幾瓦廢熱——相比 GPU／CPU 功耗影響好細，但模擬器會計算埋。`,
+        `はい、間接的に影響します。電源の廃熱はすべてケース下部ゾーンに放出され、最終的に排気とともに外へ出る際に GPU や CPU の吸気をわずかに温めます。同じ負荷なら Platinum や Titanium は Gold より数ワット廃熱が少なく、GPU・CPU 電力に比べれば小さいものの、シミュレーターは計算に含めています。`,
+        `네, 간접적으로 영향을 줍니다. 파워의 모든 폐열은 케이스 하단 구역으로 방출되어 배기와 함께 빠져나가면서 GPU와 CPU의 흡기 공기를 약간 데웁니다. 같은 부하에서 Platinum·Titanium 제품은 Gold보다 몇 W 적은 폐열을 내며, GPU·CPU 전력에 비하면 작지만 시뮬레이터는 이를 계산에 포함합니다.`,
+      ),
+    },
+  ];
+
+  const alternatives = [...data.psus]
+    .filter((p) => p.id !== psu.id)
+    .sort((a, b) => Math.abs(a.wattage_w - psu.wattage_w) - Math.abs(b.wattage_w - psu.wattage_w) || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+    .slice(0, 3)
+    .map((p) => p.id);
+
+  const body = `${crumbsHtml([
+    { label: tr(locale, 'Home', '首頁', 'ホーム', '홈'), href: homePath(locale) },
+    { label: KIND_LABEL.psus[locale], href: hubPath(locale, 'psus') },
+    { label: psu.name },
+  ])}
+<article>
+  <p class="kicker">${esc(KIND_KICKER.psus[locale])}</p>
+  <h1>${esc(psu.name)}</h1>
+  <p class="lead">${esc(lead)}</p>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated', '最後更新'))} ${esc(tr(locale, '25 December 2026', '2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${psu.wattage_w} W</span><span class="pill pill-orange">${esc(ratingLabel)}</span></div>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this PSU →', '用呢款電源開啟模擬器 →', 'この電源でシミュレーターを開く →', '이 파워로 시뮬레이터 열기 →'))}</a>
+    <a class="btn" href="${hubPath(locale, 'psus')}">${esc(tr(locale, 'All power supplies', '所有電源', 'すべての電源ユニット', '모든 파워서플라이'))}</a>
+  </div>
+  ${buyBoxHtml(locale, 'psu', psu.id, psu.name)}
+  ${stats}
+
+  <section class="section">
+    <h2 class="sec">${esc(tr(locale, 'Specifications', '詳細規格', '仕様', '사양'))}</h2>
+    ${kvTable(locale, specRows)}
+  </section>
+
+  <section class="section">
+    <h2 class="sec">${esc(tr(locale, 'PSU load & waste heat', '電源負載與廢熱', '電源負荷と廃熱', '파워 부하 및 폐열'))}</h2>
+    ${heatTable}
+    <p class="note">${esc(
+      tr(
+        locale,
+        'Reference build: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, default fan profile, 24°C ambient. DC load = CPU + GPU + 40 W platform baseline; AC input = DC load / efficiency; waste heat = AC input − DC load, released into the bottom zone of the thermal model.',
+        '參考配置：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、預設風扇、室溫 24°C。直流負載 = CPU＋GPU＋40 W 平台基線；牆身輸入 = 直流負載／效率；廢熱 = 輸入 − 直流負載，會釋放喺熱模型底部區域。',
+        '参考構成：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、デフォルトファンプロファイル、室温 24°C。DC 負荷 = CPU + GPU + 40 W プラットフォーム、コンセント入力 = DC 負荷 / 効率、廃熱 = 入力 − DC 負荷で、熱モデルの下部ゾーンに放出されます。',
+        '참고 구성: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, 기본 팬 프로필, 실내 24°C. DC 부하 = CPU + GPU + 40 W 플랫폼, 콘센트 입력 = DC 부하 / 효율, 폐열 = 입력 − DC 부하이며 열 모델의 하단 구역으로 방출됩니다.',
+      ),
+    )}</p>
+  </section>
+
+  ${faqHtml(locale, faqs)}
+  ${relatedHardwareHtml(locale, data, alternatives)}
+  ${relatedGuidesHtml(locale, ['how-the-simulator-works', 'case-airflow-basics', 'positive-vs-negative-pressure'])}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${psu.name} in the simulator`, `喺模擬器試下 ${psu.name}`, `シミュレーターで ${psu.name} を試す`, `시뮬레이터에서 ${psu.name} 사용해 보기`))}
+</article>`;
+
+  return JSON.stringify({
+    body,
+    meta: {
+      title: psuTitle(locale, psu),
+      description: psuDescription(locale, psu),
+      path,
+      name: psu.name,
+      brand: psu.brand,
+      category: 'Power supply',
+      kind: 'psu' as const,
+      faqs,
+    },
+  });
+}
+
 function guideSimLink(locale: Locale, guide: Guide, data: HardwareData): string {
   const cfg = sanitizeConfig({ ...createDefaultConfig(data), ambientC: 24, load: 'gaming', ...(guide.simPatch ?? {}) }, data);
   return simLink(locale, encodeShareHash(cfg));
@@ -1762,8 +1980,8 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
       })
       .join('')}</div>`;
   }
-  // Case fans
-  return `<div class="cards">${data.fans
+  if (kind === 'fans') {
+    return `<div class="cards">${data.fans
     .map((f) => {
       const fit = data.cases.filter((c) => c.fan_slots.some((s) => s.size_mm === f.size_mm)).length;
       return `<a class="card" href="${itemPath(locale, 'fans', f.id)}">
@@ -1771,6 +1989,19 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
         <h3>${esc(f.name)}</h3>
         <p>${esc(tr(locale, `${f.airflow_cfm} CFM · ${f.static_pressure_mmh2o} mmH₂O`, `${f.airflow_cfm} CFM · ${f.static_pressure_mmh2o} mmH₂O`))}<br>${esc(tr(locale, `${f.max_rpm} RPM · ${f.noise_dba} dB(A)`, `${f.max_rpm} RPM · ${f.noise_dba} dB(A)`))}</p>
         <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases →`, `${fit}/${data.cases.length} 款機箱有 ${f.size_mm} mm 槽位 →`, `${fit}/${data.cases.length} ケースに対応 →`, `${fit}/${data.cases.length}개 케이스 호환 →`))}</span>
+      </a>`;
+    })
+    .join('')}</div>`;
+  }
+  // Power supplies (waste heat shown for the 430 W DC gaming reference build)
+  return `<div class="cards">${data.psus
+    .map((p) => {
+      const heat = round(430 * (100 / p.efficiency_pct - 1));
+      return `<a class="card" href="${itemPath(locale, 'psus', p.id)}">
+        <div class="card-top"><span class="pill pill-cyan">${p.wattage_w} W</span><span class="pill pill-orange">${esc(p.efficiency_rating)}</span>${p.atx3 ? '<span class="pill">ATX 3</span>' : ''}</div>
+        <h3>${esc(p.name)}</h3>
+        <p>${esc(tr(locale, `${p.efficiency_pct}% efficiency · ${p.length_mm} mm`, `${p.efficiency_pct}% 效率 · ${p.length_mm} mm`, `効率 ${p.efficiency_pct}% · ${p.length_mm} mm`, `효율 ${p.efficiency_pct}% · ${p.length_mm} mm`))}<br>${esc(tr(locale, `≈ ${heat} W waste heat at 430 W gaming load`, `打機 430 W 負載時約 ${heat} W 廢熱`, `ゲーミング 430 W 負荷で約 ${heat} W の廃熱`, `게이밍 430 W 부하에서 약 ${heat} W 폐열`))}</p>
+        <span class="card-meta">${esc(tr(locale, 'Wattage, efficiency & heat →', '瓦數、效率與廢熱 →', 'ワット数・効率・廃熱 →', '출력·효율·폐열 →'))}</span>
       </a>`;
     })
     .join('')}</div>`;
@@ -1901,6 +2132,27 @@ function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
         ko: '시뮬레이터에서 팬 모델을 선택할 때 사용하는 풍량·정압·회전수·소음 데이터를 갖춘 인기 120 mm·140 mm 케이스 팬 20종. 각 팬을 열면 사양, 케이스 슬롯 호환성, 참고 구성 추정치를 볼 수 있습니다.',
       },
     },
+    psus: {
+      title: {
+        en: 'Power Supply Database: 20 PSUs & Their Waste Heat',
+        'zh-HK': '電源供應器資料庫：20 款電源與廢熱估算',
+        ja: '電源ユニットデータベース：20 製品と廃熱推定',
+        ko: '파워서플라이 데이터베이스: 20종 제품과 폐열 추정',
+      },
+      desc: {
+        en: 'Compare 20 popular ATX power supplies by wattage, 80 PLUS efficiency, modular design and estimated PSU waste heat at idle, gaming and stress loads.',
+        'zh-HK': '比較 20 款人氣 ATX 電源供應器嘅瓦數、80 PLUS 效率等級、模組化設計，以及待機／打機／滿載時嘅電源廢熱估算。',
+        ja: '人気の ATX 電源ユニット 20 製品を、ワット数、80 PLUS 効率、モジュラー設計、アイドル・ゲーミング・ストレス時の推定廃熱で比較。',
+        ko: '인기 ATX 파워서플라이 20종을 정격 출력, 80 PLUS 효율, 모듈러 설계, 아이들·게이밍·스트레스 부하의 추정 폐열로 비교하세요.',
+      },
+      h1: { en: 'Power Supply Database', 'zh-HK': '電源供應器資料庫', ja: '電源ユニットデータベース', ko: '파워서플라이 데이터베이스' },
+      lead: {
+        en: 'Twenty popular ATX power supplies from 750 W to 1200 W with their 80 PLUS efficiency class and the waste heat each one releases inside the case. PSU waste heat = DC load × (1 / efficiency − 1) and enters the bottom zone of the thermal model.',
+        'zh-HK': '收錄 20 款由 750 W 到 1200 W 嘅人氣 ATX 電源供應器，列出 80 PLUS 效率等級同每款喺機箱內釋放嘅廢熱。電源廢熱 = 直流負載 ×（1／效率 − 1），會加入熱模型底部區域。',
+        ja: '750 W から 1200 W までの人気 ATX 電源ユニット 20 製品と 80 PLUS 効率クラス、ケース内で放出される廃熱を掲載。電源の廃熱 = DC 負荷 ×（1 / 効率 − 1）で、熱モデルの下部ゾーンに入ります。',
+        ko: '750 W부터 1200 W까지 인기 ATX 파워서플라이 20종의 80 PLUS 효율 등급과 케이스 내부에서 방출되는 폐열을 정리했습니다. 파워 폐열 = DC 부하 × (1 / 효율 − 1)이며 열 모델의 하단 구역에 반영됩니다.',
+      },
+    },
   };
   const meta = info[kind];
   const path = hubPath(locale, kind);
@@ -1999,7 +2251,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         title: string;
         description: string;
         path: string;
-        kind: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan';
+        kind: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan' | 'psu';
         name: string;
         brand: string;
         category?: string;
@@ -2017,6 +2269,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
       cpu: { hub: hubPath(locale, 'cpus'), label: KIND_LABEL.cpus[locale] },
       gpu: { hub: hubPath(locale, 'gpus'), label: KIND_LABEL.gpus[locale] },
       fan: { hub: hubPath(locale, 'fans'), label: KIND_LABEL.fans[locale] },
+      psu: { hub: hubPath(locale, 'psus'), label: KIND_LABEL.psus[locale] },
     };
     const hub = hubForKind[m.kind];
     const graph: unknown[] = [
@@ -2034,7 +2287,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
                 ? 'Processor'
                 : m.kind === 'gpu'
                   ? 'Graphics card'
-                  : 'Case fan',
+                  : m.kind === 'fan'
+                    ? 'Case fan'
+                    : 'Power supply',
         description: m.description,
         url: canonical,
         image: `${siteUrlArg}/og-image.png`,
@@ -2058,9 +2313,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     });
   };
 
-  // ---- Hardware item pages (100 items × 4 locales) ---------------------------
+  // ---- Hardware item pages (120 items × 4 locales) ---------------------------
   for (const kind of HUB_KINDS) {
-    const list: Array<PcCase | Cooler | Cpu | Gpu | FanModel> =
+    const list: Array<PcCase | Cooler | Cpu | Gpu | FanModel | Psu> =
       kind === 'cases'
         ? data.cases
         : kind === 'coolers'
@@ -2069,7 +2324,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
             ? data.cpus
             : kind === 'gpus'
               ? data.gpus
-              : data.fans;
+              : kind === 'fans'
+                ? data.fans
+                : data.psus;
     for (const item of list) {
       for (const locale of LOCALES) {
         const parsed = JSON.parse(
@@ -2081,7 +2338,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
                 ? cpuBody(locale, data, thermalOf, item as Cpu)
                 : kind === 'gpus'
                   ? gpuBody(locale, data, thermalOf, item as Gpu)
-                  : fanBody(locale, data, thermalOf, item as FanModel),
+                  : kind === 'fans'
+                    ? fanBody(locale, data, thermalOf, item as FanModel)
+                    : psuBody(locale, data, thermalOf, item as Psu),
         );
         const html = renderItemPage(locale, parsed, siteUrl);
         addRawPage(locale, itemPath(locale, kind, item.id), html);
@@ -2214,8 +2473,8 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
   files.set('sitemap.xml', sitemap);
   files.set('robots.txt', robots);
 
-  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length) * LOCALES.length;
-  const hubs = (HUB_KINDS.length + 1) * LOCALES.length; // 5 hubs + guides hub, per locale
+  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length + data.psus.length) * LOCALES.length;
+  const hubs = (HUB_KINDS.length + 1) * LOCALES.length; // 6 hubs + guides hub, per locale
   return {
     pages,
     files,

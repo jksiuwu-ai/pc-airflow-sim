@@ -855,7 +855,7 @@ const GUIDES_BASE: Array<Omit<Guide, 'ja' | 'ko'>> = [
           heading: 'Two models, one dashboard',
           paragraphs: [
             'The temperature numbers (CPU, GPU, RAM, case average), pressure state, dust index, heat-retention ratio and fan advisor come from a fast zoned thermal model built for comparison. The heatmap, vector arrows and particles come from a real-time 2D Lattice-Boltzmann CFD simulation that runs in your browser on WebGPU, or in a Web Worker when WebGPU is not available.',
-            'Both models read the same 100 hardware entries: 20 cases, 20 CPU coolers (10 air and 10 AIO), 20 CPUs, 20 GPUs and 20 case fans. A selected fan model replaces the rated CFM of matching 120 / 140 mm case fan slots (160 / 170 mm slots and radiator fans keep their own ratings). Specifications such as dimensions, clearances, radiator mount limits, power by load, thermal resistance and airflow ratings were compiled from public manufacturer and retailer documentation.',
+            'Both models read the same 120 hardware entries: 20 cases, 20 CPU coolers (10 air and 10 AIO), 20 CPUs, 20 GPUs, 20 case fans and 20 power supplies. A selected fan model replaces the rated CFM of matching 120 / 140 mm case fan slots (160 / 170 mm slots and radiator fans keep their own ratings). The selected power supply adds its waste heat — DC load (CPU + GPU + 40 W platform baseline) × (1 / efficiency − 1) — to the bottom zone of the thermal model. Specifications such as dimensions, clearances, radiator mount limits, power by load, thermal resistance, airflow and efficiency ratings were compiled from public manufacturer and retailer documentation.',
           ],
         },
         {
@@ -911,7 +911,7 @@ const GUIDES_BASE: Array<Omit<Guide, 'ja' | 'ko'>> = [
           heading: '兩套模型，一個面板',
           paragraphs: [
             '溫度數字（CPU、GPU、RAM、機箱平均）、氣壓狀態、入塵指數、熱滯留率同風扇顧問，嚟自一套為比較而設嘅快速分區熱模型。熱力圖、向量箭咀同粒子，就嚟自即時 2D Lattice-Boltzmann CFD 模擬：支援 WebGPU 時喺 GPU 計，否則自動改用 Web Worker 喺 CPU 計。',
-            '兩套模型讀同一批 100 款硬件資料：20 個機箱、20 款散熱器（10 風冷＋10 一體式水冷）、20 款 CPU、20 款 GPU、20 款機箱風扇。所選風扇型號會取代同尺寸（120／140 mm）機箱風扇槽位嘅額定 CFM；160／170 mm 槽位同冷排風扇維持本身額定值。尺寸、空間、冷排安裝位上限、各負載功耗、熱阻同風量等規格，整理自公開嘅官方及零售商資料。',
+            '兩套模型讀同一批 120 款硬件資料：20 個機箱、20 款散熱器（10 風冷＋10 一體式水冷）、20 款 CPU、20 款 GPU、20 款機箱風扇、20 款電源供應器。所選風扇型號會取代同尺寸（120／140 mm）機箱風扇槽位嘅額定 CFM；160／170 mm 槽位同冷排風扇維持本身額定值。所選電源會將廢熱——直流負載（CPU＋GPU＋40 W 平台基線）×（1／效率 − 1）——加入熱模型底部區域。尺寸、空間、冷排安裝位上限、各負載功耗、熱阻、風量同效率等規格，整理自公開嘅官方及零售商資料。',
           ],
         },
         {

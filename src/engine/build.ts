@@ -9,6 +9,7 @@ import type {
   Gpu,
   LoadMode,
   PcCase,
+  Psu,
   SimConfig,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption, pickDefaultMountZone } from './compatibility';
@@ -25,6 +26,7 @@ export interface ResolvedBuild {
   cpu: Cpu;
   gpu: Gpu;
   cooler: Cooler;
+  psu: Psu;
 }
 
 export function defaultFansForCase(pcCase: PcCase): Record<string, FanSetting> {
@@ -44,6 +46,7 @@ export const DEFAULT_BUILD = {
   cpuId: 'amd_9800x3d',
   gpuId: 'rtx_5080',
   coolerId: 'arctic_lf3_360',
+  psuId: 'corsair_rm850x',
 } as const;
 
 /** Resolve IDs to hardware objects, falling back to the default build if missing. */
@@ -53,6 +56,7 @@ export function resolveBuild(data: HardwareData, config: SimConfig): ResolvedBui
     cpu: data.cpus.find((c) => c.id === config.cpuId) ?? data.cpus.find((c) => c.id === DEFAULT_BUILD.cpuId) ?? data.cpus[0],
     gpu: data.gpus.find((g) => g.id === config.gpuId) ?? data.gpus.find((g) => g.id === DEFAULT_BUILD.gpuId) ?? data.gpus[0],
     cooler: data.coolers.find((c) => c.id === config.coolerId) ?? data.coolers.find((c) => c.id === DEFAULT_BUILD.coolerId) ?? data.coolers[0],
+    psu: data.psus.find((p) => p.id === config.psuId) ?? data.psus.find((p) => p.id === DEFAULT_BUILD.psuId) ?? data.psus[0],
   };
 }
 
@@ -70,6 +74,12 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
   const cooler = data.coolers.find((c) => c.id === raw.coolerId) ?? data.coolers.find((c) => c.id === DEFAULT_BUILD.coolerId) ?? data.coolers[0];
   const fanModelId =
     typeof raw.fanModelId === 'string' && data.fans.some((f) => f.id === raw.fanModelId) ? raw.fanModelId : null;
+  const psuId =
+    typeof raw.psuId === 'string' && data.psus.some((p) => p.id === raw.psuId)
+      ? raw.psuId
+      : data.psus.some((p) => p.id === DEFAULT_BUILD.psuId)
+        ? DEFAULT_BUILD.psuId
+        : data.psus[0].id;
 
   const ambient =
     typeof raw.ambientC === 'number' && Number.isFinite(raw.ambientC)
@@ -108,6 +118,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       gpuId: gpu.id,
       coolerId: cooler.id,
       fanModelId,
+      psuId,
       ambientC: ambient,
       load,
       topGlass,
@@ -139,6 +150,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
     gpuId: gpu.id,
     coolerId: cooler.id,
     fanModelId,
+    psuId,
     ambientC: ambient,
     load,
     topGlass,

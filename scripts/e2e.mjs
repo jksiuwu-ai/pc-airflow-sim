@@ -498,7 +498,7 @@ const hwLayout = await hwPage.evaluate(() => {
     btns,
     overlay: !!document.querySelector('[data-hw-overlay]'),
     asideSelects: document.querySelectorAll('aside select').length,
-    hiddenSelects: ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan'].map((id) => {
+    hiddenSelects: ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan', 'sel-psu'].map((id) => {
       const el = document.getElementById(id);
       return el ? { id, hidden: el.offsetParent === null } : { id, hidden: null };
     }),
@@ -506,10 +506,10 @@ const hwLayout = await hwPage.evaluate(() => {
 });
 const btnByKey = Object.fromEntries(hwLayout.btns.map((b) => [b.key, b]));
 check(
-  'in-canvas hardware selectors: 5 floating pills (case / CPU / cooler / GPU / fan) sit inside the canvas area over the case diagram, sidebar selects are gone (0 <select> in <aside>) while the hidden #sel-* controls remain in the DOM',
+  'in-canvas hardware selectors: 6 floating pills (case / CPU / cooler / GPU / fan / PSU) sit inside the canvas area over the case diagram, sidebar selects are gone (0 <select> in <aside>) while the hidden #sel-* controls remain in the DOM',
   hwLayout.overlay &&
-    hwLayout.btns.length === 5 &&
-    ['case', 'cpu', 'cooler', 'gpu', 'fan'].every((k) => btnByKey[k]?.visible && btnByKey[k].w > 30 && btnByKey[k].h >= 18) &&
+    hwLayout.btns.length === 6 &&
+    ['case', 'cpu', 'cooler', 'gpu', 'fan', 'psu'].every((k) => btnByKey[k]?.visible && btnByKey[k].w > 30 && btnByKey[k].h >= 18) &&
     Object.values(btnByKey).every(
       (b) => b.x >= hwLayout.canvas.x - 1 && b.y >= hwLayout.canvas.y - 1 && b.x + b.w <= hwLayout.canvas.x + hwLayout.canvas.w + 1 && b.y + b.h <= hwLayout.canvas.y + hwLayout.canvas.h + 1,
     ) &&
@@ -628,6 +628,95 @@ check(
   'choosing “case default” removes fan= from the share hash and restores the default airflow',
   await hwPage.evaluate(() => !new URLSearchParams(location.hash.slice(1)).has('fan') && document.querySelector('#sel-fan')?.value === ''),
 );
+// PSU dropdown: 20 power supplies; picking a 94% Titanium unit lowers waste heat & writes psu= to the hash.
+const beforePsu = await hwPage.evaluate(() => {
+  const c = document.querySelector('[data-psu-heat]');
+  return {
+    heat: parseFloat(c?.getAttribute('data-psu-heat') || '0'),
+    id: c?.getAttribute('data-psu-id') || '',
+    loadW: parseFloat(c?.getAttribute('data-psu-load-w') || '0'),
+    hashHasPsu: new URLSearchParams(location.hash.slice(1)).has('psu'),
+    pill: document.querySelector('[data-hw-btn="psu"]')?.getAttribute('data-hw-current') || '',
+  };
+});
+await hwPage.click('[data-hw-btn="psu"]');
+await sleep(220);
+const psuMenu = await hwPage.evaluate(() => {
+  const m = document.querySelector('[data-hw-menu="psu"]');
+  return {
+    open: !!m,
+    options: m ? [...m.querySelectorAll('[role="option"]')].map((b) => b.getAttribute('data-hw-option')) : [],
+    selected: m?.querySelector('[role="option"][aria-selected="true"]')?.getAttribute('data-hw-option'),
+    text: m ? (m.textContent || '').replace(/\s+/g, ' ').slice(0, 1500) : '',
+  };
+});
+check(
+  'PSU pill opens a 20-option listbox of power supplies with wattage / 80 PLUS rating / efficiency / length specs; the default Corsair RM850x (2024) is pre-selected',
+  psuMenu.open &&
+    psuMenu.options.length === 20 &&
+    psuMenu.options.includes('bequiet_dark_power_13_1000w') &&
+    psuMenu.selected === 'corsair_rm850x' &&
+    /Corsair RM850x \(2024\)/.test(psuMenu.text) &&
+    /850 W · 80 PLUS Gold · 90% · 160 mm/.test(psuMenu.text) &&
+    /1000 W · 80 PLUS Titanium · 94%/.test(psuMenu.text),
+  JSON.stringify({ n: psuMenu.options.length, selected: psuMenu.selected }),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-psu-dropdown.png') });
+await hwPage.click('[data-hw-option="bequiet_dark_power_13_1000w"]');
+await sleep(750);
+const afterPsu = await hwPage.evaluate(() => {
+  const c = document.querySelector('[data-psu-heat]');
+  return {
+    hashPsu: new URLSearchParams(location.hash.slice(1)).get('psu'),
+    selPsu: document.querySelector('#sel-psu')?.value,
+    pill: document.querySelector('[data-hw-btn="psu"]')?.getAttribute('data-hw-current') || '',
+    pillText: (document.querySelector('[data-hw-btn="psu"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+    heat: parseFloat(c?.getAttribute('data-psu-heat') || '0'),
+    id: c?.getAttribute('data-psu-id') || '',
+    loadW: parseFloat(c?.getAttribute('data-psu-load-w') || '0'),
+    cardText: (c?.textContent || '').replace(/\s+/g, ' '),
+    cardPsu: document.querySelector('[data-buy-link="psu"]')?.getAttribute('data-buy-id') || '',
+  };
+});
+check(
+  'choosing be quiet! Dark Power 13 1000W (94% Titanium) in the PSU dropdown writes psu=… to the hash, syncs #sel-psu, updates the pill & PSU purchase row, and lowers the ResultPanel waste-heat card (data-psu-heat / -id / -load-w: DC load unchanged, heat = DC × (1/0.94 − 1))',
+  afterPsu.hashPsu === 'bequiet_dark_power_13_1000w' &&
+    afterPsu.selPsu === 'bequiet_dark_power_13_1000w' &&
+    afterPsu.pill === 'bequiet_dark_power_13_1000w' &&
+    /Dark Power 13/.test(afterPsu.pillText) &&
+    afterPsu.id === 'bequiet_dark_power_13_1000w' &&
+    afterPsu.cardPsu === 'bequiet_dark_power_13_1000w' &&
+    beforePsu.id === 'corsair_rm850x' &&
+    beforePsu.pill === 'corsair_rm850x' &&
+    !beforePsu.hashHasPsu &&
+    Math.abs(afterPsu.loadW - beforePsu.loadW) < 0.2 &&
+    beforePsu.loadW > 300 &&
+    afterPsu.heat < beforePsu.heat - 15 &&
+    Math.abs(afterPsu.heat - afterPsu.loadW * (1 / 0.94 - 1)) < 0.15 &&
+    afterPsu.cardText.includes('94%'),
+  JSON.stringify({
+    before: beforePsu.heat,
+    after: afterPsu.heat,
+    loadW: afterPsu.loadW,
+    hashPsu: afterPsu.hashPsu,
+    buyPsu: afterPsu.cardPsu,
+    card: afterPsu.cardText.slice(0, 150),
+  }),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-psu-selected.png') });
+// Back to the default PSU: psu= disappears from the hash.
+await hwPage.click('[data-hw-btn="psu"]');
+await sleep(180);
+await hwPage.click('[data-hw-option="corsair_rm850x"]');
+await sleep(550);
+check(
+  'choosing the default Corsair RM850x removes psu= from the share hash, syncs #sel-psu and restores the original waste-heat card',
+  await hwPage.evaluate(() => {
+    const c = document.querySelector('[data-psu-heat]');
+    return !new URLSearchParams(location.hash.slice(1)).has('psu') && document.querySelector('#sel-psu')?.value === 'corsair_rm850x' && c?.getAttribute('data-psu-id') === 'corsair_rm850x' && document.querySelector('[data-buy-link="psu"]')?.getAttribute('data-buy-id') === 'corsair_rm850x';
+  }),
+);
+await hwPage.evaluate(() => window.scrollTo(0, 0));
 // Case / cooler / GPU dropdowns: 20 options each, cooler list grouped air (10) + AIO (10).
 const ddCounts = {};
 for (const key of ['case', 'cooler', 'gpu']) {
@@ -1029,11 +1118,12 @@ const optionCounts = await page.evaluate(() => ({
   gpus: document.querySelectorAll('#sel-gpu option').length,
   coolers: document.querySelectorAll('#sel-cooler option').length,
   fans: document.querySelectorAll('#sel-fan option').length,
+  psus: document.querySelectorAll('#sel-psu option').length,
   groups: [...document.querySelectorAll('#sel-cooler optgroup')].map((g) => g.querySelectorAll('option').length),
 }));
 check(
-  'hidden #sel-* mirror controls still offer 20 options per category (cooler groups: 10 air + 10 AIO; fan select: case default + 20 fans)',
-  optionCounts.cases === 20 && optionCounts.cpus === 20 && optionCounts.gpus === 20 && optionCounts.coolers === 20 && optionCounts.fans === 21 && JSON.stringify(optionCounts.groups) === JSON.stringify([10, 10]),
+  'hidden #sel-* mirror controls still offer 20 options per category (cooler groups: 10 air + 10 AIO; fan select: case default + 20 fans; PSU select: 20 PSUs)',
+  optionCounts.cases === 20 && optionCounts.cpus === 20 && optionCounts.gpus === 20 && optionCounts.coolers === 20 && optionCounts.fans === 21 && optionCounts.psus === 20 && JSON.stringify(optionCounts.groups) === JSON.stringify([10, 10]),
   JSON.stringify(optionCounts),
 );
 // ASUS Prime AP201 + RTX 5090 → red GPU length danger
@@ -1511,13 +1601,15 @@ check('close (×) button dismisses the dialog', await seoPage.evaluate(() => !do
 await openInfo('about');
 const mAbout = await readModal();
 check(
-  'about dialog explains the 2D CFD / WebGPU fallback, the 100 hardware entries (incl. 20 case fans) & the in-case dropdown selection',
+  'about dialog explains the 2D CFD / WebGPU fallback, the 120 hardware entries (incl. 20 case fans & 20 PSUs with waste heat) & the in-case dropdown selection',
   !!mAbout &&
     mAbout.title.includes('關於') &&
     /D2Q9/.test(mAbout.text) &&
     /WebGPU/.test(mAbout.text) &&
-    /100 款硬件/.test(mAbout.text) &&
+    /120 款硬件/.test(mAbout.text) &&
     /20 款機箱風扇/.test(mAbout.text) &&
+    /20 款電源供應器/.test(mAbout.text) &&
+    /電源廢熱/.test(mAbout.text) &&
     /機箱圖上面嘅下拉按鈕/.test(mAbout.text),
 );
 await seoPage.evaluate(() => document.querySelector('[data-info-back]').click());
@@ -1901,10 +1993,10 @@ const sitemapXml2 = await sitemapRes2.text();
 const sitemapLocs = (sitemapXml2.match(/<loc>/g) || []).length;
 const sitemapAltLinks = (sitemapXml2.match(/<xhtml:link rel="alternate"/g) || []).length;
 check(
-  'sitemap.xml lists all 460 URLs (4 simulator homes + 456 content pages incl. the 80 fan pages & 4 fan hubs) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
+  'sitemap.xml lists all 544 URLs (4 simulator homes + 540 content pages incl. the 80 fan pages, 4 fan hubs, 80 PSU pages & 4 PSU hubs) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
   sitemapRes2.status === 200 &&
-    sitemapLocs === 460 &&
-    sitemapAltLinks === 460 * 5 &&
+    sitemapLocs === 544 &&
+    sitemapAltLinks === 544 * 5 &&
     sitemapXml2.includes(`<loc>${siteOrigin}/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/</loc>`) &&
@@ -1915,6 +2007,13 @@ check(
     sitemapXml2.includes(`<loc>${siteOrigin}/ko/fans/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/fans/noctua_nf_a12x25_pwm/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/fans/arctic_p12_max/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/psus/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/psus/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/psus/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/psus/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/psus/corsair_rm850x/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/psus/bequiet_dark_power_13_1000w/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/psus/seasonic_prime_tx_1000/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/guides/positive-vs-negative-pressure/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/guides/positive-vs-negative-pressure/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/guides/positive-vs-negative-pressure/</loc>`) &&
@@ -2136,8 +2235,8 @@ check(
     openedEn.search === '' &&
     openedEn.hash === '#v=1&' &&
     openedEn.headerTitle.includes('PC Airflow & Thermal Simulator') &&
-    openedEn.explore.length === 6 &&
-    openedEn.explore.every((h) => ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].some((b) => (h || '').startsWith(b))) &&
+    openedEn.explore.length === 7 &&
+    openedEn.explore.every((h) => ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/psus/', '/guides/'].some((b) => (h || '').startsWith(b))) &&
     !openedEn.explore.some((h) => (h || '').startsWith('/en/')),
   JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, pathname: openedEn.pathname, search: openedEn.search, explore: openedEn.explore }),
 );
@@ -2255,6 +2354,134 @@ check(
   JSON.stringify(openedFan),
 );
 
+// PSU hub + PSU item pages (new 20-PSU database with waste-heat table).
+await contentPage.goto(urlFor('zh-HK/psus/'), { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const psusHubZh = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/zh-HK/psus/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
+  text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 6000),
+}));
+check(
+  'PSU hub (zh-HK, /zh-HK/psus/) lists all 20 power supplies under /zh-HK/psus/ with wattage, 80 PLUS rating & gaming waste-heat estimate',
+  psusHubZh.lang === 'zh-HK' &&
+    psusHubZh.cards === 20 &&
+    psusHubZh.h1.includes('電源供應器資料庫') &&
+    /Corsair RM850x \(2024\)/.test(psusHubZh.text) &&
+    /be quiet! Dark Power 13 1000W/.test(psusHubZh.text) &&
+    /80 PLUS/.test(psusHubZh.text) &&
+    /廢熱/.test(psusHubZh.text) &&
+    /850 W/.test(psusHubZh.text),
+  JSON.stringify({ cards: psusHubZh.cards, h1: psusHubZh.h1 }),
+);
+await contentPage.goto(urlFor('psus/'), { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const psusHubEn = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/psus/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
+}));
+check('PSU hub (English, /psus/) lists all 20 power supplies under /psus/', psusHubEn.lang === 'en' && psusHubEn.cards === 20 && psusHubEn.h1.includes('Power Supply Database'), JSON.stringify(psusHubEn));
+await contentPage.goto(urlFor('zh-HK/psus/bequiet_dark_power_13_1000w/'), { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const psuPage = await contentPage.evaluate(() => {
+  const box = document.querySelector('[data-buy-box]');
+  const buy = box?.querySelector('a[data-buy-link="psu"]');
+  return {
+    lang: document.documentElement.lang,
+    h1: document.querySelector('h1')?.textContent || '',
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    ldTypes: [...document.querySelectorAll('script[type="application/ld+json"]')].flatMap((s) => { try { const j = JSON.parse(s.textContent || '{}'); return Array.isArray(j['@graph']) ? j['@graph'].map((x) => x['@type']) : [j['@type']]; } catch { return []; } }),
+    faqs: document.querySelectorAll('article details').length,
+    text: (document.body.innerText || '').replace(/\s+/g, ' '),
+    cta: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
+    langMenu: document.querySelectorAll('details.lang-menu .lang-list a').length,
+    buyHref: buy?.getAttribute('href') || '',
+    buyTarget: buy?.getAttribute('target') || '',
+    buyRel: buy?.getAttribute('rel') || '',
+    buyId: buy?.getAttribute('data-buy-id') || '',
+    buyKind: buy?.getAttribute('data-buy-kind') || '',
+    disclosure: document.querySelector('[data-affiliate-disclosure]')?.textContent || '',
+    heatRows: document.querySelectorAll('article table tbody tr').length,
+  };
+});
+check(
+  'zh-HK PSU page (be quiet! Dark Power 13 1000W): lang=zh-HK, localized h1, canonical, Product+FAQPage+BreadcrumbList JSON-LD, 3 FAQs, spec numbers (1000 W / 80 PLUS Titanium / 94% / 175 mm / 135 mm), 4-language switcher, verified-ASIN Amazon buy box (B0BS91Y54H, tagged, new tab, sponsored) & disclosure',
+  psuPage.lang === 'zh-HK' &&
+    psuPage.h1 === 'be quiet! Dark Power 13 1000W' &&
+    psuPage.canonical === `${siteOrigin}/zh-HK/psus/bequiet_dark_power_13_1000w/` &&
+    psuPage.ldTypes.includes('Product') &&
+    psuPage.ldTypes.includes('FAQPage') &&
+    psuPage.ldTypes.includes('BreadcrumbList') &&
+    psuPage.faqs >= 3 &&
+    psuPage.text.includes('1000 W') &&
+    psuPage.text.includes('80 PLUS Titanium') &&
+    psuPage.text.includes('94%') &&
+    psuPage.text.includes('175 mm') &&
+    psuPage.text.includes('135 mm') &&
+    psuPage.text.includes('電源負載與廢熱') &&
+    psuPage.langMenu === 4 &&
+    psuPage.buyId === 'bequiet_dark_power_13_1000w' &&
+    psuPage.buyKind === 'product' &&
+    psuPage.buyHref === 'https://www.amazon.com/dp/B0BS91Y54H?tag=pcairflowsim-20' &&
+    psuPage.buyTarget === '_blank' &&
+    psuPage.buyRel === 'sponsored nofollow noopener noreferrer' &&
+    psuPage.disclosure.includes('作為 Amazon Associate'),
+  JSON.stringify({ lang: psuPage.lang, h1: psuPage.h1, faqs: psuPage.faqs, heatRows: psuPage.heatRows, href: psuPage.buyHref.replace('https://www.amazon.com/', '') }),
+);
+check(
+  'PSU page CTA is a /zh-HK/ simulator deep link carrying psu=bequiet_dark_power_13_1000w (and its waste-heat table lists idle / gaming / stress rows)',
+  psuPage.cta.startsWith('/zh-HK/#v=1') && psuPage.cta.includes('psu=bequiet_dark_power_13_1000w') && psuPage.text.includes('待機') && psuPage.text.includes('打機') && psuPage.text.includes('滿載') && psuPage.text.includes('＋40 W') && psuPage.text.includes('39.3 W') && psuPage.text.includes('62%'),
+);
+await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1200);
+const openedPsu = await contentPage.evaluate(() => {
+  const c = document.querySelector('[data-psu-heat]');
+  return {
+    lang: document.documentElement.lang,
+    path: location.pathname,
+    hashPsu: new URLSearchParams(location.hash.slice(1)).get('psu'),
+    selPsu: document.querySelector('#sel-psu')?.value || '',
+    pill: document.querySelector('[data-hw-btn="psu"]')?.getAttribute('data-hw-current') || '',
+    pillText: (document.querySelector('[data-hw-btn="psu"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+    cardId: c?.getAttribute('data-psu-id') || '',
+    heat: parseFloat(c?.getAttribute('data-psu-heat') || '0'),
+    loadW: parseFloat(c?.getAttribute('data-psu-load-w') || '0'),
+    cardText: (c?.textContent || '').replace(/\s+/g, ' '),
+  };
+});
+check(
+  'clicking the PSU CTA opens the zh-HK simulator (/zh-HK/) preloaded with the Dark Power 13 1000W (hash, hidden #sel-psu, in-canvas PSU pill & ResultPanel waste-heat card all reflect the PSU; heat = DC load × (1/0.94 − 1), well below the same build with the 90% default RM850x: DC load × (1/0.9 − 1))',
+  openedPsu.lang === 'zh-HK' &&
+    openedPsu.path === '/zh-HK/' &&
+    openedPsu.hashPsu === 'bequiet_dark_power_13_1000w' &&
+    openedPsu.selPsu === 'bequiet_dark_power_13_1000w' &&
+    openedPsu.pill === 'bequiet_dark_power_13_1000w' &&
+    /Dark Power 13/.test(openedPsu.pillText) &&
+    openedPsu.cardId === 'bequiet_dark_power_13_1000w' &&
+    openedPsu.loadW > 400 &&
+    Math.abs(openedPsu.heat - openedPsu.loadW * (1 / 0.94 - 1)) < 0.15 &&
+    openedPsu.heat < openedPsu.loadW * (1 / 0.9 - 1) - 20 &&
+    /94%/.test(openedPsu.cardText) &&
+    /1000 W/.test(openedPsu.cardText),
+  JSON.stringify(openedPsu),
+);
+// Tagged-search fallback on a PSU page without an exact Amazon.com listing (raw HTML).
+const psuFallbackHtml = await fetch(new URL('/zh-HK/psus/seasonic_prime_tx_1000/', BASE)).then((r) => r.text());
+const psuFallbackBox = (psuFallbackHtml.match(/<section class="buy-box"[\s\S]*?<\/section>/) || [''])[0];
+check(
+  'zh-HK PSU page without an exact Amazon.com listing (Seasonic PRIME TX-1000) falls back to a tagged Amazon search link (data-buy-kind="search") in its Where-to-buy box',
+  psuFallbackBox.includes('data-buy-id="seasonic_prime_tx_1000"') &&
+    psuFallbackBox.includes('href="https://www.amazon.com/s?k=Seasonic%20PRIME%20TX-1000&amp;tag=pcairflowsim-20"') &&
+    psuFallbackBox.includes('data-buy-kind="search"') &&
+    psuFallbackBox.includes('target="_blank"') &&
+    psuFallbackBox.includes('rel="sponsored nofollow noopener noreferrer"') &&
+    (psuFallbackHtml.match(/href="https:\/\/www\.amazon\.com\//g) || []).length === [...psuFallbackHtml.matchAll(/<a [^>]*data-buy-link="[^"]+"[^>]*>/g)].length,
+  psuFallbackBox.includes('s?k=Seasonic') ? 'search fallback ok' : 'missing fallback link',
+);
+
 // Affiliate purchase blocks on hardware pages & guides (raw HTML checks).
 const caseBuyHtml = await fetch(new URL('/zh-HK/cases/lian_li_o11_vision_compact/', BASE)).then((r) => r.text());
 const caseBuyLinks = [...caseBuyHtml.matchAll(/<a [^>]*data-buy-link="[^"]+"[^>]*>/g)].map((m) => m[0]);
@@ -2317,13 +2544,13 @@ const enHome = await contentPage.evaluate(() => {
     popupInDom: !!popup,
     popupHidden: !popup || popup.offsetParent === null,
     exploreInDom: !!document.querySelector('[data-home-explore]'),
-    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/psus/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
   };
 });
 check(
-  'English home (/) IS the simulator in English: root URL & root canonical, English head, canvas + default build; intro content lives in a hidden popup with 6 unprefixed hub links (incl. /fans/), 6 guides & 4 FAQs',
+  'English home (/) IS the simulator in English: root URL & root canonical, English head, canvas + default build; intro content lives in a hidden popup with 7 unprefixed hub links (incl. /fans/ & /psus/), 6 guides & 4 FAQs',
   enHome.lang === 'en' &&
     enHome.title.includes('PC Airflow') &&
     enHome.canonical === `${siteOrigin}/` &&
@@ -2353,7 +2580,7 @@ const introOpenState = await contentPage.evaluate(() => {
     role: popup?.getAttribute('role') || '',
     modal: popup?.getAttribute('aria-modal') || '',
     title: popup?.querySelector('#intro-page-title')?.textContent || '',
-    hubsVisible: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].every((h) => {
+    hubsVisible: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/psus/', '/guides/'].every((h) => {
       const a = popup?.querySelector(`a[href="${h}"]`);
       return !!a && a.offsetParent !== null;
     }),
@@ -2363,7 +2590,7 @@ const introOpenState = await contentPage.evaluate(() => {
   };
 });
 check(
-  'clicking the top-right intro button opens the popup: dialog visible with 6 hub links, 6 guide cards, 4 FAQs, scroll lock and focus on close',
+  'clicking the top-right intro button opens the popup: dialog visible with 7 hub links, 6 guide cards, 4 FAQs, scroll lock and focus on close',
   introOpenState.visible &&
     introOpenState.role === 'dialog' &&
     introOpenState.modal === 'true' &&
@@ -2423,7 +2650,7 @@ const zhHome = await contentPage.evaluate(() => {
     temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
     introBtnText: (introBtn?.textContent || '').trim(),
     popupHidden: !popup || popup.offsetParent === null,
-    hubs: ['/zh-HK/cases/', '/zh-HK/coolers/', '/zh-HK/cpus/', '/zh-HK/gpus/', '/zh-HK/fans/', '/zh-HK/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/zh-HK/cases/', '/zh-HK/coolers/', '/zh-HK/cpus/', '/zh-HK/gpus/', '/zh-HK/fans/', '/zh-HK/psus/', '/zh-HK/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
     introInsideMain: !!document.querySelector('main [data-home-explore]'),
@@ -2469,9 +2696,9 @@ await contentPage.goto(urlFor('ja/'), { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
 const jaHome = await readLocalizedHome();
-jaHome.hubs = await contentPage.evaluate(() => ['/ja/cases/', '/ja/coolers/', '/ja/cpus/', '/ja/gpus/', '/ja/fans/', '/ja/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+jaHome.hubs = await contentPage.evaluate(() => ['/ja/cases/', '/ja/coolers/', '/ja/cpus/', '/ja/gpus/', '/ja/fans/', '/ja/psus/', '/ja/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
 check(
-  'Japanese home (/ja/) IS the Japanese simulator: lang=ja, /ja/ canonical, Japanese header, intro button 紹介, hidden popup シミュレーターについて, 6 /ja/ hub links (incl. /ja/fans/), 6 guides & 4 FAQs',
+  'Japanese home (/ja/) IS the Japanese simulator: lang=ja, /ja/ canonical, Japanese header, intro button 紹介, hidden popup シミュレーターについて, 7 /ja/ hub links (incl. /ja/fans/ & /ja/psus/), 6 guides & 4 FAQs',
   jaHome.lang === 'ja' &&
     jaHome.pathname === '/ja/' &&
     jaHome.canonical === `${siteOrigin}/ja/` &&
@@ -2492,9 +2719,9 @@ await contentPage.goto(urlFor('ko/'), { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
 const koHome = await readLocalizedHome();
-koHome.hubs = await contentPage.evaluate(() => ['/ko/cases/', '/ko/coolers/', '/ko/cpus/', '/ko/gpus/', '/ko/fans/', '/ko/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+koHome.hubs = await contentPage.evaluate(() => ['/ko/cases/', '/ko/coolers/', '/ko/cpus/', '/ko/gpus/', '/ko/fans/', '/ko/psus/', '/ko/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
 check(
-  'Korean home (/ko/) IS the Korean simulator: lang=ko, /ko/ canonical, Korean header, intro button 소개, hidden popup 시뮬레이터 소개, 6 /ko/ hub links (incl. /ko/fans/), 6 guides & 4 FAQs',
+  'Korean home (/ko/) IS the Korean simulator: lang=ko, /ko/ canonical, Korean header, intro button 소개, hidden popup 시뮬레이터 소개, 7 /ko/ hub links (incl. /ko/fans/ & /ko/psus/), 6 guides & 4 FAQs',
   koHome.lang === 'ko' &&
     koHome.pathname === '/ko/' &&
     koHome.canonical === `${siteOrigin}/ko/` &&
@@ -2584,9 +2811,10 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
       return { pill: pill ? (pill.textContent || '').replace(/\s+/g, ' ').trim() : '', orange, band: [y0, y1] };
     });
   const overlay1 = await scanOverlay();
+  const riseLabel = `+${r1.rise.toFixed(1)}°C`;
   check(
-    'canvas overlay: toolbar legend shows “熱風回吸 +1.9°C” and dashed orange recirculation loops are drawn in the gap above the case',
-    /熱風回吸 \+1\.9°C|Exhaust recirc \+1\.9°C/.test(overlay1.pill || '') && overlay1.orange > 120,
+    `canvas overlay: toolbar legend shows “熱風回吸 ${riseLabel}” (the recirculation rise reported by the panel) and dashed orange recirculation loops are drawn in the gap above the case`,
+    (overlay1.pill || '').includes(`熱風回吸 ${riseLabel}`) || (overlay1.pill || '').includes(`Exhaust recirc ${riseLabel}`) ? overlay1.orange > 120 : false,
     JSON.stringify({ pill: overlay1.pill, orange: overlay1.orange, band: overlay1.band }),
   );
   await recircPage.screenshot({ path: path.join(OUT, 'recirc-active.png') });
@@ -3040,21 +3268,21 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
 
   const card0 = await readCard();
   check(
-    'bottom of page: the full-width “所選硬件選購” section is the last block inside <main> (below the 3-column grid, right above the footer, not in the results sidebar): 5-across grid, Sponsored badge, links in order case → cooler → CPU → GPU → fan (default build ids + the recommended 120 mm Arctic P12 PWM PST for the case-default fan profile)',
+    'bottom of page: the full-width “所選硬件選購” section is the last block inside <main> (below the 3-column grid, right above the footer, not in the results sidebar): 6-across grid, Sponsored badge, links in order case → cooler → CPU → GPU → fan → PSU (default build ids + the recommended 120 mm Arctic P12 PWM PST for the case-default fan profile + Corsair RM850x (2024))',
     card0.present &&
       card0.inMain &&
       card0.lastInMain &&
       !card0.inAside &&
       card0.belowPanels &&
       card0.beforeFooter &&
-      card0.gridCols === 5 &&
+      card0.gridCols === 6 &&
       !card0.containsSelect &&
       card0.title === '所選硬件選購' &&
       card0.text.includes('贊助') &&
-      card0.links.length === 5 &&
-      card0.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan' &&
-      card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080,arctic_p12_pwm_pst' &&
-      ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080', 'Arctic P12 PWM PST'].every((n) => card0.text.includes(n)) &&
+      card0.links.length === 6 &&
+      card0.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan,psu' &&
+      card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080,arctic_p12_pwm_pst,corsair_rm850x' &&
+      ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080', 'Arctic P12 PWM PST', 'Corsair RM850x (2024)'].every((n) => card0.text.includes(n)) &&
       card0.links.every((l) => /選購/.test(l.text)),
     JSON.stringify({ title: card0.title, lastInMain: card0.lastInMain, inAside: card0.inAside, belowPanels: card0.belowPanels, gridCols: card0.gridCols, ids: card0.links.map((l) => l.id), kinds: card0.links.map((l) => l.kind) }),
   );
@@ -3069,7 +3297,9 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
         ['sponsored', 'nofollow', 'noopener', 'noreferrer'].every((r) => l.rel.split(/\s+/).includes(r)),
     ) &&
       card0.links.every((l) => (l.kind === 'product' ? /^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]{10}\?tag=pcairflowsim-20$/.test(l.href) : /^https:\/\/www\.amazon\.com\/s\?k=.+&tag=pcairflowsim-20$/.test(l.href))) &&
-      (card0.text.match(/經 amazon\.com/g) || []).length === 5,
+      (card0.text.match(/經 amazon\.com/g) || []).length === 6 &&
+      card0.links[5].kind === 'product' &&
+      card0.links[5].href === 'https://www.amazon.com/dp/B0FLFGG1CC?tag=pcairflowsim-20',
     card0.links.map((l) => `${l.cat}:${l.kind}:${l.href.replace('https://www.amazon.com/', '')}`).join(' | '),
   );
 
@@ -3166,8 +3396,8 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
     'English copy at `/`: “Shop the selected parts”, Sponsored badge, “Buy ↗”, disclosure & footer include “As an Amazon Associate I earn from qualifying purchases”',
     cardEn.title === 'Shop the selected parts' &&
       cardEn.text.includes('Sponsored') &&
-      cardEn.links.length === 5 &&
-      cardEn.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan' &&
+      cardEn.links.length === 6 &&
+      cardEn.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan,psu' &&
       cardEn.links.every((l) => l.text.includes('Buy ↗')) &&
       cardEn.text.includes('As an Amazon Associate I earn from qualifying purchases') &&
       cardEn.footerDisclosure.includes('As an Amazon Associate I earn from qualifying purchases'),
@@ -3200,16 +3430,16 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
       vw: window.innerWidth,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       count: links.length,
-      allTagged: links.length === 5 && links.every((a) => (a.getAttribute('href') || '').includes('tag=pcairflowsim-20')),
+      allTagged: links.length === 6 && links.every((a) => (a.getAttribute('href') || '').includes('tag=pcairflowsim-20')),
     };
   });
   check(
-    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 5 tagged links, fits inside the viewport with no horizontal overflow',
+    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 6 tagged links, fits inside the viewport with no horizontal overflow',
     mobileCard.visible &&
       mobileCard.lastInMain &&
       mobileCard.belowTabs &&
       mobileCard.activeTab.length > 0 &&
-      mobileCard.count === 5 &&
+      mobileCard.count === 6 &&
       mobileCard.allTagged &&
       mobileCard.left >= 0 &&
       mobileCard.right <= mobileCard.vw &&

@@ -9,6 +9,7 @@ import type {
   Gpu,
   Locale,
   PcCase,
+  Psu,
   SimConfig,
   Severity,
   ThermalResult,
@@ -23,6 +24,7 @@ export interface ResultPanelProps {
   cpu: Cpu;
   gpu: Gpu;
   cooler: Cooler;
+  psu: Psu;
   config: SimConfig;
   thermal: ThermalResult;
   compatIssues: CompatibilityIssue[];
@@ -120,7 +122,7 @@ function BoltIcon(): JSX.Element {
 }
 
 function ResultPanel(props: ResultPanelProps) {
-  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, advice, onApplySuggestion, adsGranted } = props;
+  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, psu, advice, onApplySuggestion, adsGranted } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
   // Only https affiliate URLs configured in src/config/monetization.ts appear here; empty by default.
   const affiliateOffers = getActiveAffiliateOffers();
@@ -428,6 +430,32 @@ function ResultPanel(props: ResultPanelProps) {
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
               {thermal.pressure === 'none' ? t('dust.desc.none') : t('dust.desc.' + thermal.dust_level)}
+            </p>
+          </div>
+
+          {/* Power supply waste heat (released into the bottom zone) */}
+          <div
+            className="rounded-lg border border-white/5 bg-black/20 px-2.5 py-2"
+            data-psu-heat={thermal.psu_heat_w.toFixed(1)}
+            data-psu-id={psu.id}
+            data-psu-load-w={thermal.psu_dc_load_w.toFixed(1)}
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[11.5px] text-slate-400">{t('psu.title')}</span>
+              <span className="font-mono text-[12px] font-semibold text-amber-200">
+                {formatNumber(thermal.psu_heat_w, 0)} W
+                {thermal.psu_load_pct > 100 && <span className="ml-1.5 text-[10.5px] font-semibold text-red-300">· {Math.round(thermal.psu_load_pct)}%</span>}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+              {t('psu.desc', {
+                load: formatNumber(thermal.psu_dc_load_w, 0),
+                eff: psu.efficiency_pct,
+                input: formatNumber(thermal.psu_input_w, 0),
+                heat: formatNumber(thermal.psu_heat_w, 0),
+                pct: Math.round(thermal.psu_load_pct),
+                watt: psu.wattage_w,
+              })}
             </p>
           </div>
 

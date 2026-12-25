@@ -8,7 +8,7 @@ export const ko: Record<string, string> = {
   'app.version': 'MVP 1.0',
   'meta.title': 'PC 공기흐름·열 시뮬레이터 — 실시간 2D CFD 공기흐름·쿨링·간섭 검사',
   'meta.description':
-    '무료 인터랙티브 PC 빌드 도구: 실시간 2D CFD 히트맵, 팬 레이아웃 어드바이저, 20개 케이스·쿨러·CPU·GPU·케이스 팬의 온도 및 간섭 추정치.',
+    '무료 인터랙티브 PC 빌드 도구: 실시간 2D CFD 히트맵, 팬 레이아웃 어드바이저, 20개 케이스·쿨러·CPU·GPU·케이스 팬·파워서플라이의 온도·폐열·간섭 추정치.',
   'header.share': '빌드 공유',
   'header.export': '진단 PNG 내보내기',
   'header.copied': '공유 링크를 클립보드에 복사했습니다',
@@ -30,6 +30,9 @@ export const ko: Record<string, string> = {
   'field.cooler': 'CPU 쿨러',
   'field.gpu': '그래픽카드',
   'field.fan': '케이스 팬',
+  'field.psu': '파워서플라이',
+  'psu.title': '파워서플라이 발열',
+  'psu.desc': 'DC 부하 {load} W·효율 {eff}% → 콘센트에서 {input} W 소비, {heat} W가 케이스 하단(파워 구역)에서 열로 방출됩니다 · {watt} W 정격의 {pct}%.',
   'hw.change': '{field} 변경',
   'hw.fanDefault': '케이스 기본',
   'hw.fanDefaultNote': '각 슬롯 기본 정격 CFM 사용',
@@ -40,6 +43,8 @@ export const ko: Record<string, string> = {
   'hw.cat.cooler': '쿨러',
   'hw.cat.gpu': 'GPU',
   'hw.cat.fan': '팬',
+  'hw.cat.psu': 'PSU',
+  'hw.psuHint': 'PSU 폐열 = DC 부하(CPU + GPU + 40 W 플랫폼) × (1 / 효율 − 1)이며 케이스 하단 구역으로 방출됩니다. 효율이 높을수록 케이스 내부 발열이 줄어듭니다.',
   'cooler.group.air': '공랭 쿨러',
   'cooler.group.aio': '일체형 수랭 쿨러',
   'hint.case': '깊이 {depth} × 높이 {height} mm · GPU ≤ {maxGpu} mm · 쿨러 ≤ {maxCooler} mm · {volume} L',
@@ -210,6 +215,7 @@ export const ko: Record<string, string> = {
   'diag.legend.danger': '개선 필요',
 
   // Diagnostics
+  'diag.psu_overload': '파워서플라이 과부하: DC 부하 {load} W가 {watt} W 정격을 초과합니다 — 더 높은 출력의 제품을 선택하세요.',
   'diag.no_fans': '작동 중인 케이스 팬이 없습니다 — 수동 대류만 남아 내부 온도가 빠르게 상승합니다.',
   'diag.no_intake': '흡기 팬이 전혀 없습니다 — {exhaust} CFM 배기로 음압이 생겨 틈새로 공기를 빨아들입니다.',
   'diag.no_exhaust': '배기 팬이 없습니다 — {intake} CFM 흡기가 갈 곳이 없어 뜨거운 공기가 틈새로 새어 나갑니다.',
@@ -258,6 +264,7 @@ export const ko: Record<string, string> = {
   'buy.cat.cpu': 'CPU',
   'buy.cat.gpu': 'GPU',
   'buy.cat.fan': '팬',
+  'buy.cat.psu': '파워',
   'buy.productTitle': 'Amazon 상품 페이지 열기 (어필리에이트 링크, 새 탭)',
   'buy.searchTitle': 'Amazon에서 이 모델 검색 (어필리에이트 링크, 새 탭)',
   'buy.disclosure':
@@ -287,6 +294,7 @@ export const ko: Record<string, string> = {
   'explore.cpus': 'CPU',
   'explore.gpus': 'GPU',
   'explore.fans': '팬',
+  'explore.psus': '파워',
   'info.nav.label': '사이트 정보',
   'info.about': '소개',
   'info.privacy': '개인정보',

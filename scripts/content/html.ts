@@ -13,7 +13,7 @@ import { JA_TEXT, KO_TEXT } from './i18n.ts';
 
 /** Shared HTML chrome for the statically generated content pages (4 locales). */
 
-export type HubKind = 'cases' | 'coolers' | 'cpus' | 'gpus' | 'fans';
+export type HubKind = 'cases' | 'coolers' | 'cpus' | 'gpus' | 'fans' | 'psus';
 export type InfoSlug = 'about' | 'privacy' | 'terms' | 'contact';
 
 /**
@@ -73,6 +73,7 @@ export const KIND_LABEL: Record<HubKind, Record<Locale, string>> = {
   cpus: { en: 'CPUs', 'zh-HK': '處理器', ja: 'CPU', ko: 'CPU' },
   gpus: { en: 'Graphics cards', 'zh-HK': '顯示卡', ja: 'グラフィックスカード', ko: '그래픽카드' },
   fans: { en: 'Case fans', 'zh-HK': '機箱風扇', ja: 'ケースファン', ko: '케이스 팬' },
+  psus: { en: 'Power supplies', 'zh-HK': '電源供應器', ja: '電源ユニット', ko: '파워서플라이' },
 };
 
 export const KIND_LABEL_SHORT: Record<HubKind, Record<Locale, string>> = {
@@ -81,6 +82,7 @@ export const KIND_LABEL_SHORT: Record<HubKind, Record<Locale, string>> = {
   cpus: { en: 'CPUs', 'zh-HK': 'CPU', ja: 'CPU', ko: 'CPU' },
   gpus: { en: 'GPUs', 'zh-HK': 'GPU', ja: 'GPU', ko: 'GPU' },
   fans: { en: 'Fans', 'zh-HK': '風扇', ja: 'ファン', ko: '팬' },
+  psus: { en: 'PSUs', 'zh-HK': '電源', ja: '電源', ko: 'PSU' },
 };
 
 export const KIND_KICKER: Record<HubKind, Record<Locale, string>> = {
@@ -89,6 +91,7 @@ export const KIND_KICKER: Record<HubKind, Record<Locale, string>> = {
   cpus: { en: 'CPU profile', 'zh-HK': '處理器檔案', ja: 'CPU プロフィール', ko: 'CPU 프로필' },
   gpus: { en: 'GPU profile', 'zh-HK': '顯示卡檔案', ja: 'GPU プロフィール', ko: 'GPU 프로필' },
   fans: { en: 'Fan profile', 'zh-HK': '風扇檔案', ja: 'ファンプロフィール', ko: '팬 프로필' },
+  psus: { en: 'PSU profile', 'zh-HK': '電源檔案', ja: '電源ユニットプロフィール', ko: '파워서플라이 프로필' },
 };
 
 export function jsonLdScript(data: unknown): string {
@@ -152,6 +155,7 @@ function headerHtml(locale: Locale, path: string): string {
     [hubPath(locale, 'cpus'), KIND_LABEL_SHORT.cpus[locale]],
     [hubPath(locale, 'gpus'), KIND_LABEL_SHORT.gpus[locale]],
     [hubPath(locale, 'fans'), KIND_LABEL_SHORT.fans[locale]],
+    [hubPath(locale, 'psus'), KIND_LABEL_SHORT.psus[locale]],
   ];
   const navHtml = nav.map(([href, label]) => `<a href="${href}">${esc(label)}</a>`).join('');
   const langLinks = LOCALES.map((loc) => {
@@ -211,6 +215,7 @@ function footerHtml(locale: Locale, path: string): string {
           <li><a href="${hubPath(locale, 'cpus')}">${esc(tr(locale, 'CPUs (20)', '處理器（20）', 'CPU（20）', 'CPU (20)'))}</a></li>
           <li><a href="${hubPath(locale, 'gpus')}">${esc(tr(locale, 'Graphics cards (20)', '顯示卡（20）', 'グラフィックスカード（20）', '그래픽카드 (20)'))}</a></li>
           <li><a href="${hubPath(locale, 'fans')}">${esc(tr(locale, 'Case fans (20)', '機箱風扇（20）', 'ケースファン（20）', '케이스 팬 (20)'))}</a></li>
+          <li><a href="${hubPath(locale, 'psus')}">${esc(tr(locale, 'Power supplies (20)', '電源供應器（20）', '電源ユニット（20）', '파워서플라이 (20)'))}</a></li>
         </ul>
       </div>
       <div>

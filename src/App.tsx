@@ -299,23 +299,23 @@ export default function App() {
   }, []);
 
   // ---- Derived model --------------------------------------------------------
-  const { pcCase, cpu, gpu, cooler } = useMemo(() => resolveBuild(hardwareData, config), [config]);
+  const { pcCase, cpu, gpu, cooler, psu } = useMemo(() => resolveBuild(hardwareData, config), [config]);
   const fanModel = useMemo(() => (config.fanModelId ? getFan(config.fanModelId) ?? null : null), [config.fanModelId]);
   const mountOptions = useMemo(
     () => (cooler.type === 'aio' ? evaluateRadiatorMounts(pcCase, cooler, config.topGlass) : []),
     [pcCase, cooler, config.topGlass],
   );
   const thermal = useMemo(
-    () => computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel }),
-    [pcCase, cpu, gpu, cooler, config, fanModel],
+    () => computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu }),
+    [pcCase, cpu, gpu, cooler, config, fanModel, psu],
   );
   const compatIssues = useMemo(
     () => checkCompatibility(pcCase, cooler, gpu, mountOptions, config.aioZone),
     [pcCase, cooler, gpu, mountOptions, config.aioZone],
   );
   const advice = useMemo(
-    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config, fanModel }, thermal),
-    [pcCase, cpu, gpu, cooler, config, fanModel, thermal],
+    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config, fanModel, psu }, thermal),
+    [pcCase, cpu, gpu, cooler, config, fanModel, psu, thermal],
   );
 
   // Clamp the selected fan if the case layout no longer has the slot.
@@ -340,6 +340,9 @@ export default function App() {
   };
   const handleFanModelChange = (fanModelId: string | null): void => {
     setConfig((c) => sanitizeConfig({ ...c, fanModelId }, hardwareData));
+  };
+  const handlePsuChange = (psuId: string): void => {
+    setConfig((c) => sanitizeConfig({ ...c, psuId }, hardwareData));
   };
   const handleTopGlassChange = (on: boolean): void => {
     setConfig((c) => setTopGlassMode(c, hardwareData, on));
@@ -527,6 +530,7 @@ export default function App() {
       gpu={gpu}
       cooler={cooler}
       fanModel={fanModel}
+      psu={psu}
       config={config}
       thermal={thermal}
       locale={locale}
@@ -548,6 +552,7 @@ export default function App() {
       onCoolerChange={handleCoolerChange}
       onGpuChange={handleGpuChange}
       onFanModelChange={handleFanModelChange}
+      onPsuChange={handlePsuChange}
     />
   );
 
@@ -557,6 +562,7 @@ export default function App() {
       cpu={cpu}
       gpu={gpu}
       cooler={cooler}
+      psu={psu}
       config={config}
       thermal={thermal}
       compatIssues={compatIssues}
@@ -624,6 +630,12 @@ export default function App() {
             <option key={f.id} value={f.id}>{f.name}</option>
           ))}
         </select>
+        <label htmlFor="sel-psu">{t('field.psu')}</label>
+        <select id="sel-psu" value={psu.id} onChange={(e) => handlePsuChange(e.target.value)}>
+          {hardwareData.psus.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
       </div>
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">
@@ -668,7 +680,7 @@ export default function App() {
         )}
 
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
-        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} locale={locale} />
+        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />
       </main>
 
       <footer className="mt-2">
@@ -686,6 +698,7 @@ export default function App() {
                 ['cpus', 'explore.cpus', '/cpus/'],
                 ['gpus', 'explore.gpus', '/gpus/'],
                 ['fans', 'explore.fans', '/fans/'],
+                ['psus', 'explore.psus', '/psus/'],
               ] as const
             ).map(([id, key, href]) => (
               <a
