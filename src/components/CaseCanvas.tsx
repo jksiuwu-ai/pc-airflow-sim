@@ -215,6 +215,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     cpu,
     gpu,
     cooler,
+    psu,
     config,
     locale,
     selectedFanId,
@@ -291,7 +292,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     const sim = simRef.current;
     if (canvas && scene && sim) renderCanvasFrame(canvas, scene, sim, performance.now(), null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paused, canvasRef, geo, thermal, pcCase, cpu, gpu, cooler, config, locale, selectedFanId, showHeatmap, showVectors, radiatorTargets, dragTargetZone, draggingRadiator]);
+  }, [paused, canvasRef, geo, thermal, pcCase, cpu, gpu, cooler, psu, config, locale, selectedFanId, showHeatmap, showVectors, radiatorTargets, dragTargetZone, draggingRadiator]);
 
   // Clicking / right-clicking a fan on the canvas opens the per-fan fine-tuning panel.
   useEffect(() => {

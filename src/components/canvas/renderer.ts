@@ -5,6 +5,7 @@ import type {
   Gpu,
   Locale,
   PcCase,
+  Psu,
   RadiatorZone,
   SimConfig,
   ThermalResult,
@@ -57,6 +58,7 @@ export interface RenderScene {
   cpu: Cpu;
   gpu: Gpu;
   cooler: Cooler;
+  psu: Psu;
   config: SimConfig;
   locale: Locale;
   selectedFanId: string | null;
@@ -269,9 +271,59 @@ function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geom
   }
   ctx.font = `700 9px ${FONT_MONO}`;
   ctx.fillStyle = 'rgba(148,163,184,0.5)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PSU SHROUD', r.x + r.w * 0.83, cy, r.w * 0.26);
+  ctx.restore();
+}
+
+function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  const { geo, locale, psu } = scene;
+  // Use the shroud when present. Otherwise project the unit above the bottom fan row.
+  // This schematic is a visual layer; it does not add a solid object to the airflow model.
+  const w = Math.min(l.caseW * 0.36, Math.max(l.caseW * 0.27, psu.length_mm * l.scale / geo.heightMm));
+  const h = l.caseH * 0.115;
+  const x = l.caseX + l.caseW * 0.035;
+  const y = l.caseY + l.caseH * (geo.psuShroud ? 0.97 : 0.9) - h;
+  const radius = h * 0.33;
+  const cx = x + radius + h * 0.19;
+  const cy = y + h * 0.5;
+  const textX = cx + radius + h * 0.19;
+  const textWidth = x + w - textX - h * 0.16;
+
+  ctx.save();
+  rr(ctx, x, y, w, h, 5);
+  ctx.fillStyle = '#101e2c';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#66899e';
+  ctx.stroke();
+
+  // A dark circular intake and concentric grille identify the PSU at a glance.
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#050b14';
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
+  ctx.moveTo(cx + radius * 0.43, cy);
+  ctx.arc(cx, cy, radius * 0.43, 0, Math.PI * 2);
+  ctx.moveTo(cx - radius, cy);
+  ctx.lineTo(cx + radius, cy);
+  ctx.moveTo(cx, cy - radius);
+  ctx.lineTo(cx, cy + radius);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('PSU SHROUD', r.x + 12, r.y + Math.min(18, r.h * 0.42));
+  ctx.font = `700 ${Math.min(11, h * 0.34)}px ${FONT_SANS}`;
+  ctx.fillStyle = '#a9bfd0';
+  ctx.fillText(translate(locale, 'hw.cat.psu'), textX, y + h * 0.32, textWidth);
+  ctx.font = `700 ${Math.min(15, h * 0.4)}px ${FONT_MONO}`;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillText(`${psu.wattage_w} W`, textX, y + h * 0.69, textWidth);
   ctx.restore();
 }
 
@@ -1684,6 +1736,7 @@ export function drawScene(
   if (geo.cooler.kind === 'aio') drawAioTubes(ctx, l, scene);
   drawGpu(ctx, l, scene, nowMs);
   if (geo.cooler.kind === 'air') drawAirCooler(ctx, l, scene, nowMs);
+  drawPsu(ctx, l, scene);
 
   // Case fans
   const fcById = new Map(thermal.fans.map((f) => [f.slot.id, f]));
