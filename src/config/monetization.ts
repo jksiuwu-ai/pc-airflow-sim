@@ -38,7 +38,9 @@ export const AFFILIATE_OFFERS: Record<AffiliateOfferId, AffiliateOffer> = {
 export const AFFILIATE_ITEM_INDEX: Record<AffiliateOfferId, 1 | 2 | 3> = { fans: 1, aio: 2, air: 3 };
 export const AFFILIATE_OFFER_IDS: readonly AffiliateOfferId[] = ['fans', 'aio', 'air'];
 
-/** Google AdSense publisher ID, e.g. 'ca-pub-1234567890123456'. Empty = no ads. */
+/** Google AdSense publisher ID, e.g. 'ca-pub-1234567890123456'. Empty = no ads.
+ *  The publisher ID is pub-9393102477320524 (AdSense review pending — public/ads.txt is already in place).
+ *  Fill in ADSENSE_CLIENT + the two slot IDs once AdSense is approved and the ad units exist. */
 export const ADSENSE_CLIENT = '';
 
 /** AdSense ad-unit slot IDs (digits from AdSense → Ads → By ad unit). Empty = placement off. */

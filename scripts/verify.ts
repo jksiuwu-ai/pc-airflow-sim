@@ -1792,14 +1792,15 @@ section('23. Monetization slots: affiliate offers, consent-gated AdSense, house 
       /同意聲明/.test(privacyFlat) &&
       /CMP/.test(privacyFlat),
   );
-  // If a real AdSense publisher ID is ever configured, public/ads.txt must authorise it.
+  // public/ads.txt must exist, list a valid DIRECT google.com seller line, and authorise ADSENSE_CLIENT once ads are on.
   const adsTxtPath = resolve(process.cwd(), 'public', 'ads.txt');
   const adsTxt = existsSync(adsTxtPath) ? readFileSync(adsTxtPath, 'utf8') : '';
   const pubIdMatch = /^ca-pub-(\d{10,})$/.exec(ADSENSE_CLIENT);
+  const adsLineMatch = /^google\.com,\s*(pub-\d{16}),\s*DIRECT,\s*f08c47fec0942fa0\s*$/m.exec(adsTxt);
   check(
-    'ads.txt consistency: when ADSENSE_CLIENT is set, public/ads.txt authorises that publisher ID (trivially true while ads are off)',
-    !pubIdMatch || adsTxt.includes(`pub-${pubIdMatch[1]}`),
-    pubIdMatch ? (adsTxt ? `ads.txt found (${adsTxt.length} bytes)` : 'ads.txt missing') : 'ads disabled — no ads.txt needed yet',
+    'public/ads.txt lists a valid DIRECT google.com seller line and matches ADSENSE_CLIENT once ads are switched on',
+    !!adsLineMatch && (!pubIdMatch || adsLineMatch[1] === `pub-${pubIdMatch[1]}`),
+    adsLineMatch ? `${adsLineMatch[1]} · ADSENSE_CLIENT ${pubIdMatch ? 'matched' : 'not set yet (review pending)'}` : 'ads.txt missing/invalid',
   );
 }
 
