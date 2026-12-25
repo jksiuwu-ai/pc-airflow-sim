@@ -100,6 +100,7 @@ export const ko: Record<string, string> = {
   'canvas.vectors': '공기흐름 화살표',
   'canvas.resetFans': '케이스 기본 팬으로 초기화',
   'canvas.hint': '왼쪽 클릭으로 팬 전환: 없음 → 흡기 → 배기 · 라디에이터 팬 왼쪽 클릭: 라디에이터 방향 반전 (배기 ↔ 흡기) · 라디에이터(또는 라디에이터 팬) 드래그: 다른 장착 위치로 이동 · 오른쪽 클릭: 선택 및 RPM 조정 · 공랭 쿨러 클릭: 방향 반전',
+  'canvas.fanTip': '케이스 안의 팬 아이콘을 클릭하거나 탭하면 바람 방향을 바꿀 수 있습니다.',
   'canvas.glassTop': '강화유리 상단 · 상단 슬롯 비활성',
   'canvas.verticalGpu': '세로',
   'canvas.aio': 'AIO',

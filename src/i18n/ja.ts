@@ -100,6 +100,7 @@ export const ja: Record<string, string> = {
   'canvas.vectors': 'エアフロー矢印',
   'canvas.resetFans': 'ケース標準ファンに戻す',
   'canvas.hint': '左クリックでファン切替：なし → 吸気 → 排気 · ラジエーターファンを左クリック：ラジエーターの向き反転（排気 ↔ 吸気） · ラジエーター（またはファン）をドラッグ：別の取り付け位置へ移動 · 右クリック：選択して RPM 調整 · 空冷クーラーをクリック：向き反転',
+  'canvas.fanTip': 'ケース内のファンアイコンをクリックまたはタップすると、風向きを切り替えられます。',
   'canvas.glassTop': 'ガラストップ · トップスロット無効',
   'canvas.verticalGpu': '垂直',
   'canvas.aio': 'AIO',

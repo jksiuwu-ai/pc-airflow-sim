@@ -280,11 +280,13 @@ function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geom
 function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
   const { geo, locale, psu, thermal } = scene;
   const region = pxRect(l, geo.psuHeatRegion);
-  const w = Math.min(l.caseW * 0.36, Math.max(l.caseW * 0.27, psu.length_mm * l.scale / geo.heightMm));
-  const { x, h } = region;
+  const w = Math.min(l.caseW * 0.28, Math.max(l.caseW * 0.21, psu.length_mm * l.scale * 0.78 / geo.heightMm));
+  const { x } = region;
+  const h = region.h * 0.73;
   // With a shroud, show the PSU inside it, while the heat source warms the air above it.
-  const y = geo.psuShroud ? l.caseY + l.caseH * 0.97 - h : region.y;
-  const radius = h * 0.33;
+  const bottom = geo.psuShroud ? l.caseY + l.caseH * 0.97 : region.y + region.h;
+  const y = bottom - h;
+  const radius = h * 0.31;
   const cx = x + radius + h * 0.19;
   const cy = y + h * 0.5;
   const textX = cx + radius + h * 0.19;
@@ -318,10 +320,10 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${Math.min(11, h * 0.34)}px ${FONT_SANS}`;
+  ctx.font = `700 ${Math.min(9, h * 0.37)}px ${FONT_SANS}`;
   ctx.fillStyle = '#a9bfd0';
   ctx.fillText(`${translate(locale, 'hw.cat.psu')} · ${psu.wattage_w} W`, textX, y + h * 0.32, textWidth);
-  ctx.font = `700 ${Math.min(15, h * 0.4)}px ${FONT_SANS}`;
+  ctx.font = `700 ${Math.min(11, h * 0.44)}px ${FONT_SANS}`;
   ctx.fillStyle = '#fed7aa';
   ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * 0.69, textWidth);
   ctx.restore();

@@ -478,6 +478,10 @@ export default function CaseCanvas(props: CaseCanvasProps) {
 
   return (
     <section className="panel overflow-hidden" data-paused={paused ? '1' : '0'}>
+      <p data-canvas-fan-tip className="flex items-center gap-2 border-b border-cyan-300/15 bg-cyan-400/5 px-3 py-2 text-xs font-medium leading-snug text-cyan-100 sm:px-4">
+        <span className="shrink-0 text-cyan-300" aria-hidden="true"><VectorIcon /></span>
+        <span>{t('canvas.fanTip')}</span>
+      </p>
       <div className="relative" ref={canvasWrapRef} data-case-canvas-wrap>
         <canvas
           ref={canvasRef}
