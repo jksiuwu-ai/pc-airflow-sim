@@ -6,6 +6,7 @@ import type {
   Gpu,
   MountOption,
   PcCase,
+  PsuMount,
   RadiatorZone,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption } from './compatibility';
@@ -74,12 +75,54 @@ export interface Geometry {
   mobo: Rect;
   shroudY: number | null;
   psuShroud: Rect | null;
-  /** Lower-case air that receives PSU waste heat, above the shroud when present. */
-  psuHeatRegion: Rect;
+  psu: PsuVisual;
   gpu: GpuVisual;
   cooler: CoolerVisual;
   radiator: RadiatorVisual | null;
   socket: Point;
+}
+
+export interface PsuVisual {
+  rect: Rect;
+  intakeFace: 'bottom' | 'front' | 'side';
+  exhaust: Point;
+  projected: boolean;
+  /** Air immediately beyond an exhaust that opens into the main chamber. */
+  heatRegion: Rect | null;
+}
+
+export function psuVentsIntoCase(mount: PsuMount): boolean {
+  return mount === 'front-top' || mount === 'front-mid';
+}
+
+function buildPsuVisual(mount: PsuMount, aspect: number, heightMm: number, lengthMm: number): PsuVisual {
+  const length = lengthMm / heightMm;
+  if (psuVentsIntoCase(mount)) {
+    const w = aspect * 0.19;
+    const h = clamp(length * 0.48, 0.17, 0.29);
+    const x = aspect - w - 0.024;
+    const y = mount === 'front-mid' ? 0.28 : 0.18;
+    return {
+      rect: { x, y, w, h },
+      intakeFace: 'front',
+      exhaust: { x: x + w / 2, y },
+      projected: false,
+      heatRegion: { x, y: y - 0.09, w, h: 0.085 },
+    };
+  }
+
+  const projected = mount === 'rear-chamber-high' || mount === 'rear-chamber-mid' || mount === 'rear-chamber-low';
+  const w = clamp(length * 0.70, aspect * (projected ? 0.26 : 0.21), aspect * 0.32);
+  const x = aspect * (projected ? 0.095 : 0.035);
+  const h = projected ? 0.105 : 0.092;
+  const y = mount === 'rear-chamber-high' ? 0.11 : mount === 'rear-chamber-mid' ? 0.405 : (projected ? 0.90 : 0.962) - h;
+  return {
+    rect: { x, y, w, h },
+    intakeFace: projected || mount === 'rear-bottom-side' ? 'side' : 'bottom',
+    exhaust: { x, y: y + h * 0.44 },
+    projected,
+    heatRegion: null,
+  };
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -98,6 +141,7 @@ export function buildGeometry(
   gpu: Gpu,
   aioZone: RadiatorZone | null,
   topGlass: boolean,
+  psuLengthMm = 160,
 ): Geometry {
   const heightMm = pcCase.dimensions_mm.height;
   const depthMm = pcCase.dimensions_mm.depth;
@@ -164,7 +208,7 @@ export function buildGeometry(
     shroudY != null
       ? { x: 0.006 * aspect, y: shroudY, w: aspect - 0.012 * aspect, h: 0.996 - shroudY }
       : null;
-  const psuHeatRegion: Rect = { x: aspect * 0.035, y: (shroudY ?? 0.9) - 0.115, w: aspect * 0.32, h: 0.115 };
+  const psu = buildPsuVisual(pcCase.layout.psu_mount, aspect, heightMm, psuLengthMm);
 
   // ---- CPU socket + cooler -------------------------------------------------
   const socket: Point = { x: pcCase.layout.cpu_socket_xy.x * aspect, y: pcCase.layout.cpu_socket_xy.y };
@@ -256,7 +300,7 @@ export function buildGeometry(
     mobo,
     shroudY,
     psuShroud,
-    psuHeatRegion,
+    psu,
     gpu: gpuVisual,
     cooler: coolerVisual,
     radiator,

@@ -4,6 +4,7 @@ import cpusRaw from './cpus.json';
 import fansRaw from './fans.json';
 import gpusRaw from './gpus.json';
 import psusRaw from './psus.json';
+import { PSU_MOUNTS } from '../types/hardware';
 import type {
   AioCooler,
   AirCooler,
@@ -63,7 +64,7 @@ export const getFan = (id: string): FanModel | undefined => fans.find((f) => f.i
 export const getPsu = (id: string): Psu | undefined => psus.find((p) => p.id === id);
 
 /**
- * Lightweight structural validation of the four data files.
+ * Lightweight structural validation of the hardware data files.
  * Returns a list of human-readable problems (empty array = data is coherent).
  */
 export function validateHardwareData(data: HardwareData = hardwareData): string[] {
@@ -91,6 +92,7 @@ export function validateHardwareData(data: HardwareData = hardwareData): string[
   }
 
   for (const c of data.cases) {
+    if (!PSU_MOUNTS.includes(c.layout.psu_mount)) issues.push(`case ${c.id}: invalid PSU mount`);
     const slotIds = new Set(c.fan_slots.map((s) => s.id));
     if (slotIds.size !== c.fan_slots.length) issues.push(`case ${c.id}: duplicate fan slot ids`);
     for (const m of c.radiator_mounts) {

@@ -1227,8 +1227,8 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
   check('GPU bracket side is more open than the fin stack (rear drag < center dragX)', mask.dragX[rearGk] < mask.dragX[gk], `${mask.dragX[rearGk].toFixed(3)} < ${mask.dragX[gk].toFixed(3)}`);
   let countedHeatCells = 0;
   for (let k = 0; k < mask.heat.length; k++) if (mask.heat[k] > 0) countedHeatCells++;
-  const expectedW = defScene.gpu.power_w[defaultCfg.load] * (1 - defScene.gpu.thermal_spec.rear_bracket_exhaust_ratio) + defScene.cpu.power_w[defaultCfg.load] + defScene.thermal.psu_heat_w;
-  check('heat accounting: mask.heatCells matches scan and totalHeatInput = GPU air share + CPU power + PSU waste heat', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
+  const expectedW = defScene.gpu.power_w[defaultCfg.load] * (1 - defScene.gpu.thermal_spec.rear_bracket_exhaust_ratio) + defScene.cpu.power_w[defaultCfg.load] + defScene.thermal.psu_case_heat_w;
+  check('heat accounting: mask.heatCells matches scan and totalHeatInput includes only PSU heat entering the main chamber', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
 
   const fanVis = (id: string) => geo.fans.find((f) => f.id === id)!;
   const topVis = fanVis('top_2');
@@ -3355,10 +3355,14 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
       !encodeShareHash(defaultCfg).includes('psu='),
   );
 
-  // ---- 30b. PSU heat model: DC = CPU + GPU + 40 W; AC = DC / eff; heat = AC − DC → bottom zone ----
+  // ---- 30b. Total PSU heat is separate from heat entering the main chamber ----
   const rm850x = getPsu('corsair_rm850x')!;
   const tDef = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, psu: rm850x });
   const noPsu = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, psu: null });
+  const frontConfig = changeCase(defaultCfg, data, 'lian_li_a3_matx');
+  const frontBuild = resolveBuild(data, frontConfig);
+  const frontThermal = computeThermal({ ...frontBuild, config: frontConfig, psu: rm850x });
+  const frontNoPsu = computeThermal({ ...frontBuild, config: frontConfig, psu: null });
   const expDc = tDef.power_cpu_w + tDef.power_gpu_w + 40;
   const expInput = expDc / (rm850x.efficiency_pct / 100);
   const expHeat = expInput - expDc;
@@ -3375,14 +3379,11 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
     `DC ${tDef.psu_dc_load_w} W · AC ${tDef.psu_input_w.toFixed(1)} W · heat ${tDef.psu_heat_w.toFixed(2)} W · ${tDef.psu_load_pct.toFixed(1)}%`,
   );
   check(
-    'PSU waste heat enters the bottom zone: removing the PSU lowers the bottom zone rise, case average & CPU/GPU temperatures (diagnostics otherwise unchanged)',
-    tDef.zone_rises_c.bottom > noPsu.zone_rises_c.bottom + 0.3 &&
-      tDef.case_avg_temp_c > noPsu.case_avg_temp_c &&
-      tDef.gpu_temp_c > noPsu.gpu_temp_c &&
-      tDef.cpu_temp_c >= noPsu.cpu_temp_c &&
-      noPsu.psu_heat_w === 0 &&
-      !tDef.diagnostics.some((d) => d.code === 'diag.psu_overload'),
-    `bottom ${noPsu.zone_rises_c.bottom.toFixed(2)} → ${tDef.zone_rises_c.bottom.toFixed(2)}°C · GPU ${noPsu.gpu_temp_c.toFixed(2)} → ${tDef.gpu_temp_c.toFixed(2)}°C`,
+    'PSU waste heat: the O11 rear chamber vents outside; the front-mounted A3 PSU warms the top zone of the main chamber',
+    tDef.psu_case_heat_w === 0 &&
+      tDef.case_avg_temp_c === noPsu.case_avg_temp_c &&
+      frontThermal.psu_case_heat_w === frontThermal.psu_heat_w &&
+      frontThermal.zone_rises_c.top > frontNoPsu.zone_rises_c.top,
   );
 
   // ---- 30c. Efficiency & load response ----
@@ -3390,17 +3391,13 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
   const cfgTi = sanitizeConfig({ ...defaultCfg, psuId: titanium.id }, data);
   const tTi = computeThermal({ ...resolveBuild(data, cfgTi), config: cfgTi, psu: titanium });
   check(
-    'efficiency matters: the 94% Titanium Dark Power 13 (same 430 W DC) wastes far less heat than the 90% Gold RM850x and runs the bottom zone, case average & GPU slightly cooler',
+    'efficiency matters: the 94% Titanium Dark Power 13 (same 430 W DC) produces less waste heat than the 90% Gold RM850x even when both vent directly outside',
     titanium.efficiency_pct > rm850x.efficiency_pct &&
       Math.abs(tTi.psu_dc_load_w - expDc) < 1e-9 &&
       tTi.psu_heat_w < tDef.psu_heat_w - 15 &&
       Math.abs(tTi.psu_heat_w - expDc * (100 / titanium.efficiency_pct - 1)) < 1e-9 &&
-      tTi.zone_rises_c.bottom < tDef.zone_rises_c.bottom &&
-      tTi.case_avg_temp_c < tDef.case_avg_temp_c &&
-      tTi.gpu_temp_c < tDef.gpu_temp_c &&
-      tTi.cpu_temp_c >= expDc * 0 &&
-      tTi.cpu_temp_c <= tDef.cpu_temp_c + 1e-9,
-    `Gold ${tDef.psu_heat_w.toFixed(1)} W → Titanium ${tTi.psu_heat_w.toFixed(1)} W · GPU ${tDef.gpu_temp_c.toFixed(2)} → ${tTi.gpu_temp_c.toFixed(2)}°C`,
+      tTi.case_avg_temp_c === tDef.case_avg_temp_c,
+    `Gold ${tDef.psu_heat_w.toFixed(1)} W → Titanium ${tTi.psu_heat_w.toFixed(1)} W`,
   );
   const tIdle = computeThermal({ ...resolveBuild(data, { ...defaultCfg, load: 'idle' }), config: { ...defaultCfg, load: 'idle' }, psu: rm850x });
   const tStress = computeThermal({ ...resolveBuild(data, { ...defaultCfg, load: 'stress' }), config: { ...defaultCfg, load: 'stress' }, psu: rm850x });
@@ -3417,15 +3414,15 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
     `idle ${tIdle.psu_heat_w.toFixed(1)} W · gaming ${tDef.psu_heat_w.toFixed(1)} W · stress ${tStress.psu_heat_w.toFixed(1)} W`,
   );
 
-  const psuHeatVisualized = [defaultCfg, changeCase(defaultCfg, data, 'fractal_design_north')].every((config) => {
+  const psuHeatVisualized = [defaultCfg, frontConfig].every((config) => {
     const build = resolveBuild(data, config);
     const thermal = computeThermal({ ...build, config });
-    const noPsuHeat = { ...thermal, psu_heat_w: 0 };
+    const noPsuHeat = { ...thermal, psu_heat_w: 0, psu_case_heat_w: 0 };
     const { pcCase, cooler, gpu } = build;
     const geo = buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass);
     const mask = buildCfdMask(geo, thermal, pcCase, cooler, gpu, config, { rows: 64 });
     const baseline = buildCfdMask(geo, noPsuHeat, pcCase, cooler, gpu, config, { rows: 64 });
-    const region = geo.psuHeatRegion;
+    const region = geo.psu.heatRegion;
     const { xMin, xMax, yMin, yMax } = mask.bounds;
     let addedHeat = 0;
     for (let idx = 0; idx < mask.heat.length; idx++) {
@@ -3433,18 +3430,35 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
       if (delta === 0) continue;
       const x = xMin + ((idx % mask.cols + 0.5) / mask.cols) * (xMax - xMin);
       const y = yMin + ((Math.floor(idx / mask.cols) + 0.5) / mask.rows) * (yMax - yMin);
-      if (delta < 0 || mask.solid[idx] || x < region.x || x > region.x + region.w || y < region.y || y > region.y + region.h) return false;
+      if (!region || delta < 0 || mask.solid[idx] || x < region.x || x > region.x + region.w || y < region.y || y > region.y + region.h) return false;
       addedHeat += delta;
     }
     const heatPerWatt = CFD_HEAT_PER_WATT * (mask.rows / (yMax - yMin) / CFD_HEAT_REF_ROWS) ** 2;
     const field = buildFlowField({ geo, thermal, pcCase, cooler, gpu, config });
     const fallbackBaseline = buildFlowField({ geo, thermal: noPsuHeat, pcCase, cooler, gpu, config });
+    if (!region) return addedHeat === 0 && field.heat.every((heat, i) => heat === fallbackBaseline.heat[i]);
     const cx = region.x + region.w / 2;
     const cy = region.y + region.h / 2;
-    return Math.abs(addedHeat / heatPerWatt - thermal.psu_heat_w) < 1e-3 &&
+    return Math.abs(addedHeat / heatPerWatt - thermal.psu_case_heat_w) < 1e-3 &&
       sampleHeat(field, cx, cy) > sampleHeat(fallbackBaseline, cx, cy);
   });
-  check('PSU waste heat reaches the CFD fluid cells and the fallback heat field, with and without a shroud', psuHeatVisualized);
+  check('Only an internal PSU outlet adds heat to the 2D CFD and fallback fields', psuHeatVisualized);
+  const psuLayouts = new Map(data.cases.map((pcCase) => [
+    pcCase.id,
+    buildGeometry(pcCase, frontBuild.cooler, frontBuild.gpu, null, false).psu,
+  ]));
+  const o11Psu = psuLayouts.get('lian_li_o11_vision_compact')!;
+  const c5Psu = psuLayouts.get('antec_c5_argb')!;
+  const northPsu = psuLayouts.get('fractal_design_north')!;
+  const a3Psu = psuLayouts.get('lian_li_a3_matx')!;
+  const ap201Psu = psuLayouts.get('asus_prime_ap201')!;
+  check('PSU geometry follows rear chamber high/low, bottom shroud and front brackets, with distinct intake and outlet faces',
+    o11Psu.projected && c5Psu.projected && c5Psu.rect.y < o11Psu.rect.y &&
+    o11Psu.intakeFace === 'side' && northPsu.intakeFace === 'bottom' &&
+    northPsu.exhaust.x === northPsu.rect.x && a3Psu.intakeFace === 'front' &&
+    a3Psu.rect.x > o11Psu.rect.x && ap201Psu.rect.y > a3Psu.rect.y &&
+    a3Psu.exhaust.y === a3Psu.rect.y && a3Psu.heatRegion !== null,
+  );
 
   // ---- 30d. Overload diagnostic ----
   const lowPsu = getPsu('msi_mag_a750gl_pcie5')!;
@@ -3527,6 +3541,7 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
     'PSU UI copy exists in all 4 dictionaries with identical {placeholder} sets (psu.desc: {load} {eff} {input} {heat} {watt} {pct}; diag.psu_overload: {load} {watt})',
     i18nKeys2.every((k) => locales4.every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)) &&
       phOk('psu.desc') &&
+      translations.en['psu.desc'].includes('{inside}') &&
       phOk('diag.psu_overload') &&
       ['{load}', '{eff}', '{input}', '{heat}', '{watt}', '{pct}'].every((ph) => translations.en['psu.desc'].includes(ph)) &&
       ['{load}', '{watt}'].every((ph) => translations.en['diag.psu_overload'].includes(ph)),

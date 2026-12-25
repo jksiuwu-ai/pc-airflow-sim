@@ -427,12 +427,12 @@ export function buildFlowField(input: SimModelInput): FlowField {
     }
   }
 
-  // PSU heat warms the lower chamber and fades as the plume rises away from it.
-  if (thermal.psu_heat_w > 0) {
-    const region = geo.psuHeatRegion;
+  // Heat from an internal PSU outlet rises away from its mounting position.
+  if (geo.psu.heatRegion && thermal.psu_case_heat_w > 0) {
+    const region = geo.psu.heatRegion;
     const centerX = region.x + region.w / 2;
     const centerY = region.y + region.h / 2;
-    const strength = Math.min(0.65, thermal.psu_heat_w / 145);
+    const strength = Math.min(0.65, thermal.psu_case_heat_w / 145);
     for (let j = 0; j < rows; j++) {
       const py = (j + 0.5) * cellH;
       if (py < region.y - 0.20 || py > region.y + region.h) continue;
@@ -543,7 +543,7 @@ function nearestFluidPoint(field: FlowField, x: number, y: number): Point | null
 // ---------------------------------------------------------------------------
 
 interface SpawnSource {
-  kind: 'fan' | 'gap' | 'wisp';
+  kind: 'fan' | 'gap' | 'wisp' | 'psu';
   x: number;
   y: number;
   dx: number;
@@ -600,6 +600,10 @@ export class AirflowSimulation {
   private sourceKey = '';
   private externalField = false;
   private baseField: FlowField | null = null;
+
+  get elapsed(): number {
+    return this.time;
+  }
 
   constructor(count: number = PARTICLE_COUNT) {
     for (let i = 0; i < count; i++) {
@@ -765,6 +769,21 @@ export class AirflowSimulation {
       }
     }
 
+    if (input.geo.psu.heatRegion && input.thermal.psu_case_heat_w > 0) {
+      const { exhaust, heatRegion } = input.geo.psu;
+      const airWeight = spawns.reduce((sum, s) => sum + s.weight, 0);
+      spawns.push({
+        kind: 'psu',
+        x: exhaust.x,
+        y: exhaust.y - 0.025,
+        dx: 0,
+        dy: -1,
+        halfSpan: heatRegion.w * 0.30,
+        weight: Math.max(1, airWeight) * (0.025 + Math.min(0.10, input.thermal.psu_case_heat_w / 650)),
+        baseSpeed: 0.26,
+        sourceId: `psu:${exhaust.x.toFixed(3)}:${exhaust.y.toFixed(3)}`,
+      });
+    }
     this.spawns = spawns;
     this.spawnTotal = spawns.reduce((sum, s) => sum + s.weight, 0);
     this.exhausts = exhausts;
@@ -806,7 +825,9 @@ export class AirflowSimulation {
     const speed = src.baseSpeed * (0.75 + Math.random() * 0.5);
     p.vx = src.dx * speed + perpX * (Math.random() - 0.5) * 0.12;
     p.vy = src.dy * speed + perpY * (Math.random() - 0.5) * 0.12;
-    p.heat = this.baseHeat * (0.7 + Math.random() * 0.5);
+    p.heat = src.kind === 'psu'
+      ? 0.44 + Math.min(0.35, (this.model?.thermal.psu_case_heat_w ?? 0) / 170)
+      : this.baseHeat * (0.7 + Math.random() * 0.5);
     p.age = 0;
     p.life = 3.4 + Math.random() * 3.6;
     p.size = 1.25 + Math.random() * 1.5;

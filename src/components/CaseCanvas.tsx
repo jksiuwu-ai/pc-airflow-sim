@@ -199,8 +199,8 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const sceneRef = useRef<RenderScene | null>(null);
 
   const geo = useMemo(
-    () => buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass),
-    [pcCase, cooler, gpu, config.aioZone, config.topGlass],
+    () => buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass, psu.length_mm),
+    [pcCase, cooler, gpu, config.aioZone, config.topGlass, psu.length_mm],
   );
   const radiatorTargets = useMemo(
     () => (cooler.type === 'aio' ? buildRadiatorTargets(geo, mountOptions) : []),

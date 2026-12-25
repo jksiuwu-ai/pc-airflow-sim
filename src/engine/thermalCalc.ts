@@ -18,6 +18,7 @@ import type {
   ThermalResult,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption, pickDefaultMountZone } from './compatibility';
+import { psuVentsIntoCase } from './geometry';
 
 /**
  * Zone thermal-balance, pressure, dust and rule-based diagnostic engine.
@@ -422,7 +423,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   const powerGpu = gpu.power_w[config.load];
   const ambient = config.ambientC;
 
-  // Power supply load & waste heat (released into the bottom / PSU zone of the case):
+  // Keep total waste heat separate from the portion that reaches the main chamber.
   //   DC load  = CPU + GPU + platform baseline (PSU_BASE_LOAD_W)
   //   AC input = DC load / efficiency
   //   heat     = AC input − DC load = DC load × (1 / efficiency − 1)
@@ -432,6 +433,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   const psuDcLoadW = psu ? powerCpu + powerGpu + PSU_BASE_LOAD_W : 0;
   const psuInputW = psu ? psuDcLoadW / psuEff : 0;
   const psuHeatW = psu ? Math.max(0, psuInputW - psuDcLoadW) : 0;
+  const psuCaseHeatW = psuVentsIntoCase(pcCase.layout.psu_mount) ? psuHeatW : 0;
   const psuLoadPct = psu && psuWattageW > 0 ? (psuDcLoadW / psuWattageW) * 100 : 0;
 
   const aioExhaust = isAio && config.aioFanMode === 'exhaust' && boundOption !== null;
@@ -463,8 +465,8 @@ export function computeThermal(input: ThermalInput): ThermalResult {
 
   const buildZoneHeat = (includeGpuPlume: boolean, includeCpuToAir: boolean): number[] => {
     const q = [0, 0, 0, 0];
-    // PSU waste heat is released at the bottom of the case (PSU shroud / bottom zone).
-    q[Z_BOTTOM] += psuHeatW;
+    // Front-mounted units modeled here vent upwards into the main chamber.
+    q[Z_TOP] += psuCaseHeatW;
     // GPU: flow-through share rises into the CPU zone above the card; the rest heats the GPU zone.
     if (includeGpuPlume) q[Z_CPU] += gpuAirHeat * gpuFtFrac;
     q[Z_GPU] += gpuAirHeat * (1 - gpuFtFrac);
@@ -885,6 +887,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     psu_dc_load_w: psuDcLoadW,
     psu_input_w: psuInputW,
     psu_heat_w: psuHeatW,
+    psu_case_heat_w: psuCaseHeatW,
     psu_load_pct: psuLoadPct,
     psu_wattage_w: psuWattageW,
     cpu_headroom_c: cpu.thermal_spec.tj_max_c - cpuTemp,

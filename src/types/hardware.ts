@@ -31,7 +31,11 @@ export interface CaseClearancesMM {
   max_cooler_height: number;
 }
 
+export const PSU_MOUNTS = ['rear-bottom', 'rear-bottom-side', 'rear-chamber-low', 'rear-chamber-mid', 'rear-chamber-high', 'front-top', 'front-mid'] as const;
+export type PsuMount = (typeof PSU_MOUNTS)[number];
+
 export interface CaseLayout {
+  psu_mount: PsuMount;
   psu_shroud_y: number | null;
   vertical_gpu_only: boolean;
   supports_top_glass_mode: boolean;
@@ -272,7 +276,7 @@ export interface SimConfig {
   coolerId: string;
   /** Selected case fan model for same-size (120 / 140 mm) case fan slots; null = each case slot's default fan. */
   fanModelId: string | null;
-  /** Selected power supply (wattage, efficiency & waste heat released into the bottom zone). */
+  /** Selected power supply. */
   psuId: string;
   /** Ambient temperature in °C, clamped to 15–35. */
   ambientC: number;
@@ -391,13 +395,15 @@ export interface ThermalResult {
   /** Estimated RAM (DIMM) temperature in °C and its rise above ambient. */
   ram_temp_c: number;
   ram_rise_c: number;
-  // Power supply load & waste heat (released into the bottom zone)
+  // Power supply load & waste heat
   /** DC load drawn from the PSU (CPU + GPU + 40 W platform baseline), in watts. */
   psu_dc_load_w: number;
   /** AC power drawn from the wall: DC load / efficiency, in watts. */
   psu_input_w: number;
   /** Waste heat released inside the case: input − DC load, in watts. */
   psu_heat_w: number;
+  /** Portion of PSU waste heat discharged into the main chamber with the modeled mounting. */
+  psu_case_heat_w: number;
   /** DC load as a percentage of the PSU's rated wattage. */
   psu_load_pct: number;
   /** Rated wattage of the PSU used for this result. */

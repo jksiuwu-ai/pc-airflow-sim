@@ -381,17 +381,17 @@ export function buildCfdMask(
   }
 
   // -------------------------------------------------------------------------
-  // 6) PSU waste heat enters the lower chamber, just above any solid shroud.
+  // 6) Only an outlet in the main chamber injects heat into this CFD slice.
   // -------------------------------------------------------------------------
-  if (thermal.psu_heat_w > 0) {
+  if (geo.psu.heatRegion && thermal.psu_case_heat_w > 0) {
     const cells: number[] = [];
-    eachFluidCellInRange(rangeOfRect(geo.psuHeatRegion), (idx) => {
+    eachFluidCellInRange(rangeOfRect(geo.psu.heatRegion), (idx) => {
       if (inInterior(idx % cols, Math.floor(idx / cols))) cells.push(idx);
     });
     if (cells.length > 0) {
-      const per = (thermal.psu_heat_w * heatPerWatt) / cells.length;
+      const per = (thermal.psu_case_heat_w * heatPerWatt) / cells.length;
       for (const idx of cells) heat[idx] += per;
-      totalHeatInput += thermal.psu_heat_w;
+      totalHeatInput += thermal.psu_case_heat_w;
     }
   }
 

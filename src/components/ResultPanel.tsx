@@ -433,7 +433,7 @@ function ResultPanel(props: ResultPanelProps) {
             </p>
           </div>
 
-          {/* Power supply waste heat (released into the bottom zone) */}
+          {/* Total PSU waste heat and the portion entering the main chamber. */}
           <div
             className="rounded-lg border border-white/5 bg-black/20 px-2.5 py-2"
             data-psu-heat={thermal.psu_heat_w.toFixed(1)}
@@ -452,7 +452,8 @@ function ResultPanel(props: ResultPanelProps) {
                 load: formatNumber(thermal.psu_dc_load_w, 0),
                 eff: psu.efficiency_pct,
                 input: formatNumber(thermal.psu_input_w, 0),
-                heat: formatNumber(thermal.psu_heat_w, 0),
+                 heat: formatNumber(thermal.psu_heat_w, 0),
+                 inside: formatNumber(thermal.psu_case_heat_w, 0),
                 pct: Math.round(thermal.psu_load_pct),
                 watt: psu.wattage_w,
               })}

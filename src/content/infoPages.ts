@@ -43,7 +43,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
           bullets: [
             '120 hardware entries: 20 cases, 20 CPU coolers (10 air + 10 AIO), 20 CPUs, 20 GPUs, 20 case fans and 20 power supplies, sorted A → Z.',
             '2D CFD solver: D2Q9 Lattice-Boltzmann flow with Boussinesq buoyancy and a D2Q5 temperature field. WebGPU compute is used when available, with an automatic CPU Web Worker fallback and a heuristic field as the final fallback.',
-            '4-zone thermal model with pressure state, airflow derating, heat-retention ratio, dust-ingress index, RAM estimate and PSU waste heat (DC load × (1 / efficiency − 1) released into the bottom zone).',
+            '4-zone thermal model with pressure, airflow derating, heat retention, dust, RAM temperatures and PSU waste heat routed according to the case mounting.',
             'Fan-layout advisor: up to 6 one-click suggestions scored by CPU / GPU / RAM / case temperature, dust and RPM.',
             'Horizontal or vertical GPU mounting, glass-top mode, radiator mount checks and a four-language (English / 繁體中文 / 日本語 / 한국어) interface.',
             'PNG diagnostic card export and shareable configuration links.',
@@ -90,7 +90,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
           bullets: [
             '120 款硬件資料：20 個機箱、20 款 CPU 散熱器（10 風冷 + 10 一體式水冷）、20 款 CPU、20 款 GPU、20 款機箱風扇、20 款電源供應器，全部按名稱 A → Z 排序。',
             '2D CFD 求解器：D2Q9 Lattice-Boltzmann 流場（含 Boussinesq 浮力）＋ D2Q5 溫度場。支援 WebGPU 運算時會優先使用，否則自動改用 CPU Web Worker，最後以 heuristic 場作後備。',
-            '四區熱力模型：氣壓狀態、氣流折減、熱滯留率、入塵指數、RAM 溫度估算與電源廢熱（直流負載 ×（1／效率 − 1）釋放喺底部區域）。',
+            '四區熱力模型：氣壓、氣流折減、熱滯留、入塵、RAM 溫度估算，以及按機箱安裝位置分流嘅電源廢熱。',
             '風扇配置顧問：最多 6 個一鍵套用建議，按 CPU／GPU／RAM／機箱溫度、入塵量同轉速評分排序。',
             '支援顯卡豎裝／橫裝、玻璃頂模式、水冷冷排安裝位與厚度檢查，以及 English／繁體中文／日本語／한국어 四語介面。',
             '可匯出 PNG 風道診斷卡，並以連結分享完整配置。',

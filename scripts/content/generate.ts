@@ -1712,10 +1712,10 @@ function psuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 
   const lead = tr(
     locale,
-    `The ${psu.name} is a ${psu.wattage_w} W ${modularLabel} power supply with ${ratingLabel} certification and ${psu.efficiency_pct}% typical efficiency. In the reference build (${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}) it draws about ${round(tGame.psu_dc_load_w)} W DC while gaming, pulling ${round(tGame.psu_input_w)} W from the wall; the remaining ${round(tGame.psu_heat_w)} W is released as heat inside the case. Under a stress load (${round(tStress.psu_dc_load_w)} W DC) the waste heat is about ${round(tStress.psu_heat_w)} W — ${round(tStress.psu_load_pct)}% of its ${psu.wattage_w} W rating.`,
-    `${psu.name} 係一款 ${psu.wattage_w} W ${modularLabel}電源供應器，${ratingLabel} 認證、典型效率 ${psu.efficiency_pct}%。喺參考配置（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）之下，打機時直流負載約 ${round(tGame.psu_dc_load_w)} W，牆身輸入約 ${round(tGame.psu_input_w)} W，其餘約 ${round(tGame.psu_heat_w)} W 會以熱能釋放喺機箱入面。滿載時直流負載約 ${round(tStress.psu_dc_load_w)} W，廢熱約 ${round(tStress.psu_heat_w)} W，佔 ${psu.wattage_w} W 額定約 ${round(tStress.psu_load_pct)}%。`,
-    `${psu.name} は ${psu.wattage_w} W の${modularLabel}電源ユニットで、${ratingLabel} 認証・典型効率 ${psu.efficiency_pct}% です。参考構成（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）では、ゲーミング時の DC 負荷が約 ${round(tGame.psu_dc_load_w)} W、コンセントからの入力が約 ${round(tGame.psu_input_w)} W、残りの約 ${round(tGame.psu_heat_w)} W がケース内で熱として放出されます。ストレス負荷（DC ${round(tStress.psu_dc_load_w)} W）では廃熱は約 ${round(tStress.psu_heat_w)} W（${psu.wattage_w} W 定格の約 ${round(tStress.psu_load_pct)}%）です。`,
-    `${psu.name}은(는) ${psu.wattage_w} W ${modularLabel} 파워서플라이로 ${ratingLabel} 인증, 일반 효율 ${psu.efficiency_pct}%입니다. 참고 구성(${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name})에서 게이밍 시 DC 부하는 약 ${round(tGame.psu_dc_load_w)} W, 콘센트 입력은 약 ${round(tGame.psu_input_w)} W이며, 나머지 약 ${round(tGame.psu_heat_w)} W가 케이스 내부에서 열로 방출됩니다. 스트레스 부하(DC ${round(tStress.psu_dc_load_w)} W)에서는 폐열이 약 ${round(tStress.psu_heat_w)} W(${psu.wattage_w} W 정격의 약 ${round(tStress.psu_load_pct)}%)입니다.`,
+    `The ${psu.name} is a ${psu.wattage_w} W ${modularLabel} power supply with ${ratingLabel} certification and ${psu.efficiency_pct}% typical efficiency. In the reference build (${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}) it draws about ${round(tGame.psu_dc_load_w)} W DC while gaming, pulling ${round(tGame.psu_input_w)} W from the wall and producing ${round(tGame.psu_heat_w)} W of waste heat. Under a stress load (${round(tStress.psu_dc_load_w)} W DC) the waste heat is about ${round(tStress.psu_heat_w)} W — ${round(tStress.psu_load_pct)}% of its ${psu.wattage_w} W rating.`,
+    `${psu.name} 係一款 ${psu.wattage_w} W ${modularLabel}電源供應器，${ratingLabel} 認證、典型效率 ${psu.efficiency_pct}%。喺參考配置（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）之下，打機時直流負載約 ${round(tGame.psu_dc_load_w)} W，牆身輸入約 ${round(tGame.psu_input_w)} W，產生約 ${round(tGame.psu_heat_w)} W 廢熱。滿載時直流負載約 ${round(tStress.psu_dc_load_w)} W，廢熱約 ${round(tStress.psu_heat_w)} W，佔 ${psu.wattage_w} W 額定約 ${round(tStress.psu_load_pct)}%。`,
+    `${psu.name} は ${psu.wattage_w} W の${modularLabel}電源ユニットで、${ratingLabel} 認証・典型効率 ${psu.efficiency_pct}% です。参考構成（${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}）では、ゲーミング時の DC 負荷が約 ${round(tGame.psu_dc_load_w)} W、コンセントからの入力が約 ${round(tGame.psu_input_w)} W、廃熱が約 ${round(tGame.psu_heat_w)} W です。ストレス負荷（DC ${round(tStress.psu_dc_load_w)} W）では廃熱は約 ${round(tStress.psu_heat_w)} W（${psu.wattage_w} W 定格の約 ${round(tStress.psu_load_pct)}%）です。`,
+    `${psu.name}은(는) ${psu.wattage_w} W ${modularLabel} 파워서플라이로 ${ratingLabel} 인증, 일반 효율 ${psu.efficiency_pct}%입니다. 참고 구성(${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name})에서 게이밍 시 DC 부하는 약 ${round(tGame.psu_dc_load_w)} W, 콘센트 입력은 약 ${round(tGame.psu_input_w)} W, 총 폐열은 약 ${round(tGame.psu_heat_w)} W입니다. 스트레스 부하(DC ${round(tStress.psu_dc_load_w)} W)에서는 폐열이 약 ${round(tStress.psu_heat_w)} W(${psu.wattage_w} W 정격의 약 ${round(tStress.psu_load_pct)}%)입니다.`,
   );
 
   const specRows: Array<[string, string]> = [
@@ -1768,10 +1768,10 @@ function psuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
       ),
       a: tr(
         locale,
-        `Waste heat = DC load × (1 / efficiency − 1). With ${psu.efficiency_pct}% efficiency, the reference gaming build (${round(tGame.psu_dc_load_w)} W DC) releases about ${round(tGame.psu_heat_w)} W inside the case and the stress build (${round(tStress.psu_dc_load_w)} W DC) about ${round(tStress.psu_heat_w)} W. This heat is added to the bottom zone of the thermal model.`,
-        `廢熱 = 直流負載 ×（1／效率 − 1）。以 ${psu.efficiency_pct}% 效率計，參考打機配置（直流 ${round(tGame.psu_dc_load_w)} W）約釋放 ${round(tGame.psu_heat_w)} W 熱能，滿載配置（直流 ${round(tStress.psu_dc_load_w)} W）約 ${round(tStress.psu_heat_w)} W；呢部分熱會加入熱模型嘅底部區域。`,
-        `廃熱 = DC 負荷 ×（1 / 効率 − 1）。効率 ${psu.efficiency_pct}% の場合、参考ゲーミング構成（DC ${round(tGame.psu_dc_load_w)} W）で約 ${round(tGame.psu_heat_w)} W、ストレス構成（DC ${round(tStress.psu_dc_load_w)} W）で約 ${round(tStress.psu_heat_w)} W がケース内に放出され、熱モデルの下部ゾーンに加算されます。`,
-        `폐열 = DC 부하 × (1 / 효율 − 1). 효율 ${psu.efficiency_pct}% 기준으로 참고 게이밍 구성(DC ${round(tGame.psu_dc_load_w)} W)은 약 ${round(tGame.psu_heat_w)} W, 스트레스 구성(DC ${round(tStress.psu_dc_load_w)} W)은 약 ${round(tStress.psu_heat_w)} W를 케이스 내부에 방출하며, 이 열은 열 모델의 하단 구역에 더해집니다.`,
+        `Waste heat = DC load × (1 / efficiency − 1). With ${psu.efficiency_pct}% efficiency, the reference build produces about ${round(tGame.psu_heat_w)} W while gaming and ${round(tStress.psu_heat_w)} W under stress.`,
+        `廢熱 = 直流負載 ×（1／效率 − 1）。以 ${psu.efficiency_pct}% 效率計，參考配置打機時產生約 ${round(tGame.psu_heat_w)} W 廢熱，滿載時約 ${round(tStress.psu_heat_w)} W。`,
+        `廃熱 = DC 負荷 ×（1 / 効率 − 1）。効率 ${psu.efficiency_pct}% の場合、参考構成の廃熱はゲーミング時に約 ${round(tGame.psu_heat_w)} W、ストレス負荷時に約 ${round(tStress.psu_heat_w)} W です。`,
+        `폐열 = DC 부하 × (1 / 효율 − 1). 효율 ${psu.efficiency_pct}% 기준으로 참고 구성의 폐열은 게이밍 시 약 ${round(tGame.psu_heat_w)} W, 스트레스 부하 시 약 ${round(tStress.psu_heat_w)} W입니다.`,
       ),
     },
     {
@@ -1800,10 +1800,10 @@ function psuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
       ),
       a: tr(
         locale,
-        `Yes, indirectly. Every watt of PSU waste heat is released into the bottom zone of the case and eventually leaves with the exhaust air, slightly warming the intake air of the GPU and CPU. A Platinum or Titanium unit wastes a few watts less than a Gold unit of the same load — a small effect next to GPU or CPU power, but the simulator accounts for it.`,
-        `會，不過係間接嘅。每一瓦電源廢熱都會釋放喺機箱底部區域，最後跟隨排風離開機箱，令 GPU 同 CPU 嘅進氣輕微升溫。同負載下 Platinum／Titanium 型號会比 Gold 少幾瓦廢熱——相比 GPU／CPU 功耗影響好細，但模擬器會計算埋。`,
-        `はい、間接的に影響します。電源の廃熱はすべてケース下部ゾーンに放出され、最終的に排気とともに外へ出る際に GPU や CPU の吸気をわずかに温めます。同じ負荷なら Platinum や Titanium は Gold より数ワット廃熱が少なく、GPU・CPU 電力に比べれば小さいものの、シミュレーターは計算に含めています。`,
-        `네, 간접적으로 영향을 줍니다. 파워의 모든 폐열은 케이스 하단 구역으로 방출되어 배기와 함께 빠져나가면서 GPU와 CPU의 흡기 공기를 약간 데웁니다. 같은 부하에서 Platinum·Titanium 제품은 Gold보다 몇 W 적은 폐열을 내며, GPU·CPU 전력에 비하면 작지만 시뮬레이터는 이를 계산에 포함합니다.`,
+        'It depends on the mounting. The model adds heat from a PSU that vents into the main chamber. The reference case has a separate PSU path that exhausts directly outside.',
+        '視乎安裝位置。模擬器會計入排向主艙嘅廢熱；參考機箱有獨立電源散熱路徑，會直接排出機外。',
+        '取り付け位置によります。電源がメイン室に排気する場合は、その廃熱を計算に加えます。参考ケースの電源は独立した経路でケース外に排気します。',
+        '장착 위치에 따라 다릅니다. 메인 챔버로 배기하는 파워의 폐열은 모델에 반영됩니다. 참고 케이스는 별도 경로를 통해 케이스 밖으로 바로 배기합니다.',
       ),
     },
   ];
@@ -1842,10 +1842,10 @@ function psuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
     <p class="note">${esc(
       tr(
         locale,
-        'Reference build: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, default fan profile, 24°C ambient. DC load = CPU + GPU + 40 W platform baseline; AC input = DC load / efficiency; waste heat = AC input − DC load, released into the bottom zone of the thermal model.',
-        '參考配置：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、預設風扇、室溫 24°C。直流負載 = CPU＋GPU＋40 W 平台基線；牆身輸入 = 直流負載／效率；廢熱 = 輸入 − 直流負載，會釋放喺熱模型底部區域。',
-        '参考構成：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、デフォルトファンプロファイル、室温 24°C。DC 負荷 = CPU + GPU + 40 W プラットフォーム、コンセント入力 = DC 負荷 / 効率、廃熱 = 入力 − DC 負荷で、熱モデルの下部ゾーンに放出されます。',
-        '참고 구성: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, 기본 팬 프로필, 실내 24°C. DC 부하 = CPU + GPU + 40 W 플랫폼, 콘센트 입력 = DC 부하 / 효율, 폐열 = 입력 − DC 부하이며 열 모델의 하단 구역으로 방출됩니다.',
+        'Reference build: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, default fans, 24°C ambient. The table shows total PSU waste heat (AC input minus DC load). The reference PSU mount exhausts outside the main chamber.',
+        '參考配置：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、預設風扇、室溫 24°C。上表顯示電源總廢熱（牆身輸入減直流負載）。參考配置嘅電源向主艙外排熱。',
+        '参考構成：Lian Li O11 Vision Compact、Ryzen 7 9800X3D、GeForce RTX 5080、Arctic Liquid Freezer III 360、標準ファン設定、室温 24°C。表は総廃熱（AC 入力から DC 負荷を引いた値）です。参考構成の電源はメイン室外へ排気します。',
+        '참고 구성: Lian Li O11 Vision Compact, Ryzen 7 9800X3D, GeForce RTX 5080, Arctic Liquid Freezer III 360, 기본 팬, 실내 24°C. 표는 총 폐열(AC 입력에서 DC 부하를 뺀 값)이며 참고 구성의 파워는 메인 챔버 밖으로 배기합니다.',
       ),
     )}</p>
   </section>
@@ -2147,10 +2147,10 @@ function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
       },
       h1: { en: 'Power Supply Database', 'zh-HK': '電源供應器資料庫', ja: '電源ユニットデータベース', ko: '파워서플라이 데이터베이스' },
       lead: {
-        en: 'Twenty popular ATX power supplies from 750 W to 1200 W with their 80 PLUS efficiency class and the waste heat each one releases inside the case. PSU waste heat = DC load × (1 / efficiency − 1) and enters the bottom zone of the thermal model.',
-        'zh-HK': '收錄 20 款由 750 W 到 1200 W 嘅人氣 ATX 電源供應器，列出 80 PLUS 效率等級同每款喺機箱內釋放嘅廢熱。電源廢熱 = 直流負載 ×（1／效率 − 1），會加入熱模型底部區域。',
-        ja: '750 W から 1200 W までの人気 ATX 電源ユニット 20 製品と 80 PLUS 効率クラス、ケース内で放出される廃熱を掲載。電源の廃熱 = DC 負荷 ×（1 / 効率 − 1）で、熱モデルの下部ゾーンに入ります。',
-        ko: '750 W부터 1200 W까지 인기 ATX 파워서플라이 20종의 80 PLUS 효율 등급과 케이스 내부에서 방출되는 폐열을 정리했습니다. 파워 폐열 = DC 부하 × (1 / 효율 − 1)이며 열 모델의 하단 구역에 반영됩니다.',
+        en: 'Twenty popular ATX power supplies from 750 W to 1200 W with their 80 PLUS efficiency class and estimated total waste heat. The case and mounting layout determine where that heat is discharged.',
+        'zh-HK': '收錄 20 款由 750 W 到 1200 W 嘅人氣 ATX 電源，列出 80 PLUS 效率等級同總廢熱估算。廢熱會按機箱同安裝位置排入主艙或者機外。',
+        ja: '750 W から 1200 W までの人気 ATX 電源ユニット 20 製品について、80 PLUS 効率クラスと推定総廃熱を掲載。廃熱の排出先はケースと取り付け位置で決まります。',
+        ko: '750 W부터 1200 W까지 인기 ATX 파워 20종의 80 PLUS 효율 등급과 추정 총 폐열을 비교합니다. 폐열이 향하는 곳은 케이스와 장착 위치에 따라 달라집니다.',
       },
     },
   };

@@ -10,6 +10,7 @@
       "volume_liters": 57.4,
       "clearances_mm": { "max_gpu_length": 408, "max_cooler_height": 167 },
       "layout": {
+        "psu_mount": "rear-chamber-mid",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": true,
@@ -44,6 +45,7 @@
       "volume_liters": 53.5,
       "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 160 },
       "layout": {
+        "psu_mount": "rear-chamber-high",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -77,6 +79,7 @@
       "volume_liters": 70.7,
       "clearances_mm": { "max_gpu_length": 422, "max_cooler_height": 180 },
       "layout": {
+        "psu_mount": "rear-chamber-low",
         "psu_shroud_y": null,
         "vertical_gpu_only": true,
         "supports_top_glass_mode": false,
@@ -109,6 +112,7 @@
       "volume_liters": 51.8,
       "clearances_mm": { "max_gpu_length": 365, "max_cooler_height": 163 },
       "layout": {
+        "psu_mount": "rear-chamber-high",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -139,6 +143,7 @@
       "volume_liters": 45.1,
       "clearances_mm": { "max_gpu_length": 355, "max_cooler_height": 170 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -167,6 +172,7 @@
       "volume_liters": 57.7,
       "clearances_mm": { "max_gpu_length": 380, "max_cooler_height": 180 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.79,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -197,6 +203,7 @@
       "volume_liters": 55.9,
       "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 170 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -228,6 +235,7 @@
       "volume_liters": 51.8,
       "clearances_mm": { "max_gpu_length": 415, "max_cooler_height": 184 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -259,6 +267,7 @@
       "volume_liters": 63.0,
       "clearances_mm": { "max_gpu_length": 420, "max_cooler_height": 175 },
       "layout": {
+        "psu_mount": "rear-chamber-low",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -290,6 +299,7 @@
       "volume_liters": 26.3,
       "clearances_mm": { "max_gpu_length": 415, "max_cooler_height": 165 },
       "layout": {
+        "psu_mount": "front-top",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -322,6 +332,7 @@
       "volume_liters": 83.1,
       "clearances_mm": { "max_gpu_length": 460, "max_cooler_height": 167 },
       "layout": {
+        "psu_mount": "rear-chamber-low",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -356,6 +367,7 @@
       "volume_liters": 78.3,
       "clearances_mm": { "max_gpu_length": 400, "max_cooler_height": 180 },
       "layout": {
+        "psu_mount": "rear-chamber-low",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -389,6 +401,7 @@
       "volume_liters": 62.1,
       "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 185 },
       "layout": {
+        "psu_mount": "rear-bottom-side",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -418,6 +431,7 @@
       "volume_liters": 81.6,
       "clearances_mm": { "max_gpu_length": 450, "max_cooler_height": 185 },
       "layout": {
+        "psu_mount": "rear-chamber-high",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -452,6 +466,7 @@
       "volume_liters": 47.1,
       "clearances_mm": { "max_gpu_length": 410, "max_cooler_height": 165 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -481,6 +496,7 @@
       "volume_liters": 33.0,
       "clearances_mm": { "max_gpu_length": 338, "max_cooler_height": 170 },
       "layout": {
+        "psu_mount": "front-mid",
         "psu_shroud_y": null,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -508,6 +524,7 @@
       "volume_liters": 55.4,
       "clearances_mm": { "max_gpu_length": 392, "max_cooler_height": 180 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -536,6 +553,7 @@
       "volume_liters": 52.8,
       "clearances_mm": { "max_gpu_length": 400, "max_cooler_height": 170 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -565,6 +583,7 @@
       "volume_liters": 48.6,
       "clearances_mm": { "max_gpu_length": 360, "max_cooler_height": 170 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,
@@ -593,6 +612,7 @@
       "volume_liters": 69.3,
       "clearances_mm": { "max_gpu_length": 413, "max_cooler_height": 185 },
       "layout": {
+        "psu_mount": "rear-bottom",
         "psu_shroud_y": 0.80,
         "vertical_gpu_only": false,
         "supports_top_glass_mode": false,

@@ -279,18 +279,15 @@ function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geom
 
 function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
   const { geo, locale, psu, thermal } = scene;
-  const region = pxRect(l, geo.psuHeatRegion);
-  const w = Math.min(l.caseW * 0.28, Math.max(l.caseW * 0.21, psu.length_mm * l.scale * 0.78 / geo.heightMm));
-  const { x } = region;
-  const h = region.h * 0.73;
-  // With a shroud, show the PSU inside it, while the heat source warms the air above it.
-  const bottom = geo.psuShroud ? l.caseY + l.caseH * 0.97 : region.y + region.h;
-  const y = bottom - h;
-  const radius = h * 0.31;
+  const { intakeFace, projected } = geo.psu;
+  const { x, y, w, h } = pxRect(l, geo.psu.rect);
+  const front = intakeFace === 'front';
+  const radius = Math.min(18, h * 0.29);
   const cx = x + radius + h * 0.19;
   const cy = y + h * 0.5;
-  const textX = cx + radius + h * 0.19;
-  const textWidth = x + w - textX - h * 0.16;
+  const textLeft = intakeFace === 'side' ? cx + radius + 5 : x + 7;
+  const textRight = x + w - 6;
+  const textWidth = textRight - textLeft;
   const warmth = Math.min(1, thermal.psu_heat_w / 75);
 
   ctx.save();
@@ -301,34 +298,68 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   ctx.fillStyle = body;
   ctx.fill();
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = `rgba(251,146,60,${0.24 + warmth * 0.5})`;
+  ctx.strokeStyle = 'rgba(148,163,184,0.64)';
+  if (projected) ctx.setLineDash([3, 3]);
   ctx.stroke();
+  ctx.setLineDash([]);
 
-  // A dark circular intake and concentric grille identify the PSU at a glance.
+  // Cyan intake: draw the grille face-on or edge-on depending on the mounting.
+  ctx.strokeStyle = COL.intake;
+  ctx.globalAlpha = 0.64;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(5,11,20,0.22)';
-  ctx.fill();
+  if (intakeFace === 'side') {
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.moveTo(cx + radius * 0.67, cy);
+    ctx.arc(cx, cy, radius * 0.67, 0, Math.PI * 2);
+    // Centre dot indicates air moving into the side-facing intake.
+    ctx.moveTo(cx + 1.4, cy);
+    ctx.arc(cx, cy, 1.4, 0, Math.PI * 2);
+  } else if (front) {
+    ctx.moveTo(x + w, y + h * 0.19);
+    ctx.lineTo(x + w, y + h * 0.53);
+    for (let i = 1; i <= 3; i++) {
+      const sy = y + h * (0.20 + i * 0.08);
+      ctx.moveTo(x + w - 5, sy);
+      ctx.lineTo(x + w, sy);
+    }
+  } else {
+    ctx.moveTo(x + w * 0.08, y + h);
+    ctx.lineTo(x + w * 0.55, y + h);
+    for (let i = 1; i <= 5; i++) {
+      const sx = x + w * i / 10;
+      ctx.moveTo(sx, y + h - 4);
+      ctx.lineTo(sx, y + h);
+    }
+  }
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
-  ctx.moveTo(cx + radius * 0.43, cy);
-  ctx.arc(cx, cy, radius * 0.43, 0, Math.PI * 2);
-  ctx.moveTo(cx - radius, cy);
-  ctx.lineTo(cx + radius, cy);
-  ctx.moveTo(cx, cy - radius);
-  ctx.lineTo(cx, cy + radius);
-  ctx.lineWidth = 1;
-  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (front) drawChevron(ctx, x + w - 9, y + h * 0.36, -1, 0, 6, COL.intake, 0.9);
+  if (intakeFace === 'bottom') drawChevron(ctx, x + w * 0.3, y + h + 5, 0, -1, 5, COL.intake, 0.9);
 
-  ctx.textAlign = 'left';
+  // The PSU has one intake fan; the outlet is a separate, passive exhaust grille.
+  const ex = l.caseX + geo.psu.exhaust.x * l.scale;
+  const ey = l.caseY + geo.psu.exhaust.y * l.scale;
+  const span = Math.min(front ? w : h, 34) * 0.28;
+  ctx.strokeStyle = `rgba(251,146,60,${0.46 + warmth * 0.45})`;
+  ctx.beginPath();
+  for (let i = -2; i <= 2; i++) {
+    const tick = i * span / 2;
+    ctx.moveTo(ex + (front ? tick : 0), ey + (front ? 0 : tick));
+    ctx.lineTo(ex + (front ? tick : 4), ey + (front ? 4 : tick));
+  }
+  ctx.stroke();
+  drawChevron(ctx, ex - (front ? 0 : 7), ey - (front ? 7 : 0), front ? 0 : -1, front ? -1 : 0, 6, COL.exhaust, 0.78);
+
+  ctx.textAlign = front ? 'right' : 'left';
   ctx.textBaseline = 'middle';
   ctx.font = `700 ${Math.min(9, h * 0.37)}px ${FONT_SANS}`;
   ctx.fillStyle = '#a9bfd0';
-  ctx.fillText(`${translate(locale, 'hw.cat.psu')} · ${psu.wattage_w} W`, textX, y + h * 0.32, textWidth);
+  const caption = translate(locale, projected ? 'canvas.psuRear' : 'hw.cat.psu');
+  const textX = front ? textRight : textLeft;
+  ctx.fillText(`${caption} · ${psu.wattage_w} W`, textX, y + h * (front ? 0.57 : 0.32), textWidth);
   ctx.font = `700 ${Math.min(11, h * 0.44)}px ${FONT_SANS}`;
   ctx.fillStyle = '#fed7aa';
-  ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * 0.69, textWidth);
+  ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * (front ? 0.77 : 0.69), textWidth);
   ctx.restore();
 }
 
@@ -1144,7 +1175,25 @@ function drawVectorOverlay(ctx: CanvasRenderingContext2D, l: CanvasLayout, field
   ctx.restore();
 }
 
-function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: AirflowSimulation): void {
+function drawParticleStreak(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, px: number, py: number,
+  heat: number, size: number, alpha = 1,
+): void {
+  if (Math.hypot(x - px, y - py) > 42) return;
+  const [r, g, b] = heatColor(heat);
+  ctx.strokeStyle = `rgba(${r},${g},${b},${0.16 * alpha})`;
+  ctx.lineWidth = size * 3.1;
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(${r},${g},${b},${0.9 * alpha})`;
+  ctx.lineWidth = size;
+  ctx.stroke();
+}
+
+function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: AirflowSimulation, scene: RenderScene): void {
   // Clipped to the canvas backdrop by the caller so tracers can also be seen in the exterior CFD halo.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -1155,22 +1204,28 @@ function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: Airf
     const y = l.caseY + p.y * l.scale;
     const px = l.caseX + p.px * l.scale;
     const py = l.caseY + p.py * l.scale;
-    if (Math.hypot(x - px, y - py) > 42) continue;
-    const [r, g, b] = heatColor(p.heat);
-    // soft glow
-    ctx.strokeStyle = `rgba(${r},${g},${b},0.16)`;
-    ctx.lineWidth = p.size * 3.1;
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    // core streak
-    ctx.strokeStyle = `rgba(${r},${g},${b},0.9)`;
-    ctx.lineWidth = p.size;
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(x, y);
-    ctx.stroke();
+    drawParticleStreak(ctx, x, y, px, py, p.heat, p.size);
+  }
+
+  // Rear-venting PSUs have their own exhaust path, outside the main chamber's
+  // simulated slice. Start at the projected grille and fade into the rear margin.
+  if (!scene.geo.psu.heatRegion && scene.thermal.psu_heat_w > 0) {
+    const { exhaust, rect } = scene.geo.psu;
+    const strength = Math.min(1, scene.thermal.psu_heat_w / 80);
+    const startX = l.caseX + exhaust.x * l.scale;
+    const startY = l.caseY + exhaust.y * l.scale;
+    const distance = startX - 4;
+    const spread = Math.min(15, rect.h * l.scale * 0.18);
+    const count = Math.ceil(2 + strength * 12);
+    for (let i = 0; i < count; i++) {
+      const t = (sim.elapsed * (0.73 + strength * 0.43) + i * 0.618) % 1;
+      const tail = Math.max(0, t - 0.12);
+      const drift = ((i * 0.37) % 1 - 0.5) * spread;
+      const y = startY + drift * (1 + t) - 9 * t * t;
+      const py = startY + drift * (1 + tail) - 9 * tail * tail;
+      drawParticleStreak(ctx, startX - distance * t, y, startX - distance * tail, py,
+        0.50 + strength * 0.27 - t * 0.16, 1.05 + strength * 0.6, (1 - t) * (0.55 + strength * 0.4));
+    }
   }
   ctx.restore();
 }
@@ -1769,7 +1824,7 @@ export function drawScene(
   ctx.clip();
   if (scene.showHeatmap && sim.field) drawHeatOverlay(ctx, l, sim.field);
   if (scene.showVectors && sim.field) drawVectorOverlay(ctx, l, sim.field);
-  drawParticles(ctx, l, sim);
+  drawParticles(ctx, l, sim, scene);
   ctx.restore();
 
   // Case frame strokes
