@@ -25,6 +25,9 @@ export const ko: Record<string, string> = {
 
   // Config panel
   'config.title': '하드웨어 및 환경',
+  'config.cooling': '냉각 설정',
+  'config.environment': '환경 및 부하',
+  'results.compatDiag': '호환성 및 진단',
   'field.case': '케이스',
   'field.cpu': 'CPU',
   'field.cooler': 'CPU 쿨러',

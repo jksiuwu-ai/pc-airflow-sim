@@ -14,6 +14,7 @@ import type {
 } from '../types/hardware';
 import { AMBIENT_MAX_C, AMBIENT_MIN_C } from '../engine/build';
 import { fanLabel, formatNumber, translate } from '../i18n/translations';
+import SidebarSection, { type SidebarSections } from './SidebarSection';
 
 export interface ConfigPanelProps {
   config: SimConfig;
@@ -22,6 +23,7 @@ export interface ConfigPanelProps {
   gpu: Gpu;
   cooler: Cooler;
   mountOptions: MountOption[];
+  sections: SidebarSections;
   locale: Locale;
   onTopGlassChange: (on: boolean) => void;
   onAirDirectionChange: (dir: AirflowDirection) => void;
@@ -71,6 +73,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
     gpu,
     cooler,
     mountOptions,
+    sections,
     locale,
     onTopGlassChange,
     onAirDirectionChange,
@@ -91,8 +94,14 @@ export default function ConfigPanel(props: ConfigPanelProps) {
         .join(locale === 'zh-HK' || locale === 'ja' ? '、' : ', ')
     : '';
 
+  const coolingSummary =
+    cooler.type === 'aio'
+      ? `${t('zone.' + config.aioZone)} · ${t('aio.' + config.aioFanMode)}`
+      : t('air.dir.' + config.airDirection);
+  const environmentSummary = `${config.ambientC}°C · ${t('load.' + config.load)}`;
+
   return (
-    <aside className="panel p-4">
+    <aside className="panel space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-100">
           <SlidersIcon />
@@ -104,10 +113,10 @@ export default function ConfigPanel(props: ConfigPanelProps) {
       </div>
 
       {/* Hardware (case / CPU / cooler / GPU / fan) is chosen with the dropdown buttons floating on the case canvas. */}
-
+      <SidebarSection section="cooling" sections={sections} title={t('config.cooling')} summary={coolingSummary}>
       {/* --- Top glass mode --- */}
       {pcCase.layout.supports_top_glass_mode && (
-        <div className="mt-4 rounded-xl border border-cyan-300/15 bg-cyan-400/[0.04] p-3">
+        <div className="rounded-xl border border-cyan-300/15 bg-cyan-400/[0.04] p-3">
           <div className="flex items-center justify-between gap-2">
             <SectionLabel>{t('case.topMode')}</SectionLabel>
           </div>
@@ -135,7 +144,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
 
       {/* --- AIO controls --- */}
       {cooler.type === 'aio' && (
-        <div className="mt-4 space-y-3 rounded-xl border border-violet-400/15 bg-violet-500/[0.04] p-3">
+        <div className="space-y-3 rounded-xl border border-violet-400/15 bg-violet-500/[0.04] p-3">
           <SectionLabel tone="violet">{t('aio.title')}</SectionLabel>
 
           <div>
@@ -245,7 +254,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
 
       {/* --- Air cooler direction --- */}
       {cooler.type === 'air' && (
-        <div className="mt-4 space-y-2 rounded-xl border border-amber-300/15 bg-amber-400/[0.04] p-3">
+        <div className="space-y-2 rounded-xl border border-amber-300/15 bg-amber-400/[0.04] p-3">
           <SectionLabel tone="amber">{t('air.title')}</SectionLabel>
           <div className="grid grid-cols-1 gap-1.5">
             {cooler.airflow_options.directions.map((dir) => (
@@ -265,8 +274,11 @@ export default function ConfigPanel(props: ConfigPanelProps) {
         </div>
       )}
 
+      </SidebarSection>
+
+      <SidebarSection section="environment" sections={sections} title={t('config.environment')} summary={environmentSummary}>
       {/* --- Ambient temperature --- */}
-      <div className="mt-4 rounded-xl border border-white/5 bg-white/[0.02] p-3">
+      <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
         <div className="flex items-center justify-between">
           <label className="field-label mb-0" htmlFor="ambient-range">{t('ambient.title')}</label>
           <span className="rounded-md border border-cyan-300/25 bg-cyan-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-cyan-200">
@@ -306,7 +318,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
       </div>
 
       {/* --- Load mode --- */}
-      <div className="mt-4">
+      <div>
         <div className="field-label">{t('load.title')}</div>
         <div className="grid grid-cols-3 gap-1.5">
           {LOAD_MODES.map((mode) => {
@@ -335,6 +347,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
           })}
         </div>
       </div>
+      </SidebarSection>
     </aside>
   );
 }

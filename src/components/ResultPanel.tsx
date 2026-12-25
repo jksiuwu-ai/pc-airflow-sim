@@ -18,6 +18,7 @@ import { fanLabel, formatNumber, translate } from '../i18n/translations';
 import { getActiveAffiliateOffers } from '../config/monetization';
 import { track } from '../utils/analytics';
 import AdSlot from './AdSlot';
+import SidebarSection, { type SidebarSections } from './SidebarSection';
 
 export interface ResultPanelProps {
   pcCase: PcCase;
@@ -29,6 +30,7 @@ export interface ResultPanelProps {
   thermal: ThermalResult;
   compatIssues: CompatibilityIssue[];
   advice: AdviceSuggestion[];
+  sections: SidebarSections;
   onApplySuggestion: (config: SimConfig, suggestionId: string) => void;
   locale: Locale;
   /** True only after the visitor accepted advertising cookies (enables AdSense units when configured). */
@@ -122,19 +124,10 @@ function BoltIcon(): JSX.Element {
 }
 
 function ResultPanel(props: ResultPanelProps) {
-  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, psu, advice, onApplySuggestion, adsGranted } = props;
+  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, psu, advice, sections, onApplySuggestion, adsGranted } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
   // Only https affiliate URLs configured in src/config/monetization.ts appear here; empty by default.
   const affiliateOffers = getActiveAffiliateOffers();
-
-  const pressureTone =
-    thermal.pressure === 'positive'
-      ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200'
-      : thermal.pressure === 'balanced'
-        ? 'border-sky-400/40 bg-sky-400/10 text-sky-200'
-        : thermal.pressure === 'negative'
-          ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
-          : 'border-slate-500/40 bg-slate-500/10 text-slate-300';
 
   const maxFlow = Math.max(thermal.total_intake_cfm, thermal.total_exhaust_cfm, 1);
   const intakePct = Math.min(100, (thermal.total_intake_cfm / maxFlow) * 100);
@@ -181,25 +174,42 @@ function ResultPanel(props: ResultPanelProps) {
     thermal.ram_temp_c >= 72 ? 'text-red-300' : thermal.ram_temp_c >= 60 ? 'text-amber-300' : 'text-slate-500';
   const hasDanger = thermal.diagnostics.some((d) => d.severity === 'danger');
 
+  const tempSummary = `CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`;
+  const tempAlert = thermal.cpu_throttled || thermal.gpu_throttled ? 'danger' : undefined;
+  const airflowSummary = `${t('pressure.' + thermal.pressure)} · ${formatNumber(thermal.total_intake_cfm, 0)} CFM`;
+  const psuOverloaded = thermal.psu_load_pct > 100;
+  const powerSummary = `${formatNumber(thermal.psu_heat_w, 0)} W${psuOverloaded ? ` · ${Math.round(thermal.psu_load_pct)}%` : ''}`;
+  const dangerCount =
+    compatIssues.filter((i) => i.severity === 'danger').length + thermal.diagnostics.filter((d) => d.severity === 'danger').length;
+  const warnCount =
+    compatIssues.filter((i) => i.severity === 'warning').length + thermal.diagnostics.filter((d) => d.severity === 'warn').length;
+  const diagAlert = dangerCount > 0 ? 'danger' : warnCount > 0 ? 'warn' : undefined;
+  const diagSummary =
+    dangerCount > 0
+      ? `${dangerCount} × ${t('diag.legend.danger')}`
+      : warnCount > 0
+        ? `${warnCount} × ${t('diag.legend.warn')}`
+        : t('diag.legend.ok');
+  const adviceSummary = advice.length > 0 ? `TOP ${advice.length}` : 'OPTIMAL';
+
   return (
-    <aside className="space-y-4">
+    <aside className="space-y-3">
       {/* --- Telemetry --- */}
-      <section className="panel p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-100">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-cyan-300" />
-            </span>
-            {t('results.title')}
-          </h2>
+      <SidebarSection
+        section="temperatures"
+        sections={sections}
+        title={t('results.title')}
+        summary={tempSummary}
+        alert={tempAlert}
+      >
+        <div className="flex justify-end">
           <span className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10.5px] text-slate-300">
             {t('temp.ambient')} {config.ambientC}°C
           </span>
         </div>
 
         {/* Temperature tiles (2 × 2: CPU, GPU, RAM estimate, internal air average) */}
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <div className="relative overflow-hidden rounded-xl border border-white/8 bg-gradient-to-b from-white/[0.05] to-white/[0.015] p-2.5 pt-3">
             <span className="absolute inset-x-0 top-0 h-0.5 bg-cyan-400/80" />
             <div className="text-[10px] font-semibold leading-tight text-slate-400">{t('temp.cpu')}</div>
@@ -256,14 +266,11 @@ function ResultPanel(props: ResultPanelProps) {
           <span className="text-slate-400">{t('load.' + config.load)} · {totalPower} W</span>
         </div>
 
-        {/* Airflow & pressure */}
-        <div className="mt-4 space-y-2.5 border-t border-white/5 pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{t('airflow.title')}</h3>
-            <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${pressureTone}`}>
-              {t('pressure.' + thermal.pressure)}
-            </span>
-          </div>
+      </SidebarSection>
+
+      {/* Airflow & pressure */}
+      <SidebarSection section="airflow" sections={sections} title={t('airflow.title')} summary={airflowSummary}>
+        <div className="space-y-2.5">
 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between text-[11.5px]">
@@ -432,7 +439,16 @@ function ResultPanel(props: ResultPanelProps) {
               {thermal.pressure === 'none' ? t('dust.desc.none') : t('dust.desc.' + thermal.dust_level)}
             </p>
           </div>
+        </div>
+      </SidebarSection>
 
+      <SidebarSection
+        section="power"
+        sections={sections}
+        title={t('psu.title')}
+        summary={powerSummary}
+        alert={psuOverloaded ? 'danger' : undefined}
+      >
           {/* Total PSU waste heat and the portion entering the main chamber. */}
           <div
             className="rounded-lg border border-white/5 bg-black/20 px-2.5 py-2"
@@ -468,13 +484,18 @@ function ResultPanel(props: ResultPanelProps) {
               <span className="font-mono text-violet-300/90">{formatNumber(thermal.radiator_cfm, 1)} CFM</span>
             </div>
           )}
-        </div>
-      </section>
+      </SidebarSection>
 
-      {/* --- Compatibility --- */}
-      <section className="panel p-4">
-        <h2 className="text-sm font-bold tracking-tight text-slate-100">{t('compat.title')}</h2>
-        <div className="mt-2.5 space-y-2">
+      {/* --- Compatibility & diagnostics --- */}
+      <SidebarSection
+        section="diagnostics"
+        sections={sections}
+        title={t('results.compatDiag')}
+        summary={diagSummary}
+        alert={diagAlert}
+      >
+        <h4 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{t('compat.title')}</h4>
+        <div className="space-y-2">
           {compatIssues.length === 0 ? (
             <div className="flex items-start gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.06] px-3 py-2.5 text-[12.5px] leading-relaxed text-emerald-100">
               <span className="mt-0.5 text-emerald-300"><CheckIcon /></span>
@@ -502,12 +523,9 @@ function ResultPanel(props: ResultPanelProps) {
             })
           )}
         </div>
-      </section>
 
-      {/* --- Diagnostics --- */}
-      <section className="panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold tracking-tight text-slate-100">{t('diag.title')}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3">
+          <h4 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{t('diag.title')}</h4>
           <div className="flex items-center gap-2.5 text-[10px] text-slate-500">
             <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${SEV_DOT.ok}`} />{t('diag.legend.ok')}</span>
             <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${SEV_DOT.warn}`} />{t('diag.legend.warn')}</span>
@@ -515,7 +533,7 @@ function ResultPanel(props: ResultPanelProps) {
           </div>
         </div>
 
-        <ul className="mt-3 space-y-2">
+        <ul className="space-y-2">
           {thermal.diagnostics.map((d, idx) => (
             <li
               key={`${d.code}-${idx}`}
@@ -537,30 +555,19 @@ function ResultPanel(props: ResultPanelProps) {
             {thermal.diagnostics.filter((d) => d.severity === 'danger').length} × {t('diag.legend.danger')}
           </p>
         )}
-      </section>
+      </SidebarSection>
 
       {/* --- Fan setup advisor --- */}
-      <section className="panel p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-100">
-              <span className="text-cyan-300"><BoltIcon /></span>
-              {t('advice.title')}
-            </h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t('advice.subtitle')}</p>
-          </div>
-          <span className="shrink-0 rounded-full border border-cyan-300/25 bg-cyan-400/10 px-2 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-cyan-200">
-            {advice.length > 0 ? `TOP ${advice.length}` : 'OPTIMAL'}
-          </span>
-        </div>
+      <SidebarSection section="advice" sections={sections} title={t('advice.title')} summary={adviceSummary}>
+        <p className="text-[11px] leading-relaxed text-slate-500">{t('advice.subtitle')}</p>
 
         {advice.length === 0 ? (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.06] px-3 py-2.5 text-[12.5px] leading-relaxed text-emerald-100">
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.06] px-3 py-2.5 text-[12.5px] leading-relaxed text-emerald-100">
             <span className="mt-0.5 text-emerald-300"><CheckIcon /></span>
             <span>{t('advice.none')}</span>
           </div>
         ) : (
-          <div className="mt-3 space-y-2">
+          <div className="space-y-2">
             {advice.map((s) => (
               <div
                 key={s.id}
@@ -629,7 +636,7 @@ function ResultPanel(props: ResultPanelProps) {
             <p className="px-1 text-[10.5px] leading-relaxed text-slate-500">{t('advice.note')}</p>
           </div>
         )}
-      </section>
+      </SidebarSection>
 
       {/* --- Sponsored affiliate offers (only rendered for offers configured with https URLs) --- */}
       {affiliateOffers.length > 0 && (

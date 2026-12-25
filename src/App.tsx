@@ -4,6 +4,7 @@ import ConfigPanel from './components/ConfigPanel';
 import CaseCanvas from './components/CaseCanvas';
 import ResultPanel from './components/ResultPanel';
 import SelectedPartsCard from './components/SelectedPartsCard';
+import { DEFAULT_SIDEBAR_SECTIONS, type SidebarSections } from './components/SidebarSection';
 import { getFan, hardwareData } from './data';
 import type {
   AirflowDirection,
@@ -114,6 +115,7 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [mobileTab, setMobileTab] = useState<'config' | 'results'>('config');
+  const [expandedSections, setExpandedSections] = useState(DEFAULT_SIDEBAR_SECTIONS);
   const [introOpen, setIntroOpen] = useState(false);
   // Pause / resume the live simulation (CFD solver + particles + canvas loop) to save CPU / GPU.
   const [paused, setPaused] = useState(false);
@@ -503,6 +505,10 @@ export default function App() {
   };
 
   // ---- Panels ---------------------------------------------------------------
+  const sidebarSections: SidebarSections = {
+    expanded: expandedSections,
+    toggle: (section) => setExpandedSections((previous) => ({ ...previous, [section]: !previous[section] })),
+  };
   const configPanel = (
     <ConfigPanel
       config={config}
@@ -511,6 +517,7 @@ export default function App() {
       gpu={gpu}
       cooler={cooler}
       mountOptions={mountOptions}
+      sections={sidebarSections}
       locale={locale}
       onTopGlassChange={handleTopGlassChange}
       onAirDirectionChange={handleAirDirectionChange}
@@ -567,6 +574,7 @@ export default function App() {
       thermal={thermal}
       compatIssues={compatIssues}
       advice={advice}
+      sections={sidebarSections}
       onApplySuggestion={handleApplySuggestion}
       locale={locale}
       adsGranted={adsGranted}
@@ -640,10 +648,10 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">
         {isDesktop ? (
-          <div className="grid grid-cols-[300px_minmax(0,1fr)_360px] items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)_420px] xl:gap-5">
-            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto pr-1">{configPanel}</div>
+          <div className="grid grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--sidebar-width)] items-start gap-4 [--sidebar-width:clamp(270px,23vw,380px)] xl:gap-5">
+            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{configPanel}</div>
             <div className="mx-auto w-full min-w-0 max-w-[780px]">{canvasPanel}</div>
-            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto pr-1">{resultPanel}</div>
+            <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{resultPanel}</div>
           </div>
         ) : (
           <div className="mx-auto w-full max-w-[780px] space-y-3">

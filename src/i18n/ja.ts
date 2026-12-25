@@ -25,6 +25,9 @@ export const ja: Record<string, string> = {
 
   // Config panel
   'config.title': 'ハードウェアと環境',
+  'config.cooling': '冷却設定',
+  'config.environment': '環境と負荷',
+  'results.compatDiag': '互換性と診断',
   'field.case': 'ケース',
   'field.cpu': 'CPU',
   'field.cooler': 'CPU クーラー',

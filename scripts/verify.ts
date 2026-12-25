@@ -3530,6 +3530,23 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
     'PSU UI wiring: resolved PSU passed to computeThermal / advisor / ResultPanel / SelectedPartsCard, in-canvas PSU pill (6th data-hw-btn pill, hidden on narrow cat chip), hidden #sel-psu select, ResultPanel waste-heat card (data-psu-heat / -id / -load-w), share hash psu param',
     psuUiOk,
   );
+  const sidebarSrc = readFileSync(resolve(process.cwd(), 'src/components/SidebarSection.tsx'), 'utf8');
+  check(
+    'balanced sidebars & collapsible classification sections: equal var(--sidebar-width) desktop columns; cooling/airflow/power/diagnostics/advice start collapsed while environment/temperatures start open; section buttons expose aria-expanded + alert state',
+    appSrc3.includes('grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--sidebar-width)]') &&
+      appSrc3.includes('[--sidebar-width:clamp(270px,23vw,380px)]') &&
+      sidebarSrc.includes("cooling: false") &&
+      sidebarSrc.includes("environment: true") &&
+      sidebarSrc.includes("temperatures: true") &&
+      sidebarSrc.includes("airflow: false") &&
+      sidebarSrc.includes("power: false") &&
+      sidebarSrc.includes("diagnostics: false") &&
+      sidebarSrc.includes("advice: false") &&
+      sidebarSrc.includes('aria-expanded={expanded}') &&
+      sidebarSrc.includes('data-sidebar-alert={alert}') &&
+      resultSrc3.includes("section=\"power\"") &&
+      resultSrc3.includes("section=\"diagnostics\""),
+  );
   const i18nKeys2 = ['field.psu', 'psu.title', 'psu.desc', 'hw.psuHint', 'hw.cat.psu', 'buy.cat.psu', 'explore.psus', 'diag.psu_overload'];
   const phOf = (s: string) => (s.match(/\{[a-z]+\}/g) ?? []).sort().join(',');
   const locales4: Locale[] = ['en', 'zh-HK', 'ja', 'ko'];

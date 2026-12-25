@@ -29,6 +29,9 @@ const en: Dict = {
 
   // Config panel
   'config.title': 'Hardware & Environment',
+  'config.cooling': 'Cooling setup',
+  'config.environment': 'Environment & load',
+  'results.compatDiag': 'Compatibility & diagnostics',
   'field.case': 'Case',
   'field.cpu': 'CPU',
   'field.cooler': 'CPU Cooler',
@@ -362,6 +365,9 @@ const zhHK: Dict = {
 
   // Config panel
   'config.title': '硬件與環境設定',
+  'config.cooling': '散熱設定',
+  'config.environment': '環境與負載',
+  'results.compatDiag': '相容性與診斷',
   'field.case': '機箱',
   'field.cpu': '處理器（CPU）',
   'field.cooler': 'CPU 散熱器',

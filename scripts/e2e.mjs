@@ -154,6 +154,20 @@ async function chooseLocale(target, loc) {
   await sleep(560);
   return clicked;
 }
+/** Expand collapsed sidebar classification sections on a page (programmatic click avoids scroll flakiness). */
+async function expandSidebarSections(target, ids) {
+  for (const id of ids) {
+    const clicked = await target.evaluate((sid) => {
+      const b = document.querySelector(`[data-sidebar-section="${sid}"]`);
+      if (b && b.getAttribute('aria-expanded') !== 'true') {
+        b.click();
+        return true;
+      }
+      return false;
+    }, id);
+    if (clicked) await sleep(170);
+  }
+}
 /** Expand the per-fan fine-tuning panel (master bar → "Fine-tune fans"). */
 async function openFanDetails(target = page) {
   await target.evaluate(() => {
@@ -189,6 +203,43 @@ check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬
 check('default telemetry shows CPU 55°C / GPU 62°C / 26°C air', text.includes('55°C') && text.includes('62°C') && text.includes('26°C'));
 const hudDefault = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
 check('canvas top HUD exposes CPU 55°C / GPU 62°C on the default build', hudDefault === 'CPU 55°C · GPU 62°C', hudDefault);
+const sidebarDefaults = await page.evaluate(() => {
+  const b = (id) => document.querySelector(`[data-sidebar-section="${id}"]`);
+  const ids = ['cooling', 'environment', 'temperatures', 'airflow', 'power', 'diagnostics', 'advice'];
+  return {
+    states: Object.fromEntries(ids.map((id) => [id, b(id)?.getAttribute('aria-expanded')])),
+    tempText: b('temperatures')?.textContent || '',
+    powerText: b('power')?.textContent || '',
+    diagHasAlertAttr: b('diagnostics')?.hasAttribute('data-sidebar-alert') || false,
+    columns: (() => {
+      const grid = document.querySelector('main > div');
+      const cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').map((v) => parseFloat(v)) : [];
+      return cols.length === 3 ? Math.abs(cols[0] - cols[2]) < 2 : -1;
+    })(),
+  };
+});
+check(
+  'balanced sidebars & collapsible sections: desktop side columns are equal width; temperatures & environment start open while cooling/airflow/power/diagnostics/advice start collapsed, with temp/PSU summaries in the headers',
+  sidebarDefaults.states.temperatures === 'true' &&
+    sidebarDefaults.states.environment === 'true' &&
+    sidebarDefaults.states.cooling === 'false' &&
+    sidebarDefaults.states.airflow === 'false' &&
+    sidebarDefaults.states.power === 'false' &&
+    sidebarDefaults.states.diagnostics === 'false' &&
+    sidebarDefaults.states.advice === 'false' &&
+    sidebarDefaults.columns === true &&
+    sidebarDefaults.tempText.includes('CPU 55°C') &&
+    /48 W/.test(sidebarDefaults.powerText) &&
+    sidebarDefaults.diagHasAlertAttr,
+  JSON.stringify(sidebarDefaults),
+);
+await page.click('[data-sidebar-section="airflow"]');
+await sleep(220);
+const airflowOpen = await page.evaluate(() => document.querySelector('[data-sidebar-section="airflow"]')?.getAttribute('aria-expanded') === 'true' && document.body.innerText.includes('入塵量估算'));
+await page.click('[data-sidebar-section="airflow"]');
+await sleep(220);
+const airflowClosed = await page.evaluate(() => document.querySelector('[data-sidebar-section="airflow"]')?.getAttribute('aria-expanded') === 'false' && !document.body.innerText.includes('入塵量估算'));
+check('clicking a sidebar section header toggles it open (dust/airflow details visible) and closed again', airflowOpen && airflowClosed);
 await clickButtonByText('滿載', false);
 const hudStress = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
 check(
@@ -580,6 +631,7 @@ check(
   JSON.stringify(afterCpuPick),
 );
 // Fan dropdown: case default + 20 fans; picking Arctic P12 Max raises intake airflow & writes fan= to the hash.
+await expandSidebarSections(hwPage, ['airflow']);
 const beforeFan = await hwPage.evaluate(() => ({ temps: document.querySelector('canvas')?.getAttribute('data-temps'), cfms: (document.body.innerText.match(/\d+\.\d CFM/g) || []).slice(0, 2) }));
 await hwPage.click('[data-hw-btn="fan"]');
 await sleep(220);
@@ -775,6 +827,7 @@ await page.select('#sel-case', 'antec_c5_argb');
 await sleep(320);
 await page.select('#sel-cooler', 'noctua_nh_d15_g2');
 await sleep(500);
+await expandSidebarSections(page, ['cooling', 'diagnostics']);
 text = await bodyText();
 check('cooler height warning card shown', /Noctua NH-D15 G2.*高度 168 mm.*Antec Constellation Series C5 ARGB ATX.*160 mm.*8 mm/.test(text.replace(/\n/g, ' ')));
 check('air-cooler direction section appears (not AIO mount)', text.includes('風冷風向控制') && !text.includes('水冷安裝控制'));
@@ -794,7 +847,7 @@ check('top mount greyed-out with size reason', await page.evaluate(() => {
   return !!btn && btn.disabled === true;
 }));
 check('front mount selected with tight-fit badge', await page.evaluate(() => {
-  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('前置'));
+  const btn = [...document.querySelectorAll('[aria-label="冷排安裝位置"] button')].find((b) => (b.textContent || '').includes('前置'));
   return !!btn && btn.getAttribute('aria-pressed') === 'true' && (btn.textContent || '').includes('緊湊 · 僅餘 2 mm');
 }));
 check('bound hint lists front slots', /槽位 前上、前中、前下 會自動跟隨冷排聯動/.test(text));
@@ -1031,6 +1084,7 @@ const hN = 168 / 469;
 const cyN = 0.32 - hN * 0.56 + hN / 2;
 await clickCanvas(0.35 * ASPECT_NORTH, cyN, ASPECT_NORTH, 'left');
 check('clicking cooler tower flips direction → l2r', (await getHashParam('dir')) === 'l2r');
+await expandSidebarSections(page, ['diagnostics']);
 text = await bodyText();
 check('L→R fresh-rear diagnostic + front-intake collision warning visible', text.includes('吸機尾冷風，CPU 進氣接近室溫') && text.includes('與風冷「左→右」排風正面對沖'));
 await page.screenshot({ path: path.join(OUT, 'desktop-north-air-l2r.png') });
@@ -1140,6 +1194,7 @@ if (blob2) {
 console.log('\n=== 9b. New hardware options (20 per category) & no-mount AIO flow ===');
 await gotoFreshDefault(page);
 await sleep(900);
+await expandSidebarSections(page, ['cooling', 'diagnostics']);
 const optionCounts = await page.evaluate(() => ({
   cases: document.querySelectorAll('#sel-case option').length,
   cpus: document.querySelectorAll('#sel-cpu option').length,
@@ -1216,6 +1271,7 @@ check(
     firstOptions.aioLast.startsWith('Thermaltake TH360'),
   JSON.stringify(firstOptions),
 );
+await expandSidebarSections(page, ['airflow', 'power', 'diagnostics', 'advice']);
 text = await bodyText();
 check('dust estimate shown for default positive-pressure build (低 · 8/100)', text.includes('入塵量估算') && text.includes('低 · 8/100'));
 check('RAM temperature tile shown with estimate (28°C)', text.includes('記憶體（預估）') && text.includes('28°C'));
@@ -1238,10 +1294,12 @@ check(
   `aio=${await getHashParam('aio')}`,
 );
 await sleep(300);
+await page.waitForFunction(() => document.body.innerText.includes('頂部入風 +20%'), { timeout: 4000 }).catch(() => undefined);
 text = await bodyText();
 check(
   'after top-intake: heat retention ≈ 20% with top-down chip, warning & zone temps visible',
   text.includes('頂部入風 +20%') && text.includes('頂部入風扇將上升嘅熱空氣壓返落機箱') && text.includes('分區氣溫升幅'),
+  text.slice(text.indexOf('頂部入風') >= 0 ? text.indexOf('頂部入風') : 0, (text.indexOf('頂部入風') >= 0 ? text.indexOf('頂部入風') : 0) + 120),
 );
 await page.screenshot({ path: path.join(OUT, 'desktop-advisor.png') });
 
@@ -2361,6 +2419,7 @@ check('fan page CTA is a /zh-HK/ simulator deep link carrying fan=noctua_nf_a12x
 await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1100);
+await expandSidebarSections(contentPage, ['airflow']);
 const openedFan = await contentPage.evaluate(() => ({
   lang: document.documentElement.lang,
   path: location.pathname,
@@ -2784,6 +2843,7 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
   await recircPage.goto(`${BASE}#${recircHash}`, { waitUntil: 'domcontentloaded' });
   await recircPage.waitForSelector('canvas');
   await sleep(1000);
+  await expandSidebarSections(recircPage, ['airflow', 'diagnostics']);
   const readRecirc = () =>
     recircPage.evaluate(() => {
       const el = document.querySelector('[data-exhaust-recirc]');
