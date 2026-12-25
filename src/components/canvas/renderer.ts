@@ -10,7 +10,7 @@ import type {
   SimConfig,
   ThermalResult,
 } from '../../types/hardware';
-import type { FanVisual, Geometry, HitTarget, RadiatorTarget, Rect as SimRect } from '../../engine/geometry';
+import type { FanVisual, Geometry, HitTarget, Point, RadiatorTarget, Rect as SimRect } from '../../engine/geometry';
 import type { AirflowSimulation, FlowField } from '../../engine/airflowSim';
 import { fanFlowDirection, fieldBounds, heatColor, sampleFlow } from '../../engine/airflowSim';
 import { fanLabel, formatNumber, shortName, translate } from '../../i18n/translations';
@@ -277,7 +277,7 @@ function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geom
   ctx.restore();
 }
 
-function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, elapsed: number): void {
   const { geo, locale, psu, thermal } = scene;
   const { intakeFace, projected } = geo.psu;
   const { x, y, w, h } = pxRect(l, geo.psu.rect);
@@ -285,10 +285,13 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   const radius = Math.min(18, h * 0.29);
   const cx = x + radius + h * 0.19;
   const cy = y + h * 0.5;
-  const textLeft = intakeFace === 'side' ? cx + radius + 5 : x + 7;
+  const textLeft = intakeFace === 'side' ? cx + radius + 5
+    : intakeFace === 'bottom' ? x + w * 0.34 + 2 : x + 7;
   const textRight = x + w - 6;
   const textWidth = textRight - textLeft;
   const warmth = Math.min(1, thermal.psu_heat_w / 75);
+  const ex = l.caseX + geo.psu.exhaust.x * l.scale;
+  const ey = l.caseY + geo.psu.exhaust.y * l.scale;
 
   ctx.save();
   const body = ctx.createLinearGradient(0, y, 0, y + h);
@@ -302,6 +305,18 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   if (projected) ctx.setLineDash([3, 3]);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  if (thermal.psu_heat_w > 0) {
+    const intake = front ? { x: x + w, y: y + h * 0.36 }
+      : intakeFace === 'bottom' ? { x: x + w * 0.3, y: y + h } : { x: cx, y: cy };
+    const bend = front ? { x: ex, y: intake.y }
+      : { x: intake.x, y: y + h * (intakeFace === 'side' ? 0.12 : 0.54) };
+
+    ctx.save();
+    ctx.clip();
+    drawPsuInternalAirflow(ctx, intake, bend, { x: ex, y: ey }, h, elapsed, warmth);
+    ctx.restore();
+  }
 
   // Cyan intake: draw the grille face-on or edge-on depending on the mounting.
   ctx.strokeStyle = COL.intake;
@@ -337,8 +352,6 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   if (intakeFace === 'bottom') drawChevron(ctx, x + w * 0.3, y + h + 5, 0, -1, 5, COL.intake, 0.9);
 
   // The PSU has one intake fan; the outlet is a separate, passive exhaust grille.
-  const ex = l.caseX + geo.psu.exhaust.x * l.scale;
-  const ey = l.caseY + geo.psu.exhaust.y * l.scale;
   const span = Math.min(front ? w : h, 34) * 0.28;
   ctx.strokeStyle = `rgba(251,146,60,${0.46 + warmth * 0.45})`;
   ctx.beginPath();
@@ -1193,6 +1206,35 @@ function drawParticleStreak(
   ctx.stroke();
 }
 
+/** Project the flow inside the PSU enclosure; heat enters the case model only at the outlet. */
+function drawPsuInternalAirflow(
+  ctx: CanvasRenderingContext2D,
+  intake: Point,
+  bend: Point,
+  exhaust: Point,
+  height: number,
+  elapsed: number,
+  warmth: number,
+): void {
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  const phase = elapsed * (0.72 + warmth * 0.44);
+  const count = Math.ceil(5 + warmth * 4);
+  const spread = Math.min(16, height * 0.22);
+  for (let i = 0; i < count; i++) {
+    const t = (phase + i * 0.618) % 1;
+    const tail = Math.max(0, t - 0.12);
+    const lane = ((i * 0.37) % 1 - 0.5) * spread;
+    const headBlend = 2 * t * (1 - t);
+    const tailBlend = 2 * tail * (1 - tail);
+    const x = (1 - t) ** 2 * intake.x + headBlend * (bend.x + lane) + t ** 2 * exhaust.x;
+    const y = (1 - t) ** 2 * intake.y + headBlend * (bend.y - lane) + t ** 2 * exhaust.y;
+    const px = (1 - tail) ** 2 * intake.x + tailBlend * (bend.x + lane) + tail ** 2 * exhaust.x;
+    const py = (1 - tail) ** 2 * intake.y + tailBlend * (bend.y - lane) + tail ** 2 * exhaust.y;
+    drawParticleStreak(ctx, x, y, px, py, 0.08 + (0.58 + warmth * 0.23) * t, 1.25 + warmth * 0.35);
+  }
+}
+
 function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: AirflowSimulation, scene: RenderScene): void {
   // Clipped to the canvas backdrop by the caller so tracers can also be seen in the exterior CFD halo.
   ctx.save();
@@ -1841,7 +1883,7 @@ export function drawScene(
 
   // Glass-top bar, fan labels, highlights, badges
   drawGlassTop(ctx, l, scene);
-  drawPsu(ctx, l, scene);
+  drawPsu(ctx, l, scene, sim.elapsed);
   for (const vis of geo.fans) {
     const fc = fcById.get(vis.id);
     if (fc) drawFanLabels(ctx, l, scene, vis, fc);
