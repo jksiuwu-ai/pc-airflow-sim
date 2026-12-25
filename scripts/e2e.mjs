@@ -128,11 +128,11 @@ let text = await bodyText();
 check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬器'));
 check('default telemetry shows CPU 55°C / GPU 62°C / 26°C air', text.includes('55°C') && text.includes('62°C') && text.includes('26°C'));
 const hudDefault = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
-check('canvas centre HUD exposes CPU 55°C / GPU 62°C on the default build', hudDefault === 'CPU 55°C · GPU 62°C', hudDefault);
+check('canvas top HUD exposes CPU 55°C / GPU 62°C on the default build', hudDefault === 'CPU 55°C · GPU 62°C', hudDefault);
 await clickButtonByText('滿載', false);
 const hudStress = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
 check(
-  'centre HUD temperatures update live when the load changes to stress',
+  'top HUD temperatures update live when the load changes to stress',
   /^CPU \d+°C · GPU \d+°C$/.test(hudStress) && hudStress !== hudDefault && (await getHashParam('load')) === 'stress',
   hudStress,
 );
