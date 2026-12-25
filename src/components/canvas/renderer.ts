@@ -25,9 +25,15 @@ export interface CanvasLayout {
   scale: number;
 }
 
-export const CANVAS_PAD = 10;
-/** Band above the case reserved for the CPU/GPU temperature HUD. */
-export const CANVAS_TOP_BAND = 54;
+/** Left / right / bottom margin around the case: room for external exhaust-recirculation arcs. */
+export const CANVAS_PAD = 22;
+/** Top offset of the CPU/GPU temperature HUD inside the top band. */
+export const CANVAS_HUD_TOP = 10;
+/**
+ * Canvas top → case top: the CPU/GPU HUD sits at CANVAS_HUD_TOP..+41px and the remaining gap
+ * above the case is used by the external exhaust-recirculation arcs (visual hint only).
+ */
+export const CANVAS_TOP_BAND = 92;
 
 export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout {
   const width = Math.max(120, cssW);
@@ -35,9 +41,9 @@ export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout 
   const caseH = caseW / aspect;
   return {
     cssW: width,
-    cssH: caseH + CANVAS_PAD * 2 + CANVAS_TOP_BAND,
+    cssH: caseH + CANVAS_TOP_BAND + CANVAS_PAD,
     caseX: CANVAS_PAD,
-    caseY: CANVAS_PAD + CANVAS_TOP_BAND,
+    caseY: CANVAS_TOP_BAND,
     caseW,
     caseH,
     scale: caseH,
@@ -1247,8 +1253,8 @@ export function tempHudLayout(l: CanvasLayout, cpuEntryW: number, gpuEntryW: num
   const w = cellW * 2;
   const h = Math.round(fontPx * 2.15);
   const cx = l.caseX + l.caseW / 2;
-  const cy = CANVAS_PAD + CANVAS_TOP_BAND / 2;
-  return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy, fontPx, padX, dividerGap, cellW };
+  const cy = CANVAS_HUD_TOP + h / 2;
+  return { x: cx - w / 2, y: CANVAS_HUD_TOP, w, h, cx, cy, fontPx, padX, dividerGap, cellW };
 }
 
 function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
@@ -1389,6 +1395,149 @@ function drawRadiatorDragHints(ctx: CanvasRenderingContext2D, l: CanvasLayout, s
     font: `600 10.5px ${FONT_SANS}`,
     h: 21,
   });
+}
+
+// ---------------------------------------------------------------------------
+// External exhaust recirculation arrows (visual hint only — numbers come from the thermal model)
+// ---------------------------------------------------------------------------
+
+interface VentAnchor {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+}
+
+function ventAnchor(l: CanvasLayout, vis: FanVisual): VentAnchor {
+  const cx = l.caseX + vis.cx * l.scale;
+  const cy = l.caseY + vis.cy * l.scale;
+  const rx = vis.rx * l.scale;
+  const ry = vis.ry * l.scale;
+  if (vis.zone === 'top') return { x: cx, y: cy - ry, nx: 0, ny: -1 };
+  if (vis.zone === 'bottom') return { x: cx, y: cy + ry, nx: 0, ny: 1 };
+  if (vis.zone === 'rear') return { x: cx - rx, y: cy, nx: -1, ny: 0 };
+  return { x: cx + rx, y: cy, nx: 1, ny: 0 }; // front / side / angled vents exit toward +x
+}
+
+/**
+ * Draws animated dashed loops outside the case from each strong exhaust vent to the nearby intake
+ * vent that breathes it back in (thermal.exhaust_recirc_pairs). Pure overlay: it never changes any
+ * simulated value.
+ */
+function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, nowMs: number): void {
+  const pairs = scene.thermal.exhaust_recirc_pairs.filter((p) => p.intake_rise_c >= 0.15).slice(0, 3);
+  if (pairs.length === 0) return;
+  const dashShift = -((nowMs / 26) % 12);
+  const margin = CANVAS_PAD - 6;
+
+  for (const pair of pairs) {
+    const ex = scene.geo.fans.find((f) => f.id === pair.exhaust_slot_id);
+    const im = scene.geo.fans.find((f) => f.id === pair.intake_slot_id);
+    if (!ex || !im) continue;
+    const a = ventAnchor(l, ex);
+    const b = ventAnchor(l, im);
+    const strength = Math.min(1, Math.max(0.25, pair.intake_rise_c / 2.2));
+    const color = pair.intake_rise_c >= 2.5 ? '#f87171' : '#fb923c';
+    const alpha = 0.45 + 0.47 * strength;
+    const lineWidth = 1.5 + 1.3 * strength;
+    let apex = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let labelAboveCase = false;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.shadowColor = pair.intake_rise_c >= 2.5 ? 'rgba(248,113,113,0.5)' : 'rgba(251,146,60,0.5)';
+    ctx.shadowBlur = 8;
+    ctx.globalAlpha = alpha;
+
+    if (ex.zone === im.zone) {
+      // Same-panel loop: cubic Bezier bulging outward from the panel edge.
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const bulge = 12 + Math.min(8, dist * 0.035);
+      const c1 = { x: a.x + a.nx * bulge + dx * 0.14, y: a.y + a.ny * bulge + dy * 0.14 };
+      const c2 = { x: b.x + b.nx * bulge - dx * 0.14, y: b.y + b.ny * bulge - dy * 0.14 };
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, b.x, b.y);
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = dashShift;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      apex = {
+        x: 0.125 * a.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * b.x,
+        y: 0.125 * a.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * b.y,
+      };
+      labelAboveCase = ex.zone === 'top';
+    } else {
+      // Corner loop: route around the shared outside corner of the two panels with a rounded bend.
+      const rightSide = ex.zone === 'front' || im.zone === 'front';
+      const topSide = ex.zone === 'top' || im.zone === 'top';
+      const corner = {
+        x: l.caseX + (rightSide ? l.caseW : 0) + (rightSide ? margin : -margin),
+        y: l.caseY + (topSide ? 0 : l.caseH) + (topSide ? -margin : margin),
+      };
+      const towardCorner = (from: VentAnchor, d: number): { x: number; y: number } => {
+        const vx = corner.x - from.x;
+        const vy = corner.y - from.y;
+        const len = Math.hypot(vx, vy) || 1;
+        return { x: corner.x - (vx / len) * d, y: corner.y - (vy / len) * d };
+      };
+      const r = 13;
+      const k1 = towardCorner(a, r);
+      const k2 = towardCorner(b, r);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(k1.x, k1.y);
+      ctx.quadraticCurveTo(corner.x, corner.y, k2.x, k2.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = dashShift;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      apex = { x: corner.x, y: corner.y };
+      labelAboveCase = topSide;
+    }
+
+    // Arrowhead at the intake vent, pointing back into the case (towards the intake fan).
+    const inx = -b.nx;
+    const iny = -b.ny;
+    const tip = { x: b.x + inx * 3, y: b.y + iny * 3 };
+    const base = { x: b.x - inx * 4, y: b.y - iny * 4 };
+    const hw = 4.2 + strength * 1.7;
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(base.x - iny * hw, base.y + inx * hw);
+    ctx.lineTo(base.x + iny * hw, base.y - inx * hw);
+    ctx.closePath();
+    ctx.fill();
+    // Small puff dot at the exhaust outlet.
+    ctx.beginPath();
+    ctx.arc(a.x + a.nx * 2, a.y + a.ny * 2, 2 + strength, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Temperature label for loops that run in the gap above the case (below the HUD).
+    if (labelAboveCase) {
+      const label = translate(scene.locale, 'canvas.recircArc', { delta: pair.intake_rise_c.toFixed(1) });
+      const pillH = 17;
+      const pillY = Math.max(CANVAS_HUD_TOP + 43, apex.y - 13 - pillH / 2);
+      drawPill(ctx, Math.min(l.caseX + l.caseW - 36, Math.max(l.caseX + 36, apex.x)), pillY, label, {
+        align: 'center',
+        bg: 'rgba(40,16,4,0.92)',
+        border: 'rgba(251,146,60,0.65)',
+        color: '#fed7aa',
+        font: `700 10px ${FONT_SANS}`,
+        padX: 6,
+        h: pillH,
+      });
+    }
+    ctx.restore();
+  }
 }
 
 function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
@@ -1540,5 +1689,6 @@ export function drawScene(
   }
   drawFanHighlights(ctx, l, geo, scene.selectedFanId, hovered);
   drawRadiatorDragHints(ctx, l, scene);
+  drawExhaustRecircArrows(ctx, l, scene, nowMs);
   drawBadges(ctx, l, scene);
 }

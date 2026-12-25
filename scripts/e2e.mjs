@@ -98,7 +98,7 @@ async function canvasPoint(sx, sy, aspect) {
     (x, y, asp) => {
       const c = document.querySelector('canvas');
       const r = c.getBoundingClientRect();
-      const pad = 10;
+      const pad = 22;
       const caseW = r.width - pad * 2;
       const scale = caseW / asp;
       const caseH = caseW / asp;
@@ -1539,13 +1539,47 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
   );
   await recircPage.evaluate(() => window.scrollTo(0, 0));
   await sleep(150);
+
+  // Visual overlay: legend pill in the toolbar + dashed orange loops drawn in the gap above the case.
+  const scanOverlay = () =>
+    recircPage.evaluate(() => {
+      const pill = document.querySelector('[data-canvas-recirc]');
+      const c = document.querySelector('canvas');
+      const ctx = c?.getContext('2d');
+      if (!c || !ctx) return { pill: pill ? 'present' : '', orange: -1, band: [0, 0] };
+      const rect = c.getBoundingClientRect();
+      const dpr = rect.width > 0 ? c.width / rect.width : 1;
+      const cssW = c.width / dpr;
+      const cssH = c.height / dpr;
+      const pad = 22;
+      const caseH = (cssW - pad * 2) / (447.5 / 446.4);
+      const caseY = cssH - pad - caseH;
+      const y0 = Math.round(54 * dpr);
+      const y1 = Math.round((caseY - 2) * dpr);
+      const img = ctx.getImageData(0, y0, c.width, Math.max(1, y1 - y0)).data;
+      let orange = 0;
+      for (let i = 0; i < img.length; i += 4) {
+        const r = img[i];
+        const g = img[i + 1];
+        const b = img[i + 2];
+        const a = img[i + 3];
+        if (a > 140 && r > 200 && g > 80 && g < 200 && b < 150 && r - b > 70) orange++;
+      }
+      return { pill: pill ? (pill.textContent || '').replace(/\s+/g, ' ').trim() : '', orange, band: [y0, y1] };
+    });
+  const overlay1 = await scanOverlay();
+  check(
+    'canvas overlay: toolbar legend shows “熱風回吸 +1.9°C” and dashed orange recirculation loops are drawn in the gap above the case',
+    /熱風回吸 \+1\.9°C|Exhaust recirc \+1\.9°C/.test(overlay1.pill || '') && overlay1.orange > 60,
+    JSON.stringify({ pill: overlay1.pill, orange: overlay1.orange, band: overlay1.band }),
+  );
   await recircPage.screenshot({ path: path.join(OUT, 'recirc-active.png') });
   // Click top_1 on the canvas (intake → exhaust): the recirculation pair disappears.
   const clickPt = await recircPage.evaluate(
     (sx, sy, asp) => {
       const c = document.querySelector('canvas');
       const r = c.getBoundingClientRect();
-      const pad = 10;
+      const pad = 22;
       const caseW = r.width - pad * 2;
       const scale = caseW / asp;
       const caseY = r.height - pad - caseW / asp;
@@ -1566,6 +1600,12 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
       r2.top1 === 'e65' &&
       /無|None/.test(r2.text),
     JSON.stringify({ rise: r2.rise, level: r2.level, top1: r2.top1 }),
+  );
+  const overlay2 = await scanOverlay();
+  check(
+    'flipping the intake to exhaust also clears the canvas overlay: legend pill gone and no orange loop pixels remain above the case',
+    overlay2.pill === '' && overlay2.orange === 0,
+    JSON.stringify(overlay2),
   );
   await recircPage.close();
 }

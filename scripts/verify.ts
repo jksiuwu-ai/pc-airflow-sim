@@ -61,7 +61,7 @@ import { generateSite } from './content/generate';
 import { stripHtml, type HubKind } from './content/html';
 import { GUIDES } from './content/guides';
 import { evaluateRadiatorMounts } from '../src/engine/compatibility';
-import { CANVAS_PAD, computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
+import { CANVAS_HUD_TOP, CANVAS_PAD, computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
 import { HOME_EXPLORE } from '../src/content/homeExplore';
 import { SAVED_CONFIG_KEY, clearSavedConfig, readSavedConfig, writeSavedConfig } from '../src/utils/savedConfig';
 
@@ -2182,18 +2182,19 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     return { l, hud: tempHudLayout(l, 130, 130, 19) };
   });
   check(
-    'CPU/GPU temperature HUD sits ABOVE the case: horizontally centred over it, fully inside the top band and clear of the case rectangle at desktop & mobile widths',
+    'CPU/GPU temperature HUD sits ABOVE the case (top band, y = CANVAS_HUD_TOP) with ≥ 30 px gap below it for external recirculation arrows; margins (CANVAS_PAD = 22) leave room for the loops at desktop & mobile widths',
     hudLayouts.every(
       ({ l, hud }) =>
         Math.abs(hud.cx - (l.caseX + l.caseW / 2)) < 1e-9 &&
         hud.x === hud.cx - hud.w / 2 &&
+        hud.y === CANVAS_HUD_TOP &&
         hud.y === hud.cy - hud.h / 2 &&
         hud.w === hud.cellW * 2 &&
         hud.x >= l.caseX &&
         hud.x + hud.w <= l.caseX + l.caseW &&
-        hud.y >= 0 &&
-        hud.y + hud.h <= l.caseY - 2 &&
+        hud.y + hud.h <= l.caseY - 30 &&
         hud.cy < l.caseY &&
+        CANVAS_PAD >= 20 &&
         l.cssH === l.caseY + l.caseH + CANVAS_PAD,
     ),
     hudLayouts.map(({ l, hud }) => `hud ${Math.round(hud.y)}–${Math.round(hud.y + hud.h)} / case top ${Math.round(l.caseY)}`).join(' · '),
@@ -2458,6 +2459,9 @@ section('26. Home UX: auto-saved visitor build, privacy disclosure & intro/fan c
     'fans.detailsHide',
     'aio.speedHint',
     'footer.autosave',
+    'canvas.recircBadge',
+    'canvas.recircArc',
+    'canvas.recircHint',
   ];
   check(
     'new home-UX copy exists in both en & zh-HK (intro popup button/title, master fan bar, fine-tune toggle, auto-save footer note)',

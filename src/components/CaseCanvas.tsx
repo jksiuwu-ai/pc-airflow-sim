@@ -20,7 +20,7 @@ import { CfdClient, type CfdStatus } from '../engine/cfd/cfdClient';
 import { track } from '../utils/analytics';
 import { computeCanvasLayout, drawScene } from './canvas/renderer';
 import type { RenderScene } from './canvas/renderer';
-import { fanLabel, translate } from '../i18n/translations';
+import { fanLabel, formatNumber, translate } from '../i18n/translations';
 
 export interface CaseCanvasProps {
   canvasRef?: RefObject<HTMLCanvasElement | null>;
@@ -415,6 +415,8 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const masterValue =
     masterSpeeds.length > 0 ? Math.round(masterSpeeds.reduce((sum, v) => sum + v, 0) / masterSpeeds.length) : 0;
   const masterMixed = masterSpeeds.length > 1 && Math.max(...masterSpeeds) - Math.min(...masterSpeeds) > 0.5;
+  // Legend pill that explains the dashed external recirculation loops drawn on the canvas.
+  const recircOverlayActive = thermal.exhaust_recirc_pairs.some((p) => p.intake_rise_c >= 0.15);
 
   return (
     <section className="panel overflow-hidden">
@@ -493,6 +495,21 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             <VectorIcon />
             {t('canvas.vectors')}
           </button>
+          {recircOverlayActive && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-md border border-orange-400/35 bg-orange-400/10 px-2 py-1 font-mono text-[10px] font-semibold text-orange-200"
+              title={t('canvas.recircHint')}
+              data-canvas-recirc={thermal.exhaust_recirc_rise_c.toFixed(2)}
+            >
+              <svg viewBox="0 0 20 20" className="h-3 w-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4.5 12.5A6.5 6.5 0 0 1 16 7" />
+                <path d="M13.2 4.6 16.2 7l-3.2 1.6" />
+                <path d="M15.5 7.5A6.5 6.5 0 0 1 4 13" />
+                <path d="M6.8 15.4 3.8 13l3.2-1.6" />
+              </svg>
+              {t('canvas.recircBadge', { delta: formatNumber(thermal.exhaust_recirc_rise_c, 1) })}
+            </span>
+          )}
           <span className="flex-1" />
           <button type="button" className="tool-btn" onClick={onResetFans}>
             <ResetIcon />
