@@ -129,7 +129,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
           heading: 'The short version',
           paragraphs: [
             'There is no account, no sign-up and no backend server. Your build configuration is auto-saved in this browser and encoded in the URL hash of the page; it is only shared with someone if you send them the share link.',
-            'We do not sell personal data, and the site ships with no advertising cookies or cross-site trackers.',
+            'We do not sell personal data. This site itself sets no advertising cookies or cross-site trackers; affiliate links open amazon.com, which is governed by Amazon’s own privacy policy.',
           ],
         },
         {
@@ -156,7 +156,8 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: 'Advertising & affiliate links',
           paragraphs: [
-            'This version ships with no third-party ads and no affiliate links enabled. When the operator enables Google AdSense or affiliate links, a consent banner asks for your permission before any advertising cookies or device identifiers are set; declining keeps ads off. Affiliate links are always labelled as sponsored. Where required by law (for example in the EEA, UK or Switzerland), an approved consent management platform will be used before personalised ads are served.',
+            'Some purchase links on this site are Amazon Associates affiliate links, clearly labelled as sponsored (for example in the “Shop the selected parts” card and the footer disclosure). If you click one and buy something, Amazon pays the operator a commission at no extra cost to you; these links never change the simulation numbers, diagnostics or advisor rankings. Clicking an affiliate link takes you to amazon.com, a third-party site with its own privacy policy and cookies — this site itself does not set advertising cookies or track you across sites.',
+            'Google AdSense is not active by default. If the operator enables it, a consent banner will ask for your permission before any advertising cookies or device identifiers are set, and declining keeps ads off. Where required by law (for example in the EEA, UK or Switzerland), an approved consent management platform will be used before personalised ads are served.',
           ],
         },
         {
@@ -179,7 +180,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
           heading: '簡短版',
           paragraphs: [
             '呢個網站冇帳戶、冇註冊、冇後端伺服器。你嘅砌機配置會自動儲存喺你部裝置嘅瀏覽器，亦會編碼喺網址 `#` 後面嘅 hash 入面；只有你主動傳送分享連結，對方先會睇到。',
-            '我哋唔會出售個人資料，網站亦冇廣告 cookie 或跨站追蹤器。',
+            '我哋唔會出售個人資料。本網站本身唔會設定廣告 cookie 或跨站追蹤器；聯盟連結會帶你去 amazon.com，受 Amazon 自己嘅私隱政策規管。',
           ],
         },
         {
@@ -206,7 +207,8 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: '廣告與聯盟連結',
           paragraphs: [
-            '目前版本預設冇啟用第三方廣告或聯盟連結。當營運者啟用 Google AdSense 或聯盟連結時，會先以同意聲明（consent banner）取得你嘅同意，先至設定廣告 cookie 或裝置識別碼；拒絕就唔會顯示廣告。聯盟連結一定清楚標示為贊助。喺法律要求嘅地區（例如歐洲經濟區、英國或瑞士），會使用獲認可嘅同意管理平台（CMP）先至顯示個人化廣告。',
+            '網站部分購買連結（例如右欄「所選硬件選購」卡同頁尾披露）係 Amazon Associates 聯盟連結，會清楚標示為贊助。如果你經連結購買，Amazon 會支付佣金畀營運者，你唔需要額外付費；呢啲連結唔會影響模擬數字、診斷或顧問排名。撳聯盟連結會帶你去 amazon.com（第三方網站，受 Amazon 自己嘅私隱政策同 cookie 規管）；本網站本身唔會設定廣告 cookie 或跨站追蹤你。',
+            'Google AdSense 預設並未啟用。當營運者啟用時，會先以同意聲明（consent banner）取得你嘅同意，先至設定廣告 cookie 或裝置識別碼；拒絕就唔會顯示廣告。喺法律要求嘅地區（例如歐洲經濟區、英國或瑞士），會使用獲認可嘅同意管理平台（CMP）先至顯示個人化廣告。',
           ],
         },
         {
@@ -262,7 +264,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: 'Advertising & affiliate disclosure',
           paragraphs: [
-            'Sponsored placements and affiliate links may be shown in clearly labelled slots. If you buy through an affiliate link, the operator may earn a commission at no extra cost to you; it never affects rankings or model results. Advertising will always be clearly marked and kept separate from the simulator canvas.',
+            'Sponsored placements and affiliate links are shown only in clearly labelled slots. Some purchase links are Amazon Associates links. As an Amazon Associate I earn from qualifying purchases, at no extra cost to you. The operator may also earn a commission through other affiliate links. Commissions never affect simulation numbers, advisor rankings or model results, and advertising is always clearly marked and kept separate from the simulator canvas. Prices, availability and product details on amazon.com are set by Amazon and may change at any time; verify specifications there before buying.',
           ],
         },
         {
@@ -311,7 +313,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: '廣告與聯盟連結披露',
           paragraphs: [
-            '贊助內容同聯盟連結只會出現喺有清晰標示嘅位置。如果你經聯盟連結購買，營運者可能會獲得佣金，你唔需要額外付費；佣金唔會影響顧問建議嘅排名或模型結果。廣告會清楚標明，並同模擬器畫布保持距離。',
+            '贊助內容同聯盟連結只會出現喺有清晰標示嘅位置。部分購買連結係 Amazon Associates 聯盟連結：作為 Amazon Associate，我哋會從合資格購買中賺取佣金，你唔需要額外付費。營運者亦可能透過其他聯盟連結賺取佣金。佣金唔會影響模擬數字、顧問排名或模型結果；廣告會清楚標明，並同模擬器畫布保持距離。amazon.com 上嘅價錢、存貨同產品資料由 Amazon 決定，可能隨時變動；購買前請自行核對規格。',
           ],
         },
         {

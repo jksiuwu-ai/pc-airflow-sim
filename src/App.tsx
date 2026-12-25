@@ -36,6 +36,7 @@ import { INFO_PAGE_IDS, parseInfoPage, type InfoPageId } from './content/infoPag
 import { applyDocumentMeta } from './utils/seo';
 import { track } from './utils/analytics';
 import { isAdsenseConfigured } from './config/monetization';
+import { AMAZON_TRACKING_ID } from './config/hardwareOffers';
 import { clearAdsConsent, readAdsConsent, writeAdsConsent, type AdsConsent as AdsConsentValue } from './utils/consent';
 import { readSavedConfig, writeSavedConfig } from './utils/savedConfig';
 
@@ -668,6 +669,11 @@ export default function App() {
           <p className="mt-0.5 text-center text-[10px] text-slate-700" data-autosave-note>
             {t('footer.autosave')}
           </p>
+          {AMAZON_TRACKING_ID.trim().length > 0 && (
+            <p className="mt-0.5 text-center text-[10px] text-slate-700" data-affiliate-disclosure>
+              {t('footer.affiliate')}
+            </p>
+          )}
         </div>
       </footer>
 

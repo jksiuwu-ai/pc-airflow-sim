@@ -1210,7 +1210,8 @@ const money = await moneyPage.evaluate(() => {
     adsenseScripts: document.querySelectorAll('script[src*="googlesyndication"], script[src*="adsbygoogle"], script[src*="doubleclick"]').length,
     adContainers: document.querySelectorAll('[data-ad-slot]').length,
     affiliateCard: !!document.querySelector('[data-affiliate-card]'),
-    affiliateLinks: document.querySelectorAll('a[rel~="sponsored"]').length,
+    legacyAffiliateLinks: document.querySelectorAll('[data-affiliate-link]').length,
+    sponsoredLinks: document.querySelectorAll('a[rel~="sponsored"]').length,
     consentBanner: !!document.querySelector('[data-ads-consent]'),
     consentManage: !!document.querySelector('[data-consent-manage]'),
     thirdPartyAdRequests: performance
@@ -1238,17 +1239,17 @@ check(
   JSON.stringify({ lang: moneyLang, href: (money.houseHref || '').slice(0, 60), text: money.houseText.slice(0, 60) }),
 );
 check(
-  'default build makes zero ad/affiliate requests: no AdSense units/scripts, no affiliate card/links, no consent banner',
+  'default build makes zero ad / third-party requests: no AdSense units or scripts, no legacy affiliate card, no consent banner (selected-parts Amazon links are plain anchors and fetch nothing until clicked)',
   money.adsenseIns === 0 &&
     money.adsenseScripts === 0 &&
     money.adContainers === 0 &&
     !money.affiliateCard &&
-    money.affiliateLinks === 0 &&
+    money.legacyAffiliateLinks === 0 &&
     !money.consentBanner &&
     !money.consentManage &&
     money.thirdPartyAdRequests.length === 0 &&
     money.consentStored === null,
-  JSON.stringify({ ins: money.adsenseIns, scripts: money.adsenseScripts, affiliate: money.affiliateCard, consent: money.consentBanner, req: money.thirdPartyAdRequests.length, stored: money.consentStored }),
+  JSON.stringify({ ins: money.adsenseIns, scripts: money.adsenseScripts, affiliate: money.affiliateCard, consent: money.consentBanner, req: money.thirdPartyAdRequests.length, stored: money.consentStored, sponsored: money.sponsoredLinks }),
 );
 const houseClicked = await moneyPage.evaluate(() => {
   const a = document.querySelector('[data-house-ad]');
@@ -2048,6 +2049,203 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
     JSON.stringify({ mPaused, mResumed }),
   );
   await pauseMobile.close();
+}
+
+console.log('\n=== 20. Selected-parts purchase card (Amazon Associates links, right panel only) ===');
+{
+  const offersPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await gotoFreshDefault(offersPage);
+  await offersPage.waitForSelector('canvas');
+  // Force zh-HK (the pause test above may have left the stored locale in English).
+  await offersPage.evaluate(() => {
+    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === '繁體中文');
+    b?.click();
+  });
+  await sleep(500);
+
+  const readCard = () =>
+    offersPage.evaluate(() => {
+      const card = document.querySelector('[data-selected-parts-card]');
+      const links = card
+        ? [...card.querySelectorAll('a[data-buy-link]')].map((a) => ({
+            cat: a.getAttribute('data-buy-link'),
+            kind: a.getAttribute('data-buy-kind'),
+            id: a.getAttribute('data-buy-id'),
+            href: a.getAttribute('href') || '',
+            target: a.getAttribute('target') || '',
+            rel: a.getAttribute('rel') || '',
+            text: (a.textContent || '').replace(/\s+/g, ' ').trim(),
+          }))
+        : [];
+      return {
+        present: !!card,
+        inAside: !!card?.closest('aside'),
+        containsSelect: card ? !!card.querySelector('select') : false,
+        title: card?.querySelector('h2')?.textContent?.trim() || '',
+        text: card ? (card.textContent || '').replace(/\s+/g, ' ').trim() : '',
+        links,
+        footerDisclosure: (document.querySelector('[data-affiliate-disclosure]')?.textContent || '').trim(),
+      };
+    });
+
+  const card0 = await readCard();
+  check(
+    'right-hand “所選硬件選購” card renders inside the results aside only (not ConfigPanel): Sponsored badge, 4 links in order case → cooler → CPU → GPU with the default build ids',
+    card0.present &&
+      card0.inAside &&
+      !card0.containsSelect &&
+      card0.title === '所選硬件選購' &&
+      card0.text.includes('贊助') &&
+      card0.links.length === 4 &&
+      card0.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu' &&
+      card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080' &&
+      ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080'].every((n) => card0.text.includes(n)) &&
+      card0.links.every((l) => /選購/.test(l.text)),
+    JSON.stringify({ title: card0.title, ids: card0.links.map((l) => l.id), kinds: card0.links.map((l) => l.kind) }),
+  );
+
+  check(
+    'every link is a tagged Amazon https affiliate link (tag=pcairflowsim-20) opening in a new tab with rel="sponsored nofollow noopener noreferrer", labelled “經 amazon.com”',
+    card0.links.every(
+      (l) =>
+        l.href.startsWith('https://www.amazon.com/') &&
+        l.href.includes('tag=pcairflowsim-20') &&
+        l.target === '_blank' &&
+        ['sponsored', 'nofollow', 'noopener', 'noreferrer'].every((r) => l.rel.split(/\s+/).includes(r)),
+    ) &&
+      card0.links.every((l) => (l.kind === 'product' ? /^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]{10}\?tag=pcairflowsim-20$/.test(l.href) : /^https:\/\/www\.amazon\.com\/s\?k=.+&tag=pcairflowsim-20$/.test(l.href))) &&
+      (card0.text.match(/經 amazon\.com/g) || []).length === 4,
+    card0.links.map((l) => `${l.cat}:${l.kind}:${l.href.replace('https://www.amazon.com/', '')}`).join(' | '),
+  );
+
+  check(
+    'Amazon disclosure shown in the card and footer (zh-HK): “作為 Amazon Associate…合資格購買…” + “唔會影響模擬結果”',
+    card0.text.includes('作為 Amazon Associate') &&
+      card0.text.includes('合資格購買') &&
+      card0.text.includes('唔會影響模擬結果') &&
+      card0.footerDisclosure.includes('作為 Amazon Associate') &&
+      card0.footerDisclosure.includes('合資格購買'),
+    card0.footerDisclosure,
+  );
+  await offersPage.screenshot({ path: path.join(OUT, 'selected-parts-card-zh.png') });
+
+  // Changing hardware updates the matching row immediately (verified ASIN direct links).
+  await offersPage.select('#sel-case', 'antec_c5_argb');
+  await sleep(250);
+  await offersPage.select('#sel-cpu', 'intel_i9_14900k');
+  await sleep(250);
+  await offersPage.select('#sel-cooler', 'noctua_nh_d15_g2');
+  await sleep(350);
+  const card1 = await readCard();
+  const byCat = (c, card) => card.links.find((l) => l.cat === c) || {};
+  check(
+    'selecting different hardware updates the card immediately: Antec C5 ARGB → ASIN B0CWSV3JQR, i9-14900K → ASIN B0CGJDKLB8, NH-D15 G2 → ASIN B0D5B6MXJF (product links), GPU row unchanged',
+    byCat('case', card1).id === 'antec_c5_argb' &&
+      byCat('case', card1).kind === 'product' &&
+      byCat('case', card1).href === 'https://www.amazon.com/dp/B0CWSV3JQR?tag=pcairflowsim-20' &&
+      byCat('cpu', card1).id === 'intel_i9_14900k' &&
+      byCat('cpu', card1).href === 'https://www.amazon.com/dp/B0CGJDKLB8?tag=pcairflowsim-20' &&
+      byCat('cooler', card1).id === 'noctua_nh_d15_g2' &&
+      byCat('cooler', card1).href === 'https://www.amazon.com/dp/B0D5B6MXJF?tag=pcairflowsim-20' &&
+      byCat('gpu', card1).id === 'rtx_5080' &&
+      byCat('gpu', card1).href === 'https://www.amazon.com/dp/B0DYVCGVK4?tag=pcairflowsim-20' &&
+      card1.text.includes('Antec Constellation Series C5 ARGB ATX'),
+    JSON.stringify(card1.links.map((l) => `${l.cat}:${l.id}:${l.href.split('/').slice(-1)[0]}`)),
+  );
+
+  // Hybrid fallback: DeepCool AK400 has no verified ASIN → tagged Amazon search link for the model.
+  await offersPage.select('#sel-cooler', 'deepcool_ak400');
+  await sleep(350);
+  const card2 = await readCard();
+  const fallback = byCat('cooler', card2);
+  check(
+    'hybrid fallback: a model without a verified ASIN (DeepCool AK400) becomes a tagged Amazon search link (data-buy-kind="search", /s?k=DeepCool%20AK400&tag=pcairflowsim-20)',
+    fallback.kind === 'search' &&
+      fallback.id === 'deepcool_ak400' &&
+      fallback.href === 'https://www.amazon.com/s?k=DeepCool%20AK400&tag=pcairflowsim-20' &&
+      fallback.target === '_blank' &&
+      fallback.rel.includes('sponsored'),
+    JSON.stringify({ kind: fallback.kind, href: fallback.href }),
+  );
+
+  // Click tracking: buy_click event with category / id / kind / merchant; default action prevented so no navigation.
+  const clicked = await offersPage.evaluate(() => {
+    const a = document.querySelector('a[data-buy-link="case"]');
+    if (!a) return false;
+    a.addEventListener('click', (ev) => ev.preventDefault(), { once: true });
+    a.click();
+    return true;
+  });
+  await sleep(300);
+  const buyEvents = await offersPage.evaluate(() => (window.__pcAirflowEvents || []).filter((e) => e.event === 'buy_click'));
+  const lastBuy = buyEvents[buyEvents.length - 1];
+  check(
+    'clicking a purchase link records buy_click (category, hardware id, kind, merchant=amazon.com) without changing the simulation',
+    clicked &&
+      buyEvents.length === 1 &&
+      lastBuy?.props?.category === 'case' &&
+      lastBuy?.props?.id === 'antec_c5_argb' &&
+      lastBuy?.props?.kind === 'product' &&
+      lastBuy?.props?.merchant === 'amazon.com',
+    JSON.stringify(lastBuy?.props || null),
+  );
+
+  // English copy
+  await offersPage.evaluate(() => {
+    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === 'English');
+    b?.click();
+  });
+  await sleep(500);
+  const cardEn = await readCard();
+  check(
+    'English copy: “Shop the selected parts”, Sponsored badge, “Buy ↗”, disclosure & footer include “As an Amazon Associate I earn from qualifying purchases”',
+    cardEn.title === 'Shop the selected parts' &&
+      cardEn.text.includes('Sponsored') &&
+      cardEn.links.length === 4 &&
+      cardEn.links.every((l) => l.text.includes('Buy ↗')) &&
+      cardEn.text.includes('As an Amazon Associate I earn from qualifying purchases') &&
+      cardEn.footerDisclosure.includes('As an Amazon Associate I earn from qualifying purchases'),
+    JSON.stringify({ title: cardEn.title, footer: cardEn.footerDisclosure }),
+  );
+  await offersPage.close();
+
+  // Mobile 390px: card visible in the Live Results tab, fits the viewport, all links tagged.
+  const offersMobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await gotoFreshDefault(offersMobile);
+  await offersMobile.waitForSelector('canvas');
+  await sleep(600);
+  await offersMobile.evaluate(() => {
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    tabs[1]?.click();
+  });
+  await sleep(500);
+  const mobileCard = await offersMobile.evaluate(() => {
+    const card = document.querySelector('[data-selected-parts-card]');
+    const r = card?.getBoundingClientRect();
+    const links = card ? [...card.querySelectorAll('a[data-buy-link]')] : [];
+    return {
+      visible: !!card && card.offsetParent !== null && (r?.height || 0) > 100,
+      width: Math.round(r?.width || 0),
+      left: Math.round(r?.left || 0),
+      right: Math.round(r?.right || 0),
+      vw: window.innerWidth,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      count: links.length,
+      allTagged: links.length === 4 && links.every((a) => (a.getAttribute('href') || '').includes('tag=pcairflowsim-20')),
+    };
+  });
+  check(
+    'mobile 390px: the selected-parts card is visible in the results tab, 4 tagged links, fits inside the viewport with no horizontal overflow',
+    mobileCard.visible &&
+      mobileCard.count === 4 &&
+      mobileCard.allTagged &&
+      mobileCard.left >= 0 &&
+      mobileCard.right <= mobileCard.vw &&
+      mobileCard.overflow === 0,
+    JSON.stringify(mobileCard),
+  );
+  await offersMobile.screenshot({ path: path.join(OUT, 'selected-parts-card-mobile.png') });
+  await offersMobile.close();
 }
 
 console.log('\n=== Errors collected ===');

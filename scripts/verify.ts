@@ -57,6 +57,15 @@ import {
   sponsorshipMailto,
 } from '../src/config/monetization';
 import { ADS_CONSENT_KEY, clearAdsConsent, readAdsConsent, writeAdsConsent } from '../src/utils/consent';
+import {
+  AMAZON_MARKETPLACE,
+  AMAZON_MERCHANT,
+  AMAZON_TRACKING_ID,
+  HARDWARE_OFFERS,
+  buildSelectedBuildOffers,
+  buildSelectedPartOffer,
+  type HardwareOfferCategory,
+} from '../src/config/hardwareOffers';
 import { loadAdsenseScript, requestAdsenseFill, resetAdsenseLoaderForTests } from '../src/utils/ads';
 import { generateSite } from './content/generate';
 import { stripHtml, type HubKind } from './content/html';
@@ -2773,6 +2782,192 @@ section('27. Pause simulation: top-centre button, deferred CFD work & zero-work 
       linked,
     );
   }
+}
+
+section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN + search fallback)');
+{
+  check(
+    'Amazon tracking config: tracking ID pcairflowsim-20, marketplace www.amazon.com, merchant label amazon.com',
+    AMAZON_TRACKING_ID === 'pcairflowsim-20' && AMAZON_MARKETPLACE === 'www.amazon.com' && AMAZON_MERCHANT === 'amazon.com',
+    `${AMAZON_TRACKING_ID} · ${AMAZON_MARKETPLACE}`,
+  );
+
+  // ---- URL builder: valid ASIN → product page; missing / invalid ASIN → tagged search fallback; empty tag → off ----
+  const customOffers: Record<HardwareOfferCategory, Record<string, { asin?: string }>> = {
+    case: { good_case: { asin: 'B0DKFMSMYK' }, short_asin: { asin: 'B0DK' }, blank_asin: { asin: '   ' } },
+    cooler: {},
+    cpu: {},
+    gpu: {},
+  };
+  const asinOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers });
+  const shortOffer = buildSelectedPartOffer('case', 'short_asin', 'Test Case Short', { offers: customOffers });
+  const missingOffer = buildSelectedPartOffer('case', 'unknown_case', 'Test Case & Cooler', { offers: customOffers });
+  const blankOffer = buildSelectedPartOffer('case', 'blank_asin', 'Test Case Blank', { offers: customOffers });
+  const offOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers, trackingId: '' });
+  const badTagOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers, trackingId: 'bad tag!' });
+  const blankNameOffer = buildSelectedPartOffer('case', 'good_case', '   ', { offers: customOffers });
+  const customTagOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers, trackingId: 'othertag-20' });
+  check(
+    'link builder: verified ASIN → https://www.amazon.com/dp/<ASIN>?tag=…; missing / invalid ASIN → tagged /s?k=<encoded name> fallback; empty / invalid tracking ID or blank name → null; custom tag honoured',
+    asinOffer?.kind === 'product' &&
+      asinOffer.url === 'https://www.amazon.com/dp/B0DKFMSMYK?tag=pcairflowsim-20' &&
+      asinOffer.asin === 'B0DKFMSMYK' &&
+      asinOffer.merchant === 'amazon.com' &&
+      shortOffer?.kind === 'search' &&
+      shortOffer.url === 'https://www.amazon.com/s?k=Test%20Case%20Short&tag=pcairflowsim-20' &&
+      !('asin' in shortOffer) &&
+      missingOffer?.kind === 'search' &&
+      missingOffer.url === 'https://www.amazon.com/s?k=Test%20Case%20%26%20Cooler&tag=pcairflowsim-20' &&
+      blankOffer?.kind === 'search' &&
+      offOffer === null &&
+      badTagOffer === null &&
+      blankNameOffer === null &&
+      customTagOffer?.url === 'https://www.amazon.com/dp/B0DKFMSMYK?tag=othertag-20',
+    `product=${asinOffer?.url} · search=${missingOffer?.url}`,
+  );
+
+  // ---- Every hardware item in all four categories resolves to a valid, tagged Amazon https link ----
+  const itemLists: Record<HardwareOfferCategory, Array<{ id: string; name: string }>> = {
+    case: hardwareData.cases,
+    cooler: hardwareData.coolers,
+    cpu: hardwareData.cpus,
+    gpu: hardwareData.gpus,
+  };
+  let totalItems = 0;
+  let productLinks = 0;
+  let searchLinks = 0;
+  const badItems: string[] = [];
+  for (const category of ['case', 'cooler', 'cpu', 'gpu'] as HardwareOfferCategory[]) {
+    for (const item of itemLists[category]) {
+      totalItems++;
+      const offer = buildSelectedPartOffer(category, item.id, item.name);
+      if (!offer) {
+        badItems.push(`${category}:${item.id}:null`);
+        continue;
+      }
+      const okHttps = offer.url.startsWith('https://www.amazon.com/') && offer.url.includes('tag=pcairflowsim-20') && offer.merchant === 'amazon.com';
+      if (offer.kind === 'product') {
+        productLinks++;
+        if (!okHttps || !/^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]{10}\?tag=pcairflowsim-20$/.test(offer.url)) badItems.push(`${category}:${item.id}:product`);
+      } else {
+        searchLinks++;
+        const expected = `https://www.amazon.com/s?k=${encodeURIComponent(item.name)}&tag=pcairflowsim-20`;
+        if (!okHttps || offer.url !== expected) badItems.push(`${category}:${item.id}:search`);
+      }
+    }
+  }
+  check(
+    'all 80 hardware items (20 cases / 20 coolers / 20 CPUs / 20 GPUs) resolve to valid tagged Amazon https links: verified ASIN product pages where available, tagged search fallback otherwise (both kinds present)',
+    totalItems === 80 && productLinks > 0 && searchLinks > 0 && badItems.length === 0,
+    `${productLinks} product (ASIN) + ${searchLinks} search fallback · ${badItems.slice(0, 4).join(',') || 'no bad links'}`,
+  );
+
+  // ---- Mapping hygiene: keys exist in the hardware DB, ASINs are 10 valid chars, no duplicates ----
+  const knownIds: Record<HardwareOfferCategory, Set<string>> = {
+    case: new Set(hardwareData.cases.map((x) => x.id)),
+    cooler: new Set(hardwareData.coolers.map((x) => x.id)),
+    cpu: new Set(hardwareData.cpus.map((x) => x.id)),
+    gpu: new Set(hardwareData.gpus.map((x) => x.id)),
+  };
+  const mapProblems: string[] = [];
+  const seenAsins = new Map<string, string>();
+  for (const category of ['case', 'cooler', 'cpu', 'gpu'] as HardwareOfferCategory[]) {
+    for (const [id, entry] of Object.entries(HARDWARE_OFFERS[category] ?? {})) {
+      if (!knownIds[category].has(id)) mapProblems.push(`unknown ${category}:${id}`);
+      const asin = (entry?.asin ?? '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{10}$/.test(asin)) {
+        mapProblems.push(`bad asin ${category}:${id}`);
+      } else if (seenAsins.has(asin)) {
+        mapProblems.push(`dup asin ${asin} (${seenAsins.get(asin)} & ${category}:${id})`);
+      } else {
+        seenAsins.set(asin, `${category}:${id}`);
+      }
+    }
+  }
+  check(
+    'HARDWARE_OFFERS mapping hygiene: every key is a real hardware id, every ASIN is 10 alphanumerics and no ASIN is reused across items',
+    mapProblems.length === 0,
+    mapProblems.slice(0, 4).join(', ') || `${seenAsins.size} unique ASINs`,
+  );
+
+  // ---- Default build → exactly 4 offers in display order (case, cooler, CPU, GPU) ----
+  const defaultBuild = resolveBuild(data, defaultCfg);
+  const buildOffers = buildSelectedBuildOffers([
+    { category: 'case', id: defaultBuild.pcCase.id, name: defaultBuild.pcCase.name },
+    { category: 'cooler', id: defaultBuild.cooler.id, name: defaultBuild.cooler.name },
+    { category: 'cpu', id: defaultBuild.cpu.id, name: defaultBuild.cpu.name },
+    { category: 'gpu', id: defaultBuild.gpu.id, name: defaultBuild.gpu.name },
+  ]);
+  check(
+    'default build yields 4 selected-part offers in order (case → cooler → CPU → GPU), each on amazon.com with tag=pcairflowsim-20',
+    buildOffers.length === 4 &&
+      buildOffers.map((o) => o.category).join(',') === 'case,cooler,cpu,gpu' &&
+      buildOffers[0].hardwareId === defaultBuild.pcCase.id &&
+      buildOffers[1].hardwareId === defaultBuild.cooler.id &&
+      buildOffers[2].hardwareId === defaultBuild.cpu.id &&
+      buildOffers[3].hardwareId === defaultBuild.gpu.id &&
+      buildOffers.every((o) => o.url.startsWith('https://www.amazon.com/') && o.url.includes('tag=pcairflowsim-20')),
+    buildOffers.map((o) => `${o.category}:${o.kind}`).join(' · '),
+  );
+
+  // ---- Disclosure copy + legal pages mention Amazon Associates (both languages) ----
+  const buyKeys = [
+    'buy.title',
+    'buy.badge',
+    'buy.cta',
+    'buy.cat.case',
+    'buy.cat.cooler',
+    'buy.cat.cpu',
+    'buy.cat.gpu',
+    'buy.productTitle',
+    'buy.searchTitle',
+    'buy.disclosure',
+    'footer.affiliate',
+  ];
+  const privacyAll = JSON.stringify(INFO_PAGES.privacy);
+  const termsAll = JSON.stringify(INFO_PAGES.terms);
+  check(
+    'Amazon disclosure: buy.* + footer.affiliate copy exists in both languages; card + footer include the Amazon Associates statement; privacy policy & terms mention Amazon Associates / amazon.com in both languages',
+    buyKeys.every(
+      (k) =>
+        typeof translations.en[k] === 'string' &&
+        translations.en[k].trim().length > 0 &&
+        typeof translations['zh-HK'][k] === 'string' &&
+        translations['zh-HK'][k].trim().length > 0,
+    ) &&
+      translations.en['buy.disclosure'].includes('As an Amazon Associate I earn from qualifying purchases') &&
+      translations.en['footer.affiliate'].includes('As an Amazon Associate I earn from qualifying purchases') &&
+      translations['zh-HK']['buy.disclosure'].includes('作為 Amazon Associate') &&
+      translations['zh-HK']['footer.affiliate'].includes('作為 Amazon Associate') &&
+      (privacyAll.match(/Amazon Associates/g) ?? []).length >= 2 &&
+      privacyAll.includes('amazon.com') &&
+      (termsAll.match(/Amazon Associates/g) ?? []).length >= 2 &&
+      termsAll.includes('As an Amazon Associate I earn from qualifying purchases') &&
+      termsAll.includes('作為 Amazon Associate'),
+    `en: ${translations.en['footer.affiliate']}`,
+  );
+
+  // ---- Wiring audit: right-panel card, link rel/target, click tracking, footer disclosure ----
+  const resultSrc = readFileSync(resolve(process.cwd(), 'src/components/ResultPanel.tsx'), 'utf8');
+  const configSrc = readFileSync(resolve(process.cwd(), 'src/components/ConfigPanel.tsx'), 'utf8');
+  const appSrc = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const wiringOk =
+    resultSrc.includes('data-selected-parts-card') &&
+    resultSrc.includes('data-buy-link={offer.category}') &&
+    resultSrc.includes('data-buy-kind={offer.kind}') &&
+    resultSrc.includes('data-buy-id={offer.hardwareId}') &&
+    resultSrc.includes('rel="sponsored nofollow noopener noreferrer"') &&
+    resultSrc.includes('target="_blank"') &&
+    resultSrc.includes("track('buy_click'") &&
+    resultSrc.includes("t('buy.disclosure')") &&
+    !configSrc.includes('data-selected-parts-card') &&
+    !configSrc.includes('data-buy-link') &&
+    appSrc.includes('data-affiliate-disclosure') &&
+    appSrc.includes("t('footer.affiliate')");
+  check(
+    'selected-parts card wiring: right-hand ResultPanel card with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement (not rendered in ConfigPanel)',
+    wiringOk,
+  );
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

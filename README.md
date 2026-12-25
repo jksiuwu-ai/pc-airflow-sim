@@ -24,8 +24,8 @@ npm run build      # tsc -b && vite build && tsx scripts/content/build.ts → di
 npm run content    # 只重跑內容頁生成器（需先有 vite build 嘅 dist/）
 npm run preview    # 預覽 dist/（http://localhost:4173）
 npm run typecheck  # 只跑 TypeScript 檢查
-npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX＋暫停模擬驗證腳本（302 項 assertion，無需瀏覽器）
-npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（178 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
+npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX＋暫停模擬＋Amazon 選購卡驗證腳本（309 項 assertion，無需瀏覽器）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（186 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
 ```
 
 ## 目錄結構
@@ -35,7 +35,8 @@ src/
   data/                 # 4 個硬件 JSON + index.ts（載入、驗證、查表）
   types/hardware.ts     # JSON schema、模擬狀態（SimConfig）、模擬結果型別
   config/site.ts        # 上線設定：SITE_URL、CONTACT_EMAIL、OG 路徑、CF analytics token／endpoint
-  config/monetization.ts # 賺錢位開關：affiliate 連結、AdSense client／slot IDs、頁尾 house banner 開關（預設全部 OFF）
+  config/monetization.ts # 賺錢位開關：舊 affiliate 3 格卡、AdSense client／slot IDs、頁尾 house banner 開關（預設全部 OFF）
+  config/hardwareOffers.ts # 右欄「所選硬件選購」Amazon Associates 連結：追蹤 ID pcairflowsim-20 + 67 個核實 ASIN（其餘 13 個自動退回帶 tag 搜尋連結）
   content/infoPages.ts  # 關於／私隱政策／免責聲明／聯絡 雙語內容 + ?page= 解析
   content/homeExplore.ts # 介紹彈窗雙語內容（統計、硬件資料庫、6 篇指南、4 條 FAQ）
   en/index.html         # 英文模擬器首頁 HTML entry（同一個 SPA bundle；English head／canonical /en/）
@@ -286,7 +287,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 - **內部連結網**：header 導覽（指南／機箱／散熱器／CPU／GPU）＋footer 4 欄（探索、熱門指南、網站資訊）＋硬件頁互相連結（case ↔ gpu／cooler）＋相關指南卡＋麵包屑；全站 10,000+ 條站內連結，verify 會逐條檢查冇死 link。
 - **Sitemap**：`dist/sitemap.xml` 由生成器重寫，列出全部 **188 個 URL**（2 個模擬器首頁 `/`、`/en/` + 186 靜態內容頁，中英各一），每個 `<url>` 附 3 條 `<xhtml:link rel="alternate">`（zh-HK／en／x-default）；`robots.txt` 指向 sitemap。`lastmod` 用 build 日期（指南用文章更新日期規則）。
 - **建置流程**：`npm run build` = `tsc -b` → `vite build`（產生 `dist/index.html` 同 `dist/en/index.html` 兩個 SPA 首頁）→ `tsx scripts/content/build.ts`（寫入 186 個內容頁、覆寫 Vite 產生嘅基本 sitemap）。`npm run dev` 只服務 SPA；要睇內容頁請 `npm run build && npm run preview`（或 `npm run content` 重跑生成器）。
-- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 3 項首頁檢查：`/` 與 `/en/` 都係 SPA 入口、`en/index.html` 英文 head／canonical／hreflang／JSON-LD；186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1 個 h1／CSS／JSON-LD 全部正確；176 item+guide 頁標題與描述各自唯一；全站 10,082 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 188 URL × 3 alternates；robots；生成器輸出可重現；HomeExplore 雙語 4 條 FAQ／6 篇指南與 `guides.ts` 同步；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`；主控 bar／介紹彈窗新文案雙語齊全。E2E（該輪新增 19 項，當時共 167 項；最新共 178 項，見下表）：§1 溫顯 HUD 數值＋負載切換即時更新；§2 語言切換同步 `/` ↔ `/en/`；§5 逐把調整預設收起；§6b 畫布點擊冷排風扇切換方向、選取面板方向按鈕、與左側控制同步；§6b2 grab cursor、拖動冷排 top→bottom→side→top、中間放手取消、mount 按鈕同步；§6b3 主控 bar（混合平均 69%、一次過設定全部 80%、單獨調一把變混合 79%）；§14 英文 canonical 移到 `/en/`；§16 首頁右上角「介紹」彈窗（隱藏但喺 DOM、打開顯示 5 hub／6 指南／4 FAQ、鎖滾動＋focus、Esc／× 關閉）；§17 排風回吸卡＋診斷 → 點 `top_1` 改出風後清零；§17 畫布 overlay：toolbar「熱風回吸 +1.9°C」legend pill＋HUD 下方橙色虛線迴圈像素（472 粒）→ 改出風後 pill 消失、橙色像素 0；§18 自動儲存（每次改動寫入 localStorage、新頁無 hash 還原、reload 保持、share `#v=1` 優先並覆寫、損壞 JSON／未知 ID 回退預設）；§16 `/en/` 同 `/` 都係模擬器首頁＋HomeExplore（4 hub／6 指南／4 FAQ）、英文 case CTA → `/en/#v=1…` 解碼正確機箱、guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 CTA、GPU hub 20 張卡、390px 無橫向溢出（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過）。
+- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 3 項首頁檢查：`/` 與 `/en/` 都係 SPA 入口、`en/index.html` 英文 head／canonical／hreflang／JSON-LD；186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1 個 h1／CSS／JSON-LD 全部正確；176 item+guide 頁標題與描述各自唯一；全站 10,082 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 188 URL × 3 alternates；robots；生成器輸出可重現；HomeExplore 雙語 4 條 FAQ／6 篇指南與 `guides.ts` 同步；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`；主控 bar／介紹彈窗新文案雙語齊全。E2E（該輪新增 19 項，當時共 167 項；最新共 186 項，見下表）：§1 溫顯 HUD 數值＋負載切換即時更新；§2 語言切換同步 `/` ↔ `/en/`；§5 逐把調整預設收起；§6b 畫布點擊冷排風扇切換方向、選取面板方向按鈕、與左側控制同步；§6b2 grab cursor、拖動冷排 top→bottom→side→top、中間放手取消、mount 按鈕同步；§6b3 主控 bar（混合平均 69%、一次過設定全部 80%、單獨調一把變混合 79%）；§14 英文 canonical 移到 `/en/`；§16 首頁右上角「介紹」彈窗（隱藏但喺 DOM、打開顯示 5 hub／6 指南／4 FAQ、鎖滾動＋focus、Esc／× 關閉）；§17 排風回吸卡＋診斷 → 點 `top_1` 改出風後清零；§17 畫布 overlay：toolbar「熱風回吸 +1.9°C」legend pill＋HUD 下方橙色虛線迴圈像素（472 粒）→ 改出風後 pill 消失、橙色像素 0；§18 自動儲存（每次改動寫入 localStorage、新頁無 hash 還原、reload 保持、share `#v=1` 優先並覆寫、損壞 JSON／未知 ID 回退預設）；§16 `/en/` 同 `/` 都係模擬器首頁＋HomeExplore（4 hub／6 指南／4 FAQ）、英文 case CTA → `/en/#v=1…` 解碼正確機箱、guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 CTA、GPU hub 20 張卡、390px 無橫向溢出（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過）。
 
 **相容性規則**
 
@@ -345,7 +346,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
 | 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.015、外圈水庫頂部熱通量 0.014）令無風扇機箱內部平均 θ 比開風扇高 25%；風扇方向、玻璃頂封閉頂部通風口（0 頂部 vent）、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、per-cell 熱量與解像度無關（總熱量 ∝ 內部 rows²）全部通過；20 機箱 case+halo mask 全數有效 |
 | CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、166 粒升溫（> 0.25）、249/250 有位移；headless Chrome：WebGPU `180×180` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `92×92` 自動後備，切換機箱自動重啟，無 console error |
-| 上線包（Launch package） | verify 302 項 assertion（上線包 +22：雙語資訊頁、私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁另檢 `/` 與 `/en/` 嘅 hreflang、`en/index.html` 英文 head／canonical／JSON-LD／noscript）；E2E 178 項（語言切換即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
+| 上線包（Launch package） | verify 309 項 assertion（上線包 +22：雙語資訊頁、私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁另檢 `/` 與 `/en/` 嘅 hreflang、`en/index.html` 英文 head／canonical／JSON-LD／noscript）；E2E 186 項（語言切換即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
 | 賺錢位（Monetization） | verify §23（14 項）：預設 ads／affiliate 全 OFF（`resolveAdPlacement`：footer → house、result → none）、affiliate URL 只接受 https＋merchant 自動推導、AdSense ID 格式驗證、consent gate（只有設定＋同意先 render AdSense）、`mailto` house banner、consent localStorage round-trip、AdSense loader 注入一次＋`adsbygoogle` queue、無 window/document 安全 no-op、翻譯 keys、私隱政策提及 `pc-airflow-consent-ads`＋AdSense／CMP、`ads.txt` 有效 DIRECT google.com 行＋與 `ADSENSE_CLIENT` 一致（現時 `pub-9393102477320524`，審查中所以 client 未開）、CF beacon 只在正式 host 載入（localhost 跳過）；E2E §15：頁尾 house banner 顯示＋mailto、預設零 AdSense／affiliate 請求／無 consent banner、點擊記錄 `ad_inquiry_click`；另以臨時測試設定（affiliate 3 格＋假 AdSense ID + stubbed script）實測：consent banner → 拒絕（0 請求）→ 重設 → 允許（載入 1 次 script、footer＋result 兩個廣告位、`affiliate_click`、reload 保持選擇）|
 | 內容引擎（Content engine） | verify §24（16 項）：186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1×h1／content.css／JSON-LD；176 item+guide 頁標題與描述各自唯一；10,082 條站內連結 0 死 link；無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數（EN ≥ 3000／ZH ≥ 1200 字元）／FAQ／JSON-LD／CTA；sitemap 188 URL（2 首頁＋186 內容頁）× 3 hreflang alternates；robots；生成可重現；E2E §16：guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 clearances＋FAQ＋CTA 載入正確機箱、英文 case 頁 CTA → `/en/#v=1…` 開英文模擬器＋英文 explore links、GPU hub 20 張卡、390px 無溢出；線上全數通過 |
 | 首頁模擬器與畫布體驗（Home & canvas UX） | `/` 與 `/en/` 都直接載入模擬器（兩個 Vite HTML entry 共用同一 SPA bundle；`en/index.html` 有 English head／canonical `/en/`）；語言切換同步 `/` ↔ `/en/`，`?lang=` 仍可 override；`HomeExplore` 探索內容（4 hub／6 指南／4 FAQ × 2 語言，連結同 `guides.ts` 同步；最初放喺首頁下方，現已改為右上角「介紹」彈窗，見下兩行）；水冷排風扇方向可調（畫布點擊切換、選取面板方向掣、左側「冷排風扇方向」三處同步，hash 即時反映 `aio=top.i/x`）；CPU／GPU 溫度 HUD（`data-temps`，桌面／手機自適應；位置見下一行）；verify 新增 6 項（§22 3 項＋§24 3 項）、E2E 新增 10 項（§1／§2／§6b／§14／§16），本地 preview 同線上全數通過 |
@@ -354,6 +355,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 畫布外部回吸箭嘴（Canvas recirculation overlay） | 純視覺提示、唔改任何數值模型：`drawExhaustRecircArrows()` 按 `thermal.exhaust_recirc_pairs`（`intake_rise_c ≥ 0.15°C`，最多 3 對）喺機箱外畫動態橙色虛線迴圈＋入風箭嘴（≥2.5°C 轉紅）：同面板向外凸 Bezier、跨面板（頂↔前／後、底↔前／後）沿機箱外角圓角折線；頂部／頂角附「回吸 +X°C」pill；toolbar 加「熱風回吸 +X°C」legend pill（`data-canvas-recirc`）。畫布邊距 `CANVAS_PAD = 22`、`CANVAS_HUD_TOP = 10`、`CANVAS_TOP_BAND = 92`（HUD 下方 41px 空隙）；E2E §17 新增 2 項（active 時 legend pill＋HUD 下方橙色像素 >60；改出風後 pill 消失＋橙色像素 = 0），當時共 167 項；verify 295 項（HUD 檢查更新為留 30px 以上空隙＋`CANVAS_HUD_TOP`、`CANVAS_PAD ≥ 20`）；本地 preview 同線上全數通過 |
 | CFD 外部空氣 halo（CFD exterior halo） | CFD 計算域由「只計機箱內」擴展到機箱四周各 12% 高度嘅外部空氣 halo（`CFD_EXT_MARGIN = 0.12`），仍然**純視覺**、唔改任何 thermal 數字／診斷／顧問結果：最外圈 grid ring 全部係開放 ambient 水庫；機箱牆 1-cell solid ring，只喺風扇槽位開 fluid vent 通道（`mask.vent`）；風扇強制延伸至風口通道＋向外 3 格 exterior jet／suction（`CFD_VENT_JET_DEPTH = 3`、`CFD_VENT_JET_K_SCALE = 0.55`）；移除舊入風局部冷卻（`cool[] = 0`），入風扇清涼空氣嚟自外部 ambient 水庫，所以附近排風羽流會被吸返入機箱；熱源只限機箱內部；`heatPerWatt = 0.08 × (interiorRows/144)²` 令每格熱量同解像度無關；WebGPU 180 total rows（O11 180×180 = 32,400 格）、CPU Worker 92 total rows（O11 92×92 = 8,464 格，~2.6–2.8 ms/step）；`CfdBounds` 傳入 snapshot／`FlowField`，`sampleFlow`／`sampleHeat`／`isSolidAt`／粒子邊界全部 bounds-aware，CFD 模式下粒子唔再喺排風口即時 respawn，可以飛出機箱再被吸返；renderer 熱力圖／向量／粒子改為 clip 喺 canvas 圓角（唔再 clip 喺機箱框），外部格用 gamma 提升＋邊緣淡出畫出稀釋羽流；verify §21 更新（case+halo mask、外圈水庫、vent 兩側、外部羽流、`top_1` 入風 vs 熄／出風嘅向內熱通量、bounds-aware `isSolidAt`、20 機箱 case+halo mask，當時共 298 項）；E2E §13 新增 2 項（HUD 與機箱之間空隙有暖色外部羽流像素、熄熱力圖後塌陷）＋更新 rows 至 180／92（當時共 169 項）；README、`how-the-simulator-works` 指南、`homeExplore`、`cfd.title` tooltip 雙語更新；本地 preview 同線上全數通過 |
 | 暫停模擬按鈕（Pause / resume simulation） | 頁面上方中間新增「暫停模擬」／「Pause simulation」pill 掣（`[data-pause-toggle]`、`aria-pressed`、`data-paused`）：桌面版絕對置中於 header（≥1024px 精準置中；header 右側 action 按鈕喺 lg–2xl 改為 icon-only＋tooltip 以騰出空間，≥1536px 顯示全文；已量度 1024–1600px 中英文都無重疊、標題唔截斷），手機版係 header 內自己一行置中；暫停時變琥珀色「繼續模擬」／「Resume simulation」＋play icon。**真正停止資源消耗**：`CfdClient.setPaused(true)` 取消 WebGPU RAF tick（無 step、無 readback）、通知 CPU Worker `pause`（清 timer、保留 solver 狀態）、暫停中嘅 `setScene` 會延後到 resume 才重建；`CaseCanvas` 嘅 60 fps RAF loop 暫停時完全唔 schedule（無 `sim.step`、無 redraw），並喺畫布中間顯示「已暫停模擬」overlay（`[data-canvas-paused]`）；暫停期間改配置只會畫一幀靜態 cross-section（HUD／硬件即時更新）但唔會推進模擬，繼續時才重建 CFD 場景；resume 無縫接續（WebGPU 重開 tick／Worker `resume` 續跑）；`sim_pause` analytics 事件。verify §27 新增 4 項（共 302：雙語 pause copy、`CfdClient` defer/resume、模擬 `self` 嘅 `CfdWorker` pause/resume/stop 真正零 snapshot、wiring audit）；E2E §19 新增 9 項（共 178：桌面置中＋label、暫停狀態＋overlay＋event、canvas 像素不變＋CFD steps 凍結、暫停中改配置單幀重繪、resume 重建 Antec C5 場景＋動畫恢復、英文文案、手機 390px 置中無溢出＋點擊暫停／繼續）；本地 preview 同線上全數通過 |
+| 所選硬件選購卡（Amazon Associates selected-parts card） | 右欄 `ResultPanel` 新增「所選硬件選購」／「Shop the selected parts」卡（`[data-selected-parts-card]`，只出現喺右欄、唔加喺左邊 ConfigPanel；舊 3 格 affiliate 卡保持 OFF）：跟住目前揀選嘅 **機箱／散熱器／CPU／顯示卡** 即時更新 4 行連結；每行 `[data-buy-link]`＋`[data-buy-kind="product|search"]`＋`[data-buy-id]`、`target="_blank"`、`rel="sponsored nofollow noopener noreferrer"`、顯示「經 amazon.com」同「選購 ↗」／「Buy ↗」，點擊記錄 `buy_click`（category、id、kind、merchant），完全唔影響 thermal 數字／診斷／顧問。設定集中喺 `src/config/hardwareOffers.ts`：`AMAZON_TRACKING_ID = 'pcairflowsim-20'`、`AMAZON_MARKETPLACE = 'www.amazon.com'`、`HARDWARE_OFFERS`（**67 個核實 Amazon.com ASIN** 直連 `/dp/<ASIN>?tag=pcairflowsim-20`；其餘 **13 個** 冇對應官方 listing 嘅型號自動退回 `/s?k=<型號名>&tag=pcairflowsim-20` 帶 tag 搜尋連結；ASIN 經 amazon.com 美國區搜尋結果核對，ASIN 無效自動 fallback；tracking ID 空＝卡隱藏）。合規：卡內披露句＋頁尾 `[data-affiliate-disclosure]` 寫明「作為 Amazon Associate，我哋會從合資格購買中賺取佣金…」／“As an Amazon Associate I earn from qualifying purchases.”；私隱政策＋免責聲明更新（Amazon Associates、amazon.com 第三方網站、AdSense 仍預設 OFF）；唔顯示價錢／庫存。verify §28 新增 7 項（共 309：tracking config、URL builder 直連／fallback／停用／自訂 tag、80 件硬件全部有有效 Amazon https 連結 67+13、mapping 無未知 ID／重複 ASIN、預設 build 4 行順序、披露句＋私隱／免責雙語、wiring audit）；E2E §20 新增 8 項（共 186：右欄卡＋預設 4 行、每條 link tag／rel／target、中英披露＋頁尾、換 Antec C5／i9-14900K／NH-D15 G2 即時更新 ASIN、DeepCool AK400 search fallback、buy_click 事件、英文文案、手機 390px 結果 tab 顯示無溢出），並更新 §15「零 ad request／零舊 affiliate 卡」檢查（新卡連結唔會喺載入時發出任何請求）；本地 preview 同線上全數通過 |
 
 ## 上線與部署（Launch checklist）
 
@@ -393,16 +395,29 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 - **SEO／社交**：靜態雙語 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical）；JSON-LD；`robots.txt` + `sitemap.xml`；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 雙語內容。
 - **法務與信任頁**（雙語，`src/content/infoPages.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
-- **流量分析**（現已啟用 Cloudflare Web Analytics，cookieless；只量度 page views／visits／Core Web Vitals，唔會送出自訂事件）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`sim_pause`（paused: true／false）、`app_error`（預設只存喺 `window.__pcAirflowEvents` 及 `window.dataLayer`；要送去外部收集端需設定 `ANALYTICS_ENDPOINT`，或頁面本身有 GTM／GA4／Plausible／Umami）。設定方法：
+- **流量分析**（現已啟用 Cloudflare Web Analytics，cookieless；只量度 page views／visits／Core Web Vitals，唔會送出自訂事件）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`sim_pause`（paused: true／false）、`buy_click`（category、id、kind: product／search、merchant）、`app_error`（預設只存喺 `window.__pcAirflowEvents` 及 `window.dataLayer`；要送去外部收集端需設定 `ANALYTICS_ENDPOINT`，或頁面本身有 GTM／GA4／Plausible／Umami）。設定方法：
   - Cloudflare Web Analytics：已在 Cloudflare 後台為 `pc-airflow-sim-a7b.pages.dev` 建立 site 並將 beacon token 填入 `CF_BEACON_TOKEN`（`initAnalytics()` 動態載入 beacon，**只在 `SITE_URL` 嘅 hostname 先會載入**，localhost／preview 子網域唔會載入，避免 CORS 錯誤同測試污染）；後台數據通常幾分鐘內出現，headless 測試瀏覽可能被當作 bot 排除；
   - GTM／GA4（`window.dataLayer`）、Plausible（`window.plausible`）、Umami（`window.umami`）；
   - 自架收集端：設定 `ANALYTICS_ENDPOINT`，事件會以 `navigator.sendBeacon` POST JSON。
   - 最近 100 個事件亦存喺 `window.__pcAirflowEvents`（E2E 用）；analytics 任何錯誤都唔會影響模擬器。
 - **韌性與安全**：`ErrorBoundary` 雙語錯誤復原畫面（重新載入／重設為預設配置，記錄 `app_error`）；`_headers`（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`COOP`、資產快取；**刻意未加 CSP**，因為 WebGPU／WGSL 與日後可選嘅分析／廣告 script 需再調整，日後可另加 report-only CSP 測試）。
 
-### 5. 賺錢位（Monetization，`src/config/monetization.ts`）
+### 5. 賺錢位（Monetization，`src/config/monetization.ts`＋`src/config/hardwareOffers.ts`）
 
-**預設全部 OFF**：唔填任何嘢就唔會有 AdSense script、唔會有 affiliate 連結、唔會有 consent banner、唔會寫 `pc-airflow-consent-ads`。上線版本而家係咁：頁尾只顯示一個清楚標示「廣告」嘅 **house banner「贊助這個位置」**（`mailto:` 去 `CONTACT_EMAIL`，主旨已預填），右欄 affiliate 卡同 result 廣告位唔會 render。
+**而家上線狀態**：
+- **Amazon Associates「所選硬件選購」卡（已啟用）**：`src/config/hardwareOffers.ts` 嘅 `AMAZON_TRACKING_ID = 'pcairflowsim-20'` + `HARDWARE_OFFERS`（67 個核實 ASIN 直連 + 其餘 13 個自動退回帶 tag 搜尋連結，覆蓋全部 80 件硬件）。卡只出現喺右欄 `ResultPanel`，每次跟住已選嘅機箱／散熱器／CPU／顯示卡更新，卡內＋頁尾都有 Amazon 披露句；**唔會喺載入時發任何第三方請求**（純 `<a>` 連結，撳咗先開新分頁去 amazon.com）。要臨時停用：將 `AMAZON_TRACKING_ID` 設為 `''` 再 push，卡同頁尾披露會一齊消失。
+- **AdSense（未啟用）＋舊 `AFFILIATE_OFFERS` 3 格卡（未啟用）**：`monetization.ts` 全部維持 OFF，所以唔會有 AdSense script、唔會有 consent banner、唔會寫 `pc-airflow-consent-ads`；頁尾仍然顯示清楚標示「廣告」嘅 **house banner「贊助這個位置」**（`mailto:` 去 `CONTACT_EMAIL`），result 廣告位唔會 render。
+
+`hardwareOffers.ts` 設定：
+
+| 設定常數 | 用途 | 現時值 |
+| --- | --- | --- |
+| `AMAZON_MARKETPLACE` | Amazon 網域（https 連結同 merchant label 由佢砌） | `'www.amazon.com'` |
+| `AMAZON_TRACKING_ID` | Amazon Associates 追蹤 ID（公開，會出現喺每條 URL 嘅 `?tag=`）；空字串＝停用成張卡＋頁尾披露 | `'pcairflowsim-20'` |
+| `AMAZON_MERCHANT` | 卡面「經 {merchant}」顯示 | `'amazon.com'` |
+| `HARDWARE_OFFERS` | 每個 category（`case` / `cooler` / `cpu` / `gpu`）→ hardware id → `{ asin }`。有有效 10 位 ASIN → `https://www.amazon.com/dp/<ASIN>?tag=pcairflowsim-20`；冇／無效 → `https://www.amazon.com/s?k=<encodeURIComponent(硬件名)>&tag=pcairflowsim-20` | 67 個 ASIN、13 個 fallback（見檔內註解） |
+
+`monetization.ts` 設定（目前全 OFF）：
 
 | 設定常數 | 用途 | 點填 |
 | --- | --- | --- |
@@ -412,7 +427,8 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | `HOUSE_AD_ENABLED` | 冇 AdSense 單元顯示時，頁尾要唔要 house「贊助這個位置」banner | 預設 `true`；想完全冇商業元素可設 `false` |
 
 **行為**
-- **Affiliate 卡**（`ResultPanel`）：只會 render 有效 https 報價；`<a target="_blank" rel="sponsored nofollow noopener noreferrer">`、金色「贊助」badge、底部聯盟披露（「經連結購買我哋可能會獲得佣金，你唔需要額外付費…」）、每格顯示 `經 {merchant}`；點擊記錄 `affiliate_click`（`offer`、`merchant`、`case`、`load`）。唔會改模擬結果或顧問排名。
+- **所選硬件選購卡**（`ResultPanel` 右欄，`[data-selected-parts-card]`）：4 行（機箱／散熱器／處理器／顯示卡）跟住 `pcCase / cooler / cpu / gpu` 即時更新；每行係 `<a target="_blank" rel="sponsored nofollow noopener noreferrer" data-buy-link data-buy-kind="product|search" data-buy-id>`，右邊「選購 ↗」／「Buy ↗」、下面「經 amazon.com」，卡頭有「贊助」badge、卡底有 Amazon Associates 披露；點擊記錄 `buy_click`（category、id、kind、merchant）。連結唔會改任何 thermal 數字／診斷／顧問結果。
+- **舊 Affiliate 卡**（`ResultPanel`）：只會 render 有效 https 報價；`<a target="_blank" rel="sponsored nofollow noopener noreferrer">`、金色「贊助」badge、底部聯盟披露（「經連結購買我哋可能會獲得佣金，你唔需要額外付費…」）、每格顯示 `經 {merchant}`；點擊記錄 `affiliate_click`（`offer`、`merchant`、`case`、`load`）。唔會改模擬結果或顧問排名。
 - **AdSense**：`AdSlot` 只在 **有效設定（`ca-pub-…` + 數字 slot）＋ 訪客按「允許廣告」** 之後，先載入 `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=…`（一次）並 `adsbygoogle.push({})`；`footer` 渲染頁尾 banner 位（預留約 96px 高避免 CLS），`result` 渲染右欄底部廣告位。
 - **Consent**：當 `ADSENSE_CLIENT` + 任何 slot 設定好，首次到訪會彈 `AdsConsent` banner（[允許廣告]／[拒絕]／私隱政策連結）；選擇存 `localStorage['pc-airflow-consent-ads']`；頁尾多一個「廣告 cookie 設定」button 可清除選擇重新彈 banner。**拒絕 → 唔載入 AdSense、唔 render 廣告位**，頁尾 fallback 去 house banner。事件：`ads_consent`（`granted`／`denied`／`reset`）。
 - **House banner**：頁尾「廣告｜贊助這個位置…｜電郵查詢 →」= `<a data-house-ad href="mailto:CONTACT_EMAIL?subject=…">`，點擊記錄 `ad_inquiry_click`。
@@ -421,8 +437,8 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 1. 先有 AdSense 帳戶批核（需要足夠內容頁；見上面 SEO 建議）＋ 收款資料；AdSense 後台開好廣告單元後，把 publisher ID 同 slot ID 貼入 `monetization.ts`。
 2. **`public/ads.txt`**：已加咗 `google.com, pub-9393102477320524, DIRECT, f08c47fec0942fa0`（AdSense 審查中）。批核後只需將 `ADSENSE_CLIENT` 設為 `'ca-pub-9393102477320524'` + 貼入兩個 slot ID；`npm run verify` 會檢查 `ads.txt` 同 `ADSENSE_CLIENT` 一致。
 3. **EEA／英國／瑞士**：Google 要求認證 CMP（Google Funding Choices 或第三方 CMP）先可以顯示個人化廣告；呢度個 consent gate 只係基本開關，正式喺歐洲賣廣告前請接 Certified CMP（或先只接受非個人化廣告／地區設定）。
-4. 合規：affiliate 連結已 `rel="sponsored nofollow noopener noreferrer"` + 披露；香港《商品說明條例》下唔好寫未經證實嘅效能宣稱。
+4. 合規：所有 Amazon／affiliate 連結已 `rel="sponsored nofollow noopener noreferrer"` + 披露（卡內＋頁尾＋私隱政策＋免責聲明）；香港《商品說明條例》下唔好寫未經證實嘅效能宣稱。改動 `hardwareOffers.ts` 後要跑 `npm run verify`（§28 會檢查 ASIN 格式、無重複、80 件硬件全部有有效 https 連結、披露句齊全）。
 5. 修改廣告／聯盟設定後要 `git push`（Cloudflare 自動重新部署）先會生效。
-- **注意**：法務頁內容屬一般範本，唔構成法律意見；上線或商業化前（尤其加入廣告／聯盟連結後）請按你實際營運方式更新私隱政策、免責聲明同 `INFO_UPDATED_ISO`，並喺 EEA／英國等需要同意嘅地區加 cookie consent（AdSense 要求 Google 認證 CMP）。
+- **注意**：法務頁內容屬一般範本，唔構成法律意見；上線或商業化前（尤其加入廣告後）請按你實際營運方式更新私隱政策、免責聲明同 `INFO_UPDATED_ISO`，並喺 EEA／英國等需要同意嘅地區加 cookie consent（AdSense 要求 Google 認證 CMP）。
 
 > 數值為模型估算，僅供硬件配置比較與教學用途，並非實驗室測量結果。
