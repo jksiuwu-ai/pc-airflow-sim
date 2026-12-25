@@ -629,10 +629,20 @@ check(
   await hwPage.evaluate(() => !new URLSearchParams(location.hash.slice(1)).has('fan') && document.querySelector('#sel-fan')?.value === ''),
 );
 // PSU dropdown: 20 power supplies; picking a 94% Titanium unit lowers waste heat & writes psu= to the hash.
+await hwPage.$eval('canvas', (canvas) => {
+  const ctx = canvas.getContext('2d');
+  const fillText = ctx.fillText;
+  ctx.fillText = function (text, ...args) {
+    if (text.startsWith('廢熱 ')) canvas.dataset.testPsuHeatLabel = text;
+    return fillText.call(this, text, ...args);
+  };
+});
+await hwPage.waitForFunction(() => document.querySelector('canvas')?.dataset.testPsuHeatLabel);
 const beforePsu = await hwPage.evaluate(() => {
   const c = document.querySelector('[data-psu-heat]');
   return {
     heat: parseFloat(c?.getAttribute('data-psu-heat') || '0'),
+    label: document.querySelector('canvas')?.dataset.testPsuHeatLabel,
     id: c?.getAttribute('data-psu-id') || '',
     loadW: parseFloat(c?.getAttribute('data-psu-load-w') || '0'),
     hashHasPsu: new URLSearchParams(location.hash.slice(1)).has('psu'),
@@ -672,6 +682,7 @@ const afterPsu = await hwPage.evaluate(() => {
     pill: document.querySelector('[data-hw-btn="psu"]')?.getAttribute('data-hw-current') || '',
     pillText: (document.querySelector('[data-hw-btn="psu"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
     heat: parseFloat(c?.getAttribute('data-psu-heat') || '0'),
+    label: document.querySelector('canvas')?.dataset.testPsuHeatLabel,
     id: c?.getAttribute('data-psu-id') || '',
     loadW: parseFloat(c?.getAttribute('data-psu-load-w') || '0'),
     cardText: (c?.textContent || '').replace(/\s+/g, ' '),
@@ -704,6 +715,23 @@ check(
   }),
 );
 await hwPage.screenshot({ path: path.join(OUT, 'hw-psu-selected.png') });
+await hwPage.evaluate(() => [...document.querySelectorAll('aside button')].find((b) => b.querySelector('span')?.textContent === '待機').click());
+await sleep(400);
+const idlePsu = await hwPage.evaluate(() => ({
+  label: document.querySelector('canvas')?.dataset.testPsuHeatLabel,
+  description: document.querySelector('canvas')?.getAttribute('aria-description'),
+  heat: document.querySelector('[data-psu-heat]')?.getAttribute('data-psu-heat'),
+}));
+check(
+  'the drawn PSU waste-heat label matches the results and updates on PSU and load changes',
+  beforePsu.label === `廢熱 ${beforePsu.heat.toFixed(1)} W` &&
+    afterPsu.label === `廢熱 ${afterPsu.heat.toFixed(1)} W` &&
+    idlePsu.label === `廢熱 ${idlePsu.heat} W` &&
+    idlePsu.description === idlePsu.label &&
+    Number(idlePsu.heat) < afterPsu.heat,
+  JSON.stringify({ before: beforePsu.label, after: afterPsu.label, idle: idlePsu.label }),
+);
+await hwPage.evaluate(() => [...document.querySelectorAll('aside button')].find((b) => b.querySelector('span')?.textContent === '打機').click());
 // Back to the default PSU: psu= disappears from the hash.
 await hwPage.click('[data-hw-btn="psu"]');
 await sleep(180);

@@ -105,6 +105,7 @@ export const ja: Record<string, string> = {
   'canvas.aio': 'AIO',
   'canvas.recircBadge': '排気再循環 +{delta}°C',
   'canvas.recircArc': '再循環 +{delta}°C',
+  'canvas.psuHeat': '廃熱 {watts} W',
   'canvas.recircHint': 'ケース外の破線矢印は、温かい排気が近くの吸気ファンへ直接引き戻されている様子を示します（熱モデル推定・視覚ヒントのみ）。',
   'canvas.resetToast': 'ファンをこのケースの標準レイアウトに戻しました',
   'fans.title': 'ファンスロット',

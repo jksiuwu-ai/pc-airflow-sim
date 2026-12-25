@@ -74,6 +74,8 @@ export interface Geometry {
   mobo: Rect;
   shroudY: number | null;
   psuShroud: Rect | null;
+  /** Lower-case air that receives PSU waste heat, above the shroud when present. */
+  psuHeatRegion: Rect;
   gpu: GpuVisual;
   cooler: CoolerVisual;
   radiator: RadiatorVisual | null;
@@ -162,6 +164,7 @@ export function buildGeometry(
     shroudY != null
       ? { x: 0.006 * aspect, y: shroudY, w: aspect - 0.012 * aspect, h: 0.996 - shroudY }
       : null;
+  const psuHeatRegion: Rect = { x: aspect * 0.035, y: (shroudY ?? 0.9) - 0.115, w: aspect * 0.32, h: 0.115 };
 
   // ---- CPU socket + cooler -------------------------------------------------
   const socket: Point = { x: pcCase.layout.cpu_socket_xy.x * aspect, y: pcCase.layout.cpu_socket_xy.y };
@@ -253,6 +256,7 @@ export function buildGeometry(
     mobo,
     shroudY,
     psuShroud,
+    psuHeatRegion,
     gpu: gpuVisual,
     cooler: coolerVisual,
     radiator,

@@ -492,6 +492,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           onClick={handleClick}
           onContextMenu={handleContextMenu}
           aria-label={t('app.title')}
+          aria-description={t('canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) })}
           data-temps={`CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`}
           data-dragging-radiator={draggingRadiator ? '1' : undefined}
           data-drag-target={dragTargetZone ?? undefined}

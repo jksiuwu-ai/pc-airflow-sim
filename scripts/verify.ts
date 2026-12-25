@@ -1227,8 +1227,8 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
   check('GPU bracket side is more open than the fin stack (rear drag < center dragX)', mask.dragX[rearGk] < mask.dragX[gk], `${mask.dragX[rearGk].toFixed(3)} < ${mask.dragX[gk].toFixed(3)}`);
   let countedHeatCells = 0;
   for (let k = 0; k < mask.heat.length; k++) if (mask.heat[k] > 0) countedHeatCells++;
-  const expectedW = defScene.gpu.power_w[defaultCfg.load] * (1 - defScene.gpu.thermal_spec.rear_bracket_exhaust_ratio) + defScene.cpu.power_w[defaultCfg.load];
-  check('heat accounting: mask.heatCells matches scan and totalHeatInput = GPU air share + CPU power', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
+  const expectedW = defScene.gpu.power_w[defaultCfg.load] * (1 - defScene.gpu.thermal_spec.rear_bracket_exhaust_ratio) + defScene.cpu.power_w[defaultCfg.load] + defScene.thermal.psu_heat_w;
+  check('heat accounting: mask.heatCells matches scan and totalHeatInput = GPU air share + CPU power + PSU waste heat', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
 
   const fanVis = (id: string) => geo.fans.find((f) => f.id === id)!;
   const topVis = fanVis('top_2');
@@ -3416,6 +3416,35 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
       Math.abs(tStress.psu_load_pct - (525 / 850) * 100) < 1e-9,
     `idle ${tIdle.psu_heat_w.toFixed(1)} W · gaming ${tDef.psu_heat_w.toFixed(1)} W · stress ${tStress.psu_heat_w.toFixed(1)} W`,
   );
+
+  const psuHeatVisualized = [defaultCfg, changeCase(defaultCfg, data, 'fractal_design_north')].every((config) => {
+    const build = resolveBuild(data, config);
+    const thermal = computeThermal({ ...build, config });
+    const noPsuHeat = { ...thermal, psu_heat_w: 0 };
+    const { pcCase, cooler, gpu } = build;
+    const geo = buildGeometry(pcCase, cooler, gpu, config.aioZone, config.topGlass);
+    const mask = buildCfdMask(geo, thermal, pcCase, cooler, gpu, config, { rows: 64 });
+    const baseline = buildCfdMask(geo, noPsuHeat, pcCase, cooler, gpu, config, { rows: 64 });
+    const region = geo.psuHeatRegion;
+    const { xMin, xMax, yMin, yMax } = mask.bounds;
+    let addedHeat = 0;
+    for (let idx = 0; idx < mask.heat.length; idx++) {
+      const delta = mask.heat[idx] - baseline.heat[idx];
+      if (delta === 0) continue;
+      const x = xMin + ((idx % mask.cols + 0.5) / mask.cols) * (xMax - xMin);
+      const y = yMin + ((Math.floor(idx / mask.cols) + 0.5) / mask.rows) * (yMax - yMin);
+      if (delta < 0 || mask.solid[idx] || x < region.x || x > region.x + region.w || y < region.y || y > region.y + region.h) return false;
+      addedHeat += delta;
+    }
+    const heatPerWatt = CFD_HEAT_PER_WATT * (mask.rows / (yMax - yMin) / CFD_HEAT_REF_ROWS) ** 2;
+    const field = buildFlowField({ geo, thermal, pcCase, cooler, gpu, config });
+    const fallbackBaseline = buildFlowField({ geo, thermal: noPsuHeat, pcCase, cooler, gpu, config });
+    const cx = region.x + region.w / 2;
+    const cy = region.y + region.h / 2;
+    return Math.abs(addedHeat / heatPerWatt - thermal.psu_heat_w) < 1e-3 &&
+      sampleHeat(field, cx, cy) > sampleHeat(fallbackBaseline, cx, cy);
+  });
+  check('PSU waste heat reaches the CFD fluid cells and the fallback heat field, with and without a shroud', psuHeatVisualized);
 
   // ---- 30d. Overload diagnostic ----
   const lowPsu = getPsu('msi_mag_a750gl_pcie5')!;

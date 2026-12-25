@@ -105,6 +105,7 @@ export const ko: Record<string, string> = {
   'canvas.aio': 'AIO',
   'canvas.recircBadge': '배기 재순환 +{delta}°C',
   'canvas.recircArc': '재순환 +{delta}°C',
+  'canvas.psuHeat': '폐열 {watts} W',
   'canvas.recircHint': '케이스 밖 점선 화살표는 뜨거운 배기가 가까운 흡기 팬으로 곧바로 다시 빨려 들어가는 모습을 보여줍니다 (열 모델 추정 · 시각적 힌트 전용).',
   'canvas.resetToast': '팬을 이 케이스의 기본 레이아웃으로 초기화했습니다',
   'fans.title': '팬 슬롯',

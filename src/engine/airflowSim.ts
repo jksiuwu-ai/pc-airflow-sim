@@ -317,7 +317,7 @@ export function buildFlowField(input: SimModelInput): FlowField {
   // ---- 4. Heat field --------------------------------------------------------
   // Soft, diffusing heat sources: components release heat into the surrounding air
   // (halos / widening plumes), then a short 3×3 diffusion pass lets heat bleed
-  // sideways so the overlay shows warm air around CPU & GPU, not hard rectangles.
+  // sideways so the overlay shows warm air around the components, not hard rectangles.
   const gHeat = clamp(0.12 + powerNormGpu * 0.8, 0.12, 0.92);
   const gCx = gRect.x + gRect.w * 0.5;
   const gCy = gRect.y + gRect.h * 0.5;
@@ -423,6 +423,23 @@ export function buildFlowField(input: SimModelInput): FlowField {
           const w = Math.exp(-a / 0.3) * Math.exp(-(lat * lat) / (spanT * spanT));
           heat[j * cols + i] += cHeat * 0.78 * w;
         }
+      }
+    }
+  }
+
+  // PSU heat warms the lower chamber and fades as the plume rises away from it.
+  if (thermal.psu_heat_w > 0) {
+    const region = geo.psuHeatRegion;
+    const centerX = region.x + region.w / 2;
+    const centerY = region.y + region.h / 2;
+    const strength = Math.min(0.65, thermal.psu_heat_w / 145);
+    for (let j = 0; j < rows; j++) {
+      const py = (j + 0.5) * cellH;
+      if (py < region.y - 0.20 || py > region.y + region.h) continue;
+      const dy = (py - centerY) / region.h;
+      for (let i = 0; i < cols; i++) {
+        const dx = ((i + 0.5) * cellW - centerX) / (region.w * 0.55);
+        heat[j * cols + i] += strength * Math.exp(-(dx * dx + dy * dy));
       }
     }
   }

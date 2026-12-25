@@ -11,7 +11,7 @@ import type { CfdBounds, CfdMask } from './cfdTypes';
  *   - solid walls (1-cell case ring, PSU shroud, pump block) with vent openings at every fan slot;
  *   - outer grid ring = open ambient reservoir (still air at ambient temperature);
  *   - fan forcing regions (momentum) inside the fan slots + vent channels + a short exterior jet;
- *   - porous, heat-releasing GPU / air-cooler / radiator regions (interior only).
+ *   - heat-releasing GPU / air-cooler / radiator / PSU regions.
  *
  * Temperature units are "lattice temperature rise" — calibrated so typical gaming/stress builds
  * land inside the 0..1 visual heat scale (see CFD_HEAT_REF).
@@ -86,7 +86,6 @@ export function buildCfdMask(
   const dragY = new Float32Array(n);
   const heat = new Float32Array(n);
   const cool = new Float32Array(n);
-  let heatCells = 0;
   let totalHeatInput = 0;
 
   // Grid ↔ sim-space mapping (cell centres at index + 0.5).
@@ -291,7 +290,6 @@ export function buildCfdMask(
       const per = (gpuAirHeat * heatPerWatt) / cells.length;
       for (const idx of cells) {
         heat[idx] += per;
-        heatCells++;
       }
       totalHeatInput += gpuAirHeat;
     }
@@ -324,7 +322,6 @@ export function buildCfdMask(
       const per = (powerCpu * heatPerWatt) / cells.length;
       for (const idx of cells) {
         heat[idx] += per;
-        heatCells++;
       }
       totalHeatInput += powerCpu;
     }
@@ -356,7 +353,6 @@ export function buildCfdMask(
         const per = (powerCpu * heatPerWatt) / cells.length;
         for (const idx of cells) {
           heat[idx] += per;
-          heatCells++;
         }
         totalHeatInput += powerCpu;
       }
@@ -378,7 +374,6 @@ export function buildCfdMask(
         const per = (powerCpu * heatPerWatt) / cells.length;
         for (const idx of cells) {
           heat[idx] += per;
-          heatCells++;
         }
         totalHeatInput += powerCpu;
       }
@@ -386,9 +381,26 @@ export function buildCfdMask(
   }
 
   // -------------------------------------------------------------------------
-  // 6) Background drag on every fluid cell (interior + exterior; out-of-plane 3D momentum loss)
+  // 6) PSU waste heat enters the lower chamber, just above any solid shroud.
   // -------------------------------------------------------------------------
+  if (thermal.psu_heat_w > 0) {
+    const cells: number[] = [];
+    eachFluidCellInRange(rangeOfRect(geo.psuHeatRegion), (idx) => {
+      if (inInterior(idx % cols, Math.floor(idx / cols))) cells.push(idx);
+    });
+    if (cells.length > 0) {
+      const per = (thermal.psu_heat_w * heatPerWatt) / cells.length;
+      for (const idx of cells) heat[idx] += per;
+      totalHeatInput += thermal.psu_heat_w;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 7) Background drag on every fluid cell (interior + exterior; out-of-plane 3D momentum loss)
+  // -------------------------------------------------------------------------
+  let heatCells = 0;
   for (let idx = 0; idx < n; idx++) {
+    if (heat[idx] > 0) heatCells++;
     if (solid[idx]) continue;
     dragX[idx] += CFD_BG_DRAG;
     dragY[idx] += CFD_BG_DRAG;

@@ -13,7 +13,7 @@ import type {
 import type { FanVisual, Geometry, HitTarget, RadiatorTarget, Rect as SimRect } from '../../engine/geometry';
 import type { AirflowSimulation, FlowField } from '../../engine/airflowSim';
 import { fanFlowDirection, fieldBounds, heatColor, sampleFlow } from '../../engine/airflowSim';
-import { fanLabel, shortName, translate } from '../../i18n/translations';
+import { fanLabel, formatNumber, shortName, translate } from '../../i18n/translations';
 
 /** Layout of the canvas in CSS pixels. Sim-space → px: px = caseX + sx * scale. */
 export interface CanvasLayout {
@@ -278,25 +278,25 @@ function drawPsuShroud(ctx: CanvasRenderingContext2D, l: CanvasLayout, geo: Geom
 }
 
 function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
-  const { geo, locale, psu } = scene;
-  // Use the shroud when present. Otherwise project the unit above the bottom fan row.
-  // This schematic is a visual layer; it does not add a solid object to the airflow model.
+  const { geo, locale, psu, thermal } = scene;
+  const region = pxRect(l, geo.psuHeatRegion);
   const w = Math.min(l.caseW * 0.36, Math.max(l.caseW * 0.27, psu.length_mm * l.scale / geo.heightMm));
-  const h = l.caseH * 0.115;
-  const x = l.caseX + l.caseW * 0.035;
-  const y = l.caseY + l.caseH * (geo.psuShroud ? 0.97 : 0.9) - h;
+  const { x, h } = region;
+  // With a shroud, show the PSU inside it, while the heat source warms the air above it.
+  const y = geo.psuShroud ? l.caseY + l.caseH * 0.97 - h : region.y;
   const radius = h * 0.33;
   const cx = x + radius + h * 0.19;
   const cy = y + h * 0.5;
   const textX = cx + radius + h * 0.19;
   const textWidth = x + w - textX - h * 0.16;
+  const warmth = Math.min(1, thermal.psu_heat_w / 75);
 
   ctx.save();
   rr(ctx, x, y, w, h, 5);
-  ctx.fillStyle = '#101e2c';
+  ctx.fillStyle = 'rgba(12,23,36,0.86)';
   ctx.fill();
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#66899e';
+  ctx.strokeStyle = `rgba(251,146,60,${0.28 + warmth * 0.65})`;
   ctx.stroke();
 
   // A dark circular intake and concentric grille identify the PSU at a glance.
@@ -320,10 +320,10 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   ctx.textBaseline = 'middle';
   ctx.font = `700 ${Math.min(11, h * 0.34)}px ${FONT_SANS}`;
   ctx.fillStyle = '#a9bfd0';
-  ctx.fillText(translate(locale, 'hw.cat.psu'), textX, y + h * 0.32, textWidth);
-  ctx.font = `700 ${Math.min(15, h * 0.4)}px ${FONT_MONO}`;
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(`${psu.wattage_w} W`, textX, y + h * 0.69, textWidth);
+  ctx.fillText(`${translate(locale, 'hw.cat.psu')} · ${psu.wattage_w} W`, textX, y + h * 0.32, textWidth);
+  ctx.font = `700 ${Math.min(15, h * 0.4)}px ${FONT_SANS}`;
+  ctx.fillStyle = '#fed7aa';
+  ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * 0.69, textWidth);
   ctx.restore();
 }
 
@@ -1736,7 +1736,6 @@ export function drawScene(
   if (geo.cooler.kind === 'aio') drawAioTubes(ctx, l, scene);
   drawGpu(ctx, l, scene, nowMs);
   if (geo.cooler.kind === 'air') drawAirCooler(ctx, l, scene, nowMs);
-  drawPsu(ctx, l, scene);
 
   // Case fans
   const fcById = new Map(thermal.fans.map((f) => [f.slot.id, f]));
@@ -1782,6 +1781,7 @@ export function drawScene(
 
   // Glass-top bar, fan labels, highlights, badges
   drawGlassTop(ctx, l, scene);
+  drawPsu(ctx, l, scene);
   for (const vis of geo.fans) {
     const fc = fcById.get(vis.id);
     if (fc) drawFanLabels(ctx, l, scene, vis, fc);
