@@ -279,7 +279,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代 `index.html` 內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim-a7b.pages.dev`（Cloudflare 自動分配嘅免費 `*.pages.dev` 子網域：`pc-airflow-sim` 已被佔用，所以專案 `pc-airflow-sim` 獲分配 `-a7b` 後綴） |
 | `CONTACT_EMAIL` | 私隱政策、免責聲明、聯絡頁同 mailto 按鈕顯示嘅電郵 | `jksiuwu@gmail.com` |
 | `INFO_UPDATED_ISO` | 法律頁「最後更新」日期；改內容時同步更新 | `2026-12-25` |
-| `CF_BEACON_TOKEN` | 可選：Cloudflare Web Analytics site token（cookieless beacon，留空即唔載入任何第三方 script） | `''` |
+| `CF_BEACON_TOKEN` | Cloudflare Web Analytics site token（cookieless beacon，只會載入 `static.cloudflareinsights.com/beacon.min.js`；留空即唔載入任何第三方 script） | `'8b8ef…'`（已啟用 — site `pc-airflow-sim-a7b.pages.dev`） |
 | `ANALYTICS_ENDPOINT` | 可選：自訂事件收集端點（`sendBeacon` POST JSON `{ event, props, path, ts }`） | `''` |
 
 改完 `SITE_URL`／`CONTACT_EMAIL` 之後要重新 `npm run build` 再部署（canonical、OG image URL、robots、sitemap 都係 build 時寫入）。`npm run verify` 會檢查 `SITE_URL` 格式，喺 `CONTACT_EMAIL` 仲係 `*.pages.dev` placeholder 時提示你。
@@ -305,8 +305,8 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 - **SEO／社交**：靜態雙語 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical）；JSON-LD；`robots.txt` + `sitemap.xml`；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 雙語內容。
 - **法務與信任頁**（雙語，`src/content/infoPages.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
-- **流量分析**（預設零第三方請求）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`app_error`。啟用方法（任選）：
-  - Cloudflare Web Analytics：Pages 後台一鍵開啟（免改 code），或將 token 填入 `CF_BEACON_TOKEN`；
+- **流量分析**（現已啟用 Cloudflare Web Analytics，cookieless；只量度 page views／visits／Core Web Vitals，唔會送出自訂事件）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`app_error`（預設只存喺 `window.__pcAirflowEvents` 及 `window.dataLayer`；要送去外部收集端需設定 `ANALYTICS_ENDPOINT`，或頁面本身有 GTM／GA4／Plausible／Umami）。設定方法：
+  - Cloudflare Web Analytics：已在 Cloudflare 後台為 `pc-airflow-sim-a7b.pages.dev` 建立 site 並將 beacon token 填入 `CF_BEACON_TOKEN`（`initAnalytics()` 動態載入 beacon）；後台數據通常幾分鐘內出現，headless 測試瀏覽可能被當作 bot 排除；
   - GTM／GA4（`window.dataLayer`）、Plausible（`window.plausible`）、Umami（`window.umami`）；
   - 自架收集端：設定 `ANALYTICS_ENDPOINT`，事件會以 `navigator.sendBeacon` POST JSON。
   - 最近 100 個事件亦存喺 `window.__pcAirflowEvents`（E2E 用）；analytics 任何錯誤都唔會影響模擬器。
