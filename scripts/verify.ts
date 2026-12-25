@@ -1466,7 +1466,7 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
       html.includes('name="twitter:image" content="%SITE_URL%/og-image.png"') &&
       html.includes('rel="canonical" href="%SITE_URL%/"'),
   );
-  check('manifest, apple-touch-icon, 192px icon & favicon linked from index.html', html.includes('rel="manifest" href="./manifest.webmanifest"') && html.includes('rel="apple-touch-icon"') && html.includes('sizes="192x192"') && html.includes('./favicon.svg'));
+  check('manifest, apple-touch-icon, 192px icon & favicon linked from index.html via root-absolute paths', html.includes('rel="manifest" href="/manifest.webmanifest"') && html.includes('rel="apple-touch-icon"') && html.includes('sizes="192x192"') && html.includes('href="/favicon.svg"'));
   check('static SEO title is overridden per locale at runtime (meta.title differs from the static zh-HK title)', translations.en['meta.title'] !== translations['zh-HK']['meta.title'] && translations.en['meta.title'].includes('PC Airflow') && translations['zh-HK']['meta.title'].includes('2D CFD'));
   check(
     'JSON-LD WebApplication schema is valid JSON after %SITE_URL% expansion (free offer, features, bilingual)',

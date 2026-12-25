@@ -65,7 +65,7 @@ function siteFilesPlugin(): Plugin {
 // Pure static build — deployable as-is to Cloudflare Pages / Vercel.
 // Two HTML entries share the same app bundle: `/` (zh-HK simulator home) and `/en/` (English simulator home).
 export default defineConfig({
-  base: './',
+  base: '/',
   plugins: [react(), tailwindcss(), siteFilesPlugin()],
   build: {
     target: 'es2022',

@@ -666,7 +666,7 @@ check(
     headZh.ogUrl === headZh.canonical &&
     headZh.ogLocale === 'zh_HK' &&
     headZh.twCard === 'summary_large_image' &&
-    headZh.manifest === './manifest.webmanifest' &&
+    headZh.manifest === '/manifest.webmanifest' &&
     !!headZh.appleIcon &&
     !!headZh.icon192 &&
     headZh.jsonLd,
@@ -890,7 +890,7 @@ const hostHeadersApplied = !!rootHeadRes.headers.get('x-content-type-options');
 let hostHeaders = null;
 if (hostHeadersApplied) {
   const headHtml = await rootHeadRes.text();
-  const assetPath = (headHtml.match(/\/assets\/index-[^"']+\.js/) || [])[0];
+  const assetPath = (headHtml.match(/\/assets\/[A-Za-z0-9._-]+\.js/) || [])[0];
   const assetRes = assetPath ? await fetch(new URL(assetPath, BASE)) : null;
   hostHeaders = {
     xcto: rootHeadRes.headers.get('x-content-type-options'),
