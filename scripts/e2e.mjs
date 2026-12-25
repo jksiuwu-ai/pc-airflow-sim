@@ -900,6 +900,83 @@ check(
 await crashPage.screenshot({ path: path.join(OUT, 'error-boundary.png') });
 await crashPage.close();
 
+console.log('\n=== 15. Monetization slots: default-off ads, house banner & click tracking ===');
+const moneyPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+await moneyPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await moneyPage.waitForSelector('canvas');
+await sleep(900);
+const moneyLang = await moneyPage.evaluate(() => document.documentElement.lang);
+const isZhMoney = moneyLang === 'zh-HK';
+const money = await moneyPage.evaluate(() => {
+  const house = document.querySelector('[data-house-ad]');
+  return {
+    houseTag: house?.tagName || null,
+    houseHref: house?.getAttribute('href') || null,
+    houseText: house ? (house.textContent || '').replace(/\s+/g, ' ').trim() : '',
+    adsenseIns: document.querySelectorAll('ins.adsbygoogle').length,
+    adsenseScripts: document.querySelectorAll('script[src*="googlesyndication"], script[src*="adsbygoogle"], script[src*="doubleclick"]').length,
+    adContainers: document.querySelectorAll('[data-ad-slot]').length,
+    affiliateCard: !!document.querySelector('[data-affiliate-card]'),
+    affiliateLinks: document.querySelectorAll('a[rel~="sponsored"]').length,
+    consentBanner: !!document.querySelector('[data-ads-consent]'),
+    consentManage: !!document.querySelector('[data-consent-manage]'),
+    thirdPartyAdRequests: performance
+      .getEntriesByType('resource')
+      .map((r) => r.name)
+      .filter((u) => /googlesyndication|doubleclick|googleadservices|amazon\.|aliexpress|ebay\./i.test(u)),
+    consentStored: (() => {
+      try {
+        return localStorage.getItem('pc-airflow-consent-ads');
+      } catch {
+        return 'blocked';
+      }
+    })(),
+  };
+});
+const houseLabelOk = isZhMoney
+  ? money.houseText.includes('廣告') && money.houseText.includes('贊助這個位置') && money.houseText.includes('電郵查詢')
+  : money.houseText.includes('Advertisement') && money.houseText.includes('Sponsor this slot') && money.houseText.includes('Enquire by e-mail');
+check(
+  'footer house banner shown & labelled (mailto sponsorship enquiry) while ads are not configured',
+  money.houseTag === 'A' &&
+    /^mailto:jksiuwu@gmail\.com\?subject=/.test(money.houseHref || '') &&
+    (money.houseHref || '').includes('Sponsorship%20enquiry') &&
+    houseLabelOk,
+  JSON.stringify({ lang: moneyLang, href: (money.houseHref || '').slice(0, 60), text: money.houseText.slice(0, 60) }),
+);
+check(
+  'default build makes zero ad/affiliate requests: no AdSense units/scripts, no affiliate card/links, no consent banner',
+  money.adsenseIns === 0 &&
+    money.adsenseScripts === 0 &&
+    money.adContainers === 0 &&
+    !money.affiliateCard &&
+    money.affiliateLinks === 0 &&
+    !money.consentBanner &&
+    !money.consentManage &&
+    money.thirdPartyAdRequests.length === 0 &&
+    money.consentStored === null,
+  JSON.stringify({ ins: money.adsenseIns, scripts: money.adsenseScripts, affiliate: money.affiliateCard, consent: money.consentBanner, req: money.thirdPartyAdRequests.length, stored: money.consentStored }),
+);
+const houseClicked = await moneyPage.evaluate(() => {
+  const a = document.querySelector('[data-house-ad]');
+  if (!a) return false;
+  a.addEventListener('click', (ev) => ev.preventDefault(), { once: true });
+  a.click();
+  return true;
+});
+await sleep(300);
+const inquiry = await moneyPage.evaluate(() => (window.__pcAirflowEvents || []).filter((e) => e.event === 'ad_inquiry_click'));
+const stillOnSimulator = await moneyPage.evaluate(() => location.pathname === '/' && !!document.querySelector('canvas'));
+check(
+  'clicking the house banner records ad_inquiry_click (with locale) and keeps the visitor on the simulator',
+  houseClicked && inquiry.length === 1 && inquiry[0].props.locale === moneyLang && stillOnSimulator,
+  JSON.stringify(inquiry),
+);
+await moneyPage.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+await sleep(350);
+await moneyPage.screenshot({ path: path.join(OUT, 'footer-house-ad.png') });
+await moneyPage.close();
+
 console.log('\n=== Errors collected ===');
 console.log(errors.length ? errors.join('\n') : 'none');
 check('no console / page errors during E2E', errors.length === 0);

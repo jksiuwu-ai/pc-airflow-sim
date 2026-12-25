@@ -14,6 +14,9 @@ import type {
   ThermalResult,
 } from '../types/hardware';
 import { fanLabel, formatNumber, translate } from '../i18n/translations';
+import { getActiveAffiliateOffers } from '../config/monetization';
+import { track } from '../utils/analytics';
+import AdSlot from './AdSlot';
 
 export interface ResultPanelProps {
   pcCase: PcCase;
@@ -26,6 +29,8 @@ export interface ResultPanelProps {
   advice: AdviceSuggestion[];
   onApplySuggestion: (config: SimConfig, suggestionId: string) => void;
   locale: Locale;
+  /** True only after the visitor accepted advertising cookies (enables AdSense units when configured). */
+  adsGranted: boolean;
 }
 
 const DUST_TEXT: Record<DustLevel, string> = {
@@ -115,8 +120,10 @@ function BoltIcon(): JSX.Element {
 }
 
 function ResultPanel(props: ResultPanelProps) {
-  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, advice, onApplySuggestion } = props;
+  const { pcCase, thermal, compatIssues, config, locale, cooler, cpu, gpu, advice, onApplySuggestion, adsGranted } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
+  // Only https affiliate URLs configured in src/config/monetization.ts appear here; empty by default.
+  const affiliateOffers = getActiveAffiliateOffers();
 
   const pressureTone =
     thermal.pressure === 'positive'
@@ -554,35 +561,49 @@ function ResultPanel(props: ResultPanelProps) {
         )}
       </section>
 
-      {/* --- Affiliate placeholder (low-interference commercial slot) --- */}
-      <section className="rounded-2xl border border-dashed border-white/10 bg-white/[0.015] p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[13px] font-bold tracking-tight text-slate-300">{t('affiliate.title')}</h2>
-          <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
-            {t('affiliate.badge')}
-          </span>
-        </div>
-        <div className="mt-2.5 space-y-1.5">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="flex items-center gap-2.5 rounded-xl border border-white/5 bg-black/15 px-2.5 py-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/8 bg-white/[0.03] text-slate-500">
-                <BoltIcon />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-semibold text-slate-300">{t(`affiliate.item${i}.name`)}</span>
-                <span className="block truncate text-[10.5px] text-slate-500">{t(`affiliate.item${i}.desc`)}</span>
-              </span>
-              <span className="shrink-0 rounded-md border border-white/8 px-1.5 py-0.5 font-mono text-[9px] text-slate-600">AD</span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          <p className="text-[10.5px] leading-relaxed text-slate-500">{t('affiliate.note')}</p>
-          <span className="shrink-0 cursor-not-allowed rounded-lg border border-white/8 bg-white/[0.02] px-2 py-1 text-[10px] font-medium text-slate-600">
-            {t('affiliate.cta')}
-          </span>
-        </div>
-      </section>
+      {/* --- Sponsored affiliate offers (only rendered for offers configured with https URLs) --- */}
+      {affiliateOffers.length > 0 && (
+        <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-4" data-affiliate-card>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-bold tracking-tight text-slate-300">{t('affiliate.title')}</h2>
+            <span className="rounded-full border border-amber-300/25 bg-amber-400/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-amber-200/90">
+              {t('affiliate.badge')}
+            </span>
+          </div>
+          <div className="mt-2.5 space-y-1.5">
+            {affiliateOffers.map((offer) => (
+              <a
+                key={offer.id}
+                href={offer.url}
+                target="_blank"
+                rel="sponsored nofollow noopener noreferrer"
+                data-affiliate-link={offer.id}
+                onClick={() => track('affiliate_click', { offer: offer.id, merchant: offer.merchant, case: config.caseId, load: config.load })}
+                className="group flex items-center gap-2.5 rounded-xl border border-white/5 bg-black/15 px-2.5 py-2 transition hover:border-cyan-300/30 hover:bg-cyan-400/[0.06]"
+              >
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.03] text-cyan-200/80">
+                  <BoltIcon />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-semibold text-slate-200 group-hover:text-cyan-50">
+                    {t(`affiliate.item${offer.item}.name`)}
+                  </span>
+                  <span className="block truncate text-[10.5px] text-slate-500">
+                    {t(`affiliate.item${offer.item}.desc`)} · {t('affiliate.via', { merchant: offer.merchant })}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-[9px] uppercase tracking-wide text-slate-500 group-hover:text-cyan-200">
+                  {t('affiliate.cta')} ↗
+                </span>
+              </a>
+            ))}
+          </div>
+          <p className="mt-2.5 text-[10.5px] leading-relaxed text-slate-500">{t('affiliate.note')}</p>
+        </section>
+      )}
+
+      {/* --- Result-panel display ad (only rendered when AdSense is configured + consent granted) --- */}
+      <AdSlot slot="result" locale={locale} adsGranted={adsGranted} />
     </aside>
   );
 }

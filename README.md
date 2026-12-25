@@ -23,8 +23,8 @@ npm run dev        # 開發伺服器 http://localhost:5173
 npm run build      # tsc -b && vite build → dist/
 npm run preview    # 預覽 dist/
 npm run typecheck  # 只跑 TypeScript 檢查
-npm run verify     # 引擎＋上線包驗證腳本（255 項 assertion，無需瀏覽器）
-npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（115 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
+npm run verify     # 引擎＋上線包＋賺錢位驗證腳本（269 項 assertion，無需瀏覽器）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（118 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
 ```
 
 ## 目錄結構
@@ -33,7 +33,8 @@ npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（115 項檢查；�
 src/
   data/                 # 4 個硬件 JSON + index.ts（載入、驗證、查表）
   types/hardware.ts     # JSON schema、模擬狀態（SimConfig）、模擬結果型別
-  config/site.ts        # 上線設定：SITE_URL、CONTACT_EMAIL、OG 路徑、可選 analytics token／endpoint
+  config/site.ts        # 上線設定：SITE_URL、CONTACT_EMAIL、OG 路徑、CF analytics token／endpoint
+  config/monetization.ts # 賺錢位開關：affiliate 連結、AdSense client／slot IDs、頁尾 house banner 開關（預設全部 OFF）
   content/infoPages.ts  # 關於／私隱政策／免責聲明／聯絡 雙語內容 + ?page= 解析
   engine/
     compatibility.ts    # 尺寸／冷排安裝位／厚度衝突檢查
@@ -54,12 +55,16 @@ src/
   utils/
     shareState.ts       # URL hash 狀態編解碼（分享配置連結）
     exportImage.ts      # 1600×1000 PNG 診斷卡合成
-    analytics.ts        # 無 cookie 事件追蹤（dataLayer／Plausible／Umami／CF beacon／自訂 endpoint）
+    analytics.ts        # 無 cookie 事件追蹤（dataLayer／Plausible／Umami／CF beacon／自訂 endpoint）；beacon 只在 SITE_URL host 載入
+    consent.ts          # 廣告 cookie 同意選擇（localStorage：pc-airflow-consent-ads）
+    ads.ts              # AdSense script 載入器（只在有設定＋同意時呼叫）
     seo.ts              # 動態 title／description／OG／canonical（跟語言與 ?page=）
   components/
     Header.tsx / ConfigPanel.tsx / CaseCanvas.tsx / ResultPanel.tsx
     InfoPage.tsx        # 關於／私隱／免責／聯絡 對話框（Esc、focus trap、?page= deep link）
     ErrorBoundary.tsx   # 雙語錯誤復原畫面（重新載入／重設預設）
+    AdSlot.tsx          # 廣告位：AdSense（設定＋同意）／頁尾 house「贊助這個位置」／乜都唔顯示
+    AdsConsent.tsx      # 廣告 cookie 同意 banner（只在配置咗 AdSense 時出現）
     canvas/renderer.ts  # Canvas 場景繪製（機箱、硬件、風扇、熱力圖、箭頭、粒子、標籤）
 public/
   favicon.svg / icons/  # favicon 與 PWA icons（192、512、maskable 512、apple-touch 180）
@@ -266,7 +271,8 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
 | 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.036、頂部熱通量 0.21）令無風扇平均 θ 比開風扇高 40%；風扇方向、玻璃頂封閉頂部通風口、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、熱量按 rows 線性縮放全部通過；20 機箱 mask 全數有效 |
 | CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、126 粒升溫（> 0.25）、247/250 有位移；headless Chrome：WebGPU `144×144` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `88×88` 自動後備，切換機箱自動重啟，無 console error |
-| 上線包（Launch package） | verify 255 項 assertion（+22：4 個雙語資訊頁結構對稱、私隱／免責關鍵內容、`?page=` 解析、i18n keys、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全）；E2E 115 項（+24：語言切換即時更新 `<html lang>`／title／OG、頁尾四頁對話框、`?page=privacy` 開啟＋Esc 關閉＋hash 保留、`?page=terms` 深層連結、analytics 事件緩衝、robots／sitemap／og-image／icons／manifest／404／`_headers` 經 HTTP 全部可用、ErrorBoundary 復原卡＋`app_error` 事件；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 nosniff／Referrer-Policy／X-Frame-Options／COOP 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
+| 上線包（Launch package） | verify 269 項 assertion（上線包 +22：4 個雙語資訊頁、私隱／免責關鍵內容、`?page=` 解析、i18n keys、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位等章節）；E2E 118 項（+27：語言切換即時更新 `<html lang>`／title／OG、頁尾四頁對話框、`?page=` 深層連結、analytics 事件緩衝、robots／sitemap／og-image／icons／manifest／404／`_headers` 經 HTTP 全部可用、ErrorBoundary 復原卡＋`app_error` 事件、收益位預設關閉＋house banner；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
+| 賺錢位（Monetization） | verify §23（14 項）：預設 ads／affiliate 全 OFF（`resolveAdPlacement`：footer → house、result → none）、affiliate URL 只接受 https＋merchant 自動推導、AdSense ID 格式驗證、consent gate（只有設定＋同意先 render AdSense）、`mailto` house banner、consent localStorage round-trip、AdSense loader 注入一次＋`adsbygoogle` queue、無 window/document 安全 no-op、翻譯 keys、私隱政策提及 `pc-airflow-consent-ads`＋AdSense／CMP、`ads.txt` 一致性檢查、CF beacon 只在正式 host 載入（localhost 跳過）；E2E §15：頁尾 house banner 顯示＋mailto、預設零 AdSense／affiliate 請求／無 consent banner、點擊記錄 `ad_inquiry_click`；另以臨時測試設定（affiliate 3 格＋假 AdSense ID + stubbed script）實測：consent banner → 拒絕（0 請求）→ 重設 → 允許（載入 1 次 script、footer＋result 兩個廣告位、`affiliate_click`、reload 保持選擇）|
 
 ## 上線與部署（Launch checklist）
 
@@ -306,11 +312,35 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 - **SEO／社交**：靜態雙語 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical）；JSON-LD；`robots.txt` + `sitemap.xml`；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 雙語內容。
 - **法務與信任頁**（雙語，`src/content/infoPages.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
 - **流量分析**（現已啟用 Cloudflare Web Analytics，cookieless；只量度 page views／visits／Core Web Vitals，唔會送出自訂事件）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`app_error`（預設只存喺 `window.__pcAirflowEvents` 及 `window.dataLayer`；要送去外部收集端需設定 `ANALYTICS_ENDPOINT`，或頁面本身有 GTM／GA4／Plausible／Umami）。設定方法：
-  - Cloudflare Web Analytics：已在 Cloudflare 後台為 `pc-airflow-sim-a7b.pages.dev` 建立 site 並將 beacon token 填入 `CF_BEACON_TOKEN`（`initAnalytics()` 動態載入 beacon）；後台數據通常幾分鐘內出現，headless 測試瀏覽可能被當作 bot 排除；
+  - Cloudflare Web Analytics：已在 Cloudflare 後台為 `pc-airflow-sim-a7b.pages.dev` 建立 site 並將 beacon token 填入 `CF_BEACON_TOKEN`（`initAnalytics()` 動態載入 beacon，**只在 `SITE_URL` 嘅 hostname 先會載入**，localhost／preview 子網域唔會載入，避免 CORS 錯誤同測試污染）；後台數據通常幾分鐘內出現，headless 測試瀏覽可能被當作 bot 排除；
   - GTM／GA4（`window.dataLayer`）、Plausible（`window.plausible`）、Umami（`window.umami`）；
   - 自架收集端：設定 `ANALYTICS_ENDPOINT`，事件會以 `navigator.sendBeacon` POST JSON。
   - 最近 100 個事件亦存喺 `window.__pcAirflowEvents`（E2E 用）；analytics 任何錯誤都唔會影響模擬器。
 - **韌性與安全**：`ErrorBoundary` 雙語錯誤復原畫面（重新載入／重設為預設配置，記錄 `app_error`）；`_headers`（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`COOP`、資產快取；**刻意未加 CSP**，因為 WebGPU／WGSL 與日後可選嘅分析／廣告 script 需再調整，日後可另加 report-only CSP 測試）。
+
+### 5. 賺錢位（Monetization，`src/config/monetization.ts`）
+
+**預設全部 OFF**：唔填任何嘢就唔會有 AdSense script、唔會有 affiliate 連結、唔會有 consent banner、唔會寫 `pc-airflow-consent-ads`。上線版本而家係咁：頁尾只顯示一個清楚標示「廣告」嘅 **house banner「贊助這個位置」**（`mailto:` 去 `CONTACT_EMAIL`，主旨已預填），右欄 affiliate 卡同 result 廣告位唔會 render。
+
+| 設定常數 | 用途 | 點填 |
+| --- | --- | --- |
+| `AFFILIATE_OFFERS.fans` / `.aio` / `.air` | 右欄「推薦散熱改善配件」3 個贊助格（對應 `affiliate.item1/2/3.*` 文案） | `{ url: 'https://…', merchant: '' }` — **只接受 https**；`merchant` 留空會自動用網域（去掉 `www.`），例如 `amazon.com`；空字串 = 隱藏該格；三格全空 = 整張卡隱藏 |
+| `ADSENSE_CLIENT` | Google AdSense publisher ID，例如 `ca-pub-1234567890123456` | 留空 = 停用所有廣告 |
+| `ADSENSE_SLOTS.footer` / `.result` | 兩個 AdSense 廣告單元 slot ID（純數字，例如 `1234567890`） | 留空 = 該位置停用 |
+| `HOUSE_AD_ENABLED` | 冇 AdSense 單元顯示時，頁尾要唔要 house「贊助這個位置」banner | 預設 `true`；想完全冇商業元素可設 `false` |
+
+**行為**
+- **Affiliate 卡**（`ResultPanel`）：只會 render 有效 https 報價；`<a target="_blank" rel="sponsored nofollow noopener noreferrer">`、金色「贊助」badge、底部聯盟披露（「經連結購買我哋可能會獲得佣金，你唔需要額外付費…」）、每格顯示 `經 {merchant}`；點擊記錄 `affiliate_click`（`offer`、`merchant`、`case`、`load`）。唔會改模擬結果或顧問排名。
+- **AdSense**：`AdSlot` 只在 **有效設定（`ca-pub-…` + 數字 slot）＋ 訪客按「允許廣告」** 之後，先載入 `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=…`（一次）並 `adsbygoogle.push({})`；`footer` 渲染頁尾 banner 位（預留約 96px 高避免 CLS），`result` 渲染右欄底部廣告位。
+- **Consent**：當 `ADSENSE_CLIENT` + 任何 slot 設定好，首次到訪會彈 `AdsConsent` banner（[允許廣告]／[拒絕]／私隱政策連結）；選擇存 `localStorage['pc-airflow-consent-ads']`；頁尾多一個「廣告 cookie 設定」button 可清除選擇重新彈 banner。**拒絕 → 唔載入 AdSense、唔 render 廣告位**，頁尾 fallback 去 house banner。事件：`ads_consent`（`granted`／`denied`／`reset`）。
+- **House banner**：頁尾「廣告｜贊助這個位置…｜電郵查詢 →」= `<a data-house-ad href="mailto:CONTACT_EMAIL?subject=…">`，點擊記錄 `ad_inquiry_click`。
+
+**落廣告前要留意**
+1. 先有 AdSense 帳戶批核（需要足夠內容頁；見上面 SEO 建議）＋ 收款資料；AdSense 後台開好廣告單元後，把 publisher ID 同 slot ID 貼入 `monetization.ts`。
+2. **`public/ads.txt`**：有 publisher ID 之後要加 `public/ads.txt`（內容 `google.com, pub-<你嘅數字 ID>, DIRECT, f08c47fec0942fa0`）；`npm run verify` 會在 `ADSENSE_CLIENT` 非空而 `ads.txt` 未對應時提醒。
+3. **EEA／英國／瑞士**：Google 要求認證 CMP（Google Funding Choices 或第三方 CMP）先可以顯示個人化廣告；呢度個 consent gate 只係基本開關，正式喺歐洲賣廣告前請接 Certified CMP（或先只接受非個人化廣告／地區設定）。
+4. 合規：affiliate 連結已 `rel="sponsored nofollow noopener noreferrer"` + 披露；香港《商品說明條例》下唔好寫未經證實嘅效能宣稱。
+5. 修改廣告／聯盟設定後要 `git push`（Cloudflare 自動重新部署）先會生效。
 - **注意**：法務頁內容屬一般範本，唔構成法律意見；上線或商業化前（尤其加入廣告／聯盟連結後）請按你實際營運方式更新私隱政策、免責聲明同 `INFO_UPDATED_ISO`，並喺 EEA／英國等需要同意嘅地區加 cookie consent（AdSense 要求 Google 認證 CMP）。
 
 > 數值為模型估算，僅供硬件配置比較與教學用途，並非實驗室測量結果。

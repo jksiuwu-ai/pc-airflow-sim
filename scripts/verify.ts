@@ -39,10 +39,24 @@ import {
 import { adviseFanConfigs, scoreThermal } from '../src/engine/advisor';
 import { decodeShareHash, encodeShareHash } from '../src/utils/shareState';
 import { translations } from '../src/i18n/translations';
-import { CONTACT_EMAIL, OG_IMAGE_PATH, SITE_URL, siteUrl } from '../src/config/site';
+import { CONTACT_EMAIL, CF_BEACON_TOKEN, OG_IMAGE_PATH, SITE_URL, siteUrl } from '../src/config/site';
 import { INFO_PAGES, INFO_PAGE_IDS, formatInfoDate, parseInfoPage, type InfoPageId } from '../src/content/infoPages';
-import { getTrackedEvents, initAnalytics, track } from '../src/utils/analytics';
+import { getTrackedEvents, initAnalytics, resetAnalyticsForTests, track } from '../src/utils/analytics';
 import type { Locale } from '../src/types/hardware';
+import {
+  ADSENSE_CLIENT,
+  ADSENSE_SLOTS,
+  AFFILIATE_OFFERS,
+  HOUSE_AD_ENABLED,
+  getActiveAffiliateOffers,
+  isAdsenseConfigured,
+  isAdsenseSlotConfigured,
+  merchantFromUrl,
+  resolveAdPlacement,
+  sponsorshipMailto,
+} from '../src/config/monetization';
+import { ADS_CONSENT_KEY, clearAdsConsent, readAdsConsent, writeAdsConsent } from '../src/utils/consent';
+import { loadAdsenseScript, requestAdsenseFill, resetAdsenseLoaderForTests } from '../src/utils/ads';
 
 let passed = 0;
 function check(name: string, cond: boolean): void {
@@ -1552,6 +1566,241 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
     else delete g.window;
   }
   check('analytics track() is a no-op without window, strips undefined props, buffers events & survives failing sinks', analyticsOk);
+}
+
+// ===========================================================================
+section('23. Monetization slots: affiliate offers, consent-gated AdSense, house banner & default-off safety');
+{
+  check(
+    'default config ships with ads + affiliate links OFF (no AdSense client/slots, no affiliate URLs)',
+    ADSENSE_CLIENT === '' &&
+      ADSENSE_SLOTS.footer === '' &&
+      ADSENSE_SLOTS.result === '' &&
+      Object.values(AFFILIATE_OFFERS).every((o) => o.url === '') &&
+      isAdsenseConfigured() === false &&
+      isAdsenseSlotConfigured('footer') === false &&
+      isAdsenseSlotConfigured('result') === false &&
+      getActiveAffiliateOffers().length === 0,
+  );
+  check(
+    'placement plan with default config: footer shows the labelled house banner, result slot renders nothing (even with consent)',
+    HOUSE_AD_ENABLED === true &&
+      resolveAdPlacement('footer', false) === 'house' &&
+      resolveAdPlacement('footer', true) === 'house' &&
+      resolveAdPlacement('result', false) === 'none' &&
+      resolveAdPlacement('result', true) === 'none',
+  );
+
+  const hostCases = ['https://www.Amazon.com/dp/B0ABC?tag=you-20', 'http://www.amazon.com/dp/x', 'javascript:alert(1)', 'not a url', 'https://shop.example.hk/item/1'];
+  const hostOut = hostCases.map(merchantFromUrl);
+  check(
+    'merchantFromUrl: https only, strips www., lower-cases host; rejects http / javascript / garbage',
+    hostOut[0] === 'amazon.com' && hostOut[1] === '' && hostOut[2] === '' && hostOut[3] === '' && hostOut[4] === 'shop.example.hk',
+    JSON.stringify(hostOut),
+  );
+  const sampleOffers = {
+    fans: { url: 'https://www.amazon.com/dp/B0ABC?tag=you-20' },
+    aio: { url: 'http://insecure.example.com/aio' },
+    air: { url: 'https://shop.example.hk/cooler/air-1', merchant: 'HK PC Shop' },
+  };
+  const activeOffers = getActiveAffiliateOffers(sampleOffers);
+  check(
+    'affiliate offers: only https URLs become active, mapped to item 1/2/3 with merchant override or hostname',
+    activeOffers.length === 2 &&
+      activeOffers[0].id === 'fans' &&
+      activeOffers[0].item === 1 &&
+      activeOffers[0].merchant === 'amazon.com' &&
+      activeOffers[1].id === 'air' &&
+      activeOffers[1].item === 3 &&
+      activeOffers[1].merchant === 'HK PC Shop',
+    JSON.stringify(activeOffers.map((o) => `${o.id}:${o.item}:${o.merchant}`)),
+  );
+
+  const fakeSlots = { footer: '1234567890', result: '9876543210' };
+  const fakeClient = 'ca-pub-1234567890123456';
+  check(
+    'AdSense IDs are validated (ca-pub-… client + numeric slot IDs; bogus IDs stay disabled)',
+    isAdsenseSlotConfigured('footer', fakeClient, fakeSlots) &&
+      isAdsenseSlotConfigured('result', fakeClient, fakeSlots) &&
+      isAdsenseConfigured(fakeClient, fakeSlots) &&
+      !isAdsenseConfigured('pub-123', fakeSlots) &&
+      !isAdsenseConfigured('ca-pub-123', fakeSlots) &&
+      !isAdsenseSlotConfigured('footer', fakeClient, { footer: 'abc', result: '' }) &&
+      !isAdsenseSlotConfigured('footer', fakeClient, { footer: '', result: '9876543210' }) &&
+      isAdsenseConfigured(fakeClient, { footer: '', result: '9876543210' }),
+  );
+  check(
+    'consent gate: AdSense units render only with valid config AND granted consent; denied → house footer / nothing in result',
+    resolveAdPlacement('footer', true, { client: fakeClient, slots: fakeSlots }) === 'adsense' &&
+      resolveAdPlacement('result', true, { client: fakeClient, slots: fakeSlots }) === 'adsense' &&
+      resolveAdPlacement('footer', false, { client: fakeClient, slots: fakeSlots }) === 'house' &&
+      resolveAdPlacement('result', false, { client: fakeClient, slots: fakeSlots }) === 'none' &&
+      resolveAdPlacement('result', true, { client: fakeClient, slots: fakeSlots, house: false }) === 'adsense' &&
+      resolveAdPlacement('footer', true, { client: 'bad', slots: fakeSlots }) === 'house' &&
+      resolveAdPlacement('footer', false, { client: fakeClient, slots: fakeSlots, house: false }) === 'none',
+  );
+  const mailto = sponsorshipMailto();
+  check(
+    'house banner mailto targets CONTACT_EMAIL with an encoded sponsorship subject',
+    mailto.startsWith(`mailto:${CONTACT_EMAIL}?subject=`) && mailto.includes('Sponsorship%20enquiry') && !/\s/.test(mailto) && mailto.includes('pc-airflow-sim-a7b.pages.dev'),
+    mailto.slice(0, 76),
+  );
+
+  // ---- Consent persistence + AdSense loader with mocked browser globals ----
+  const g = globalThis as { window?: unknown; document?: unknown };
+  const hadWindow = 'window' in g;
+  const prevWindow = g.window;
+  const hadDoc = 'document' in g;
+  const prevDoc = g.document;
+  try {
+    const store = new Map<string, string>();
+    const localStorageMock = {
+      getItem: (k: string) => (store.has(k) ? (store.get(k) as string) : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    g.window = { localStorage: localStorageMock } as never;
+    const c0 = readAdsConsent();
+    store.set(ADS_CONSENT_KEY, 'maybe');
+    const cInvalid = readAdsConsent();
+    writeAdsConsent('granted');
+    const c1 = readAdsConsent();
+    writeAdsConsent('denied');
+    const c2 = readAdsConsent();
+    const rawStored = store.get(ADS_CONSENT_KEY);
+    clearAdsConsent();
+    const c3 = readAdsConsent();
+    check(
+      'consent storage: granted/denied round-trip under pc-airflow-consent-ads, invalid values ignored, clear resets to null',
+      c0 === null && cInvalid === null && c1 === 'granted' && c2 === 'denied' && rawStored === 'denied' && c3 === null,
+    );
+
+    const appended: Array<Record<string, unknown>> = [];
+    g.document = {
+      querySelector: () => null,
+      createElement: () => ({
+        setAttribute(this: Record<string, unknown>, k: string, v: string) {
+          this[k] = v;
+        },
+      }),
+      head: {
+        appendChild: (el: Record<string, unknown>) => {
+          appended.push(el);
+          return el;
+        },
+      },
+    } as never;
+    g.window = { localStorage: localStorageMock, adsbygoogle: [] } as never;
+    resetAdsenseLoaderForTests();
+    const badLoad = loadAdsenseScript('ca-pub-123');
+    const goodLoad = loadAdsenseScript('ca-pub-1234567890123456');
+    const againLoad = loadAdsenseScript('ca-pub-1234567890123456');
+    requestAdsenseFill();
+    requestAdsenseFill();
+    const scriptEl = appended[0] ?? {};
+    const adsQueue = ((g.window as { adsbygoogle?: unknown[] }).adsbygoogle ?? []) as unknown[];
+    check(
+      'AdSense loader: rejects invalid client, injects the async script once with the client query, fill pushes to adsbygoogle',
+      badLoad === false &&
+        goodLoad === true &&
+        againLoad === true &&
+        appended.length === 1 &&
+        scriptEl.src === 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1234567890123456' &&
+        scriptEl.async === true &&
+        scriptEl.crossOrigin === 'anonymous' &&
+        adsQueue.length === 2,
+      `${appended.length} script · queue ${adsQueue.length}`,
+    );
+
+    // Cloudflare Web Analytics beacon: injected on the production host only, never on localhost/preview.
+    const beaconEls: Array<Record<string, unknown>> = [];
+    const beaconDoc = () => ({
+      querySelector: () => null,
+      createElement: () => ({
+        setAttribute(this: Record<string, unknown>, k: string, v: string) {
+          this[k] = v;
+        },
+      }),
+      head: {
+        appendChild: (el: Record<string, unknown>) => {
+          beaconEls.push(el);
+          return el;
+        },
+      },
+    });
+    resetAnalyticsForTests();
+    g.window = { location: { hostname: 'localhost' } } as never;
+    g.document = beaconDoc() as never;
+    initAnalytics();
+    const onLocalhost = beaconEls.length;
+    resetAnalyticsForTests();
+    g.window = { location: { hostname: new URL(SITE_URL).hostname } } as never;
+    g.document = beaconDoc() as never;
+    initAnalytics();
+    const beaconEl = beaconEls[0] ?? {};
+    check(
+      'Cloudflare Web Analytics beacon: skipped on localhost/preview, injected on the production host with the configured token',
+      onLocalhost === 0 &&
+        CF_BEACON_TOKEN.length >= 16 &&
+        beaconEls.length === 1 &&
+        beaconEl.src === 'https://static.cloudflareinsights.com/beacon.min.js' &&
+        beaconEl.defer === true &&
+        typeof beaconEl['data-cf-beacon'] === 'string' &&
+        (beaconEl['data-cf-beacon'] as string).includes(CF_BEACON_TOKEN),
+      `localhost=${onLocalhost} · prod=${beaconEls.length}`,
+    );
+    resetAnalyticsForTests();
+  } finally {
+    resetAnalyticsForTests();
+    resetAdsenseLoaderForTests();
+    if (hadWindow) g.window = prevWindow;
+    else delete g.window;
+    if (hadDoc) g.document = prevDoc;
+    else delete g.document;
+  }
+  let safeNoop = true;
+  try {
+    loadAdsenseScript('ca-pub-1234567890123456');
+    requestAdsenseFill();
+    readAdsConsent();
+    writeAdsConsent('granted');
+    clearAdsConsent();
+  } catch {
+    safeNoop = false;
+  }
+  check('ads/consent helpers are safe no-ops without window/document (Node/SSR)', safeNoop);
+
+  const commerceKeys = ['ad.label', 'ad.house.title', 'ad.house.body', 'ad.house.cta', 'consent.title', 'consent.body', 'consent.accept', 'consent.decline', 'consent.manage', 'affiliate.via', 'affiliate.note', 'affiliate.cta', 'affiliate.badge'];
+  check(
+    'monetization translation keys exist in both en & zh-HK and old footer.ad placeholder key is gone',
+    commerceKeys.every((k) => typeof translations.en[k] === 'string' && translations.en[k].trim().length > 0 && typeof translations['zh-HK'][k] === 'string' && translations['zh-HK'][k].trim().length > 0) &&
+      !('footer.ad' in translations.en) &&
+      !('footer.ad' in translations['zh-HK']),
+  );
+  const privacyFlat = (['en', 'zh-HK'] as Locale[])
+    .map((loc) => INFO_PAGES.privacy[loc].blocks.map((b) => [b.heading, ...(b.paragraphs ?? []), ...(b.bullets ?? [])].join(' ')).join(' '))
+    .join(' ');
+  check(
+    'privacy policy documents the pc-airflow-consent-ads key, AdSense consent gate & EEA CMP note in both languages',
+    (privacyFlat.match(/pc-airflow-consent-ads/g) ?? []).length >= 2 &&
+      /Google AdSense/.test(privacyFlat) &&
+      /consent banner/.test(privacyFlat) &&
+      /同意聲明/.test(privacyFlat) &&
+      /CMP/.test(privacyFlat),
+  );
+  // If a real AdSense publisher ID is ever configured, public/ads.txt must authorise it.
+  const adsTxtPath = resolve(process.cwd(), 'public', 'ads.txt');
+  const adsTxt = existsSync(adsTxtPath) ? readFileSync(adsTxtPath, 'utf8') : '';
+  const pubIdMatch = /^ca-pub-(\d{10,})$/.exec(ADSENSE_CLIENT);
+  check(
+    'ads.txt consistency: when ADSENSE_CLIENT is set, public/ads.txt authorises that publisher ID (trivially true while ads are off)',
+    !pubIdMatch || adsTxt.includes(`pub-${pubIdMatch[1]}`),
+    pubIdMatch ? (adsTxt ? `ads.txt found (${adsTxt.length} bytes)` : 'ads.txt missing') : 'ads disabled — no ads.txt needed yet',
+  );
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

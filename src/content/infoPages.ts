@@ -135,7 +135,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: 'Data stored on your device',
           bullets: [
-            'Local storage: the only key written today is `pc-airflow-locale`, which remembers your language choice (English or 繁體中文).',
+            'Local storage: `pc-airflow-locale` remembers your language choice (English or 繁體中文). If advertising is enabled, `pc-airflow-consent-ads` remembers your accept/decline choice for advertising cookies.',
             'URL hash: the selected hardware, fan states, RPM, ambient temperature, load mode and cooler mount are encoded in the address bar (after the `#`) so a reload or shared link restores the exact build. Treat a share link like any other shared document.',
             'You can clear both at any time by clearing site data in your browser settings.',
           ],
@@ -154,9 +154,9 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
           ],
         },
         {
-          heading: 'Advertising & affiliate links (future)',
+          heading: 'Advertising & affiliate links',
           paragraphs: [
-            'This version shows no third-party ads and no active affiliate links. If advertising or affiliate links are introduced later, this policy will be updated to name the partners and explain any cookies or device identifiers they use. Where required by law (for example in the EEA, UK or Switzerland), a consent banner will ask for your permission before non-essential cookies or identifiers are set.',
+            'This version ships with no third-party ads and no affiliate links enabled. When the operator enables Google AdSense or affiliate links, a consent banner asks for your permission before any advertising cookies or device identifiers are set; declining keeps ads off. Affiliate links are always labelled as sponsored. Where required by law (for example in the EEA, UK or Switzerland), an approved consent management platform will be used before personalised ads are served.',
           ],
         },
         {
@@ -185,7 +185,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: '儲存在你裝置上嘅資料',
           bullets: [
-            '本機儲存（localStorage）：目前只會寫入 `pc-airflow-locale`，用嚟記住你揀嘅語言（English 或 繁體中文）。',
+            '本機儲存（localStorage）：`pc-airflow-locale` 用嚟記住你揀嘅語言（English 或 繁體中文）；啟用廣告時，`pc-airflow-consent-ads` 會記住你對廣告 cookie 嘅接受／拒絕選擇。',
             '網址 hash：所選硬件、風扇狀態、轉速、環境溫度、負載模式同水冷安裝位會編碼喺網址 `#` 後面，令重新載入或分享連結可以還原同一個配置。分享連結請當作一般共享文件處理。',
             '你隨時可以喺瀏覽器設定清除網站資料，移除以上兩項。',
           ],
@@ -204,9 +204,9 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
           ],
         },
         {
-          heading: '廣告與聯盟連結（日後）',
+          heading: '廣告與聯盟連結',
           paragraphs: [
-            '目前版本冇第三方廣告，亦未有任何生效嘅聯盟連結。如果日後加入廣告或聯盟連結，本政策會更新，列明合作夥伴同佢哋使用嘅 cookie／裝置識別碼。喺法律要求嘅地區（例如歐洲經濟區、英國或瑞士），會先以同意聲明（consent banner）取得你嘅同意，先至設定非必要 cookie 或識別碼。',
+            '目前版本預設冇啟用第三方廣告或聯盟連結。當營運者啟用 Google AdSense 或聯盟連結時，會先以同意聲明（consent banner）取得你嘅同意，先至設定廣告 cookie 或裝置識別碼；拒絕就唔會顯示廣告。聯盟連結一定清楚標示為贊助。喺法律要求嘅地區（例如歐洲經濟區、英國或瑞士），會使用獲認可嘅同意管理平台（CMP）先至顯示個人化廣告。',
           ],
         },
         {

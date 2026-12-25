@@ -29,9 +29,13 @@ import { decodeShareHash, encodeShareHash } from './utils/shareState';
 import { downloadDiagnosticCard } from './utils/exportImage';
 import { translate } from './i18n/translations';
 import InfoPage from './components/InfoPage';
+import AdsConsent from './components/AdsConsent';
+import AdSlot from './components/AdSlot';
 import { INFO_PAGE_IDS, parseInfoPage, type InfoPageId } from './content/infoPages';
 import { applyDocumentMeta } from './utils/seo';
 import { track } from './utils/analytics';
+import { isAdsenseConfigured } from './config/monetization';
+import { clearAdsConsent, readAdsConsent, writeAdsConsent, type AdsConsent as AdsConsentValue } from './utils/consent';
 
 const NEXT_FAN_STATE: Record<FanState, FanState> = {
   none: 'intake',
@@ -84,6 +88,11 @@ export default function App() {
   const [infoPage, setInfoPage] = useState<InfoPageId | null>(() =>
     typeof window !== 'undefined' ? parseInfoPage(window.location.search) : null,
   );
+  // Advertising consent only matters once AdSense is configured; default config never shows the banner or stores anything.
+  const [adsConsent, setAdsConsent] = useState<AdsConsentValue>(() => (typeof window !== 'undefined' ? readAdsConsent() : null));
+  const adsConfigured = isAdsenseConfigured();
+  const adsGranted = adsConsent === 'granted';
+  const showAdsConsent = adsConfigured && adsConsent === null;
   const infoPageRef = useRef<InfoPageId | null>(infoPage);
   infoPageRef.current = infoPage;
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
@@ -181,6 +190,19 @@ export default function App() {
     },
     [locale],
   );
+
+  // ---- Advertising consent (only used when AdSense is configured) -----------
+  const handleAdsConsent = useCallback((choice: 'granted' | 'denied'): void => {
+    writeAdsConsent(choice);
+    setAdsConsent(choice);
+    track('ads_consent', { choice });
+  }, []);
+
+  const handleAdsConsentReset = useCallback((): void => {
+    clearAdsConsent();
+    setAdsConsent(null);
+    track('ads_consent', { choice: 'reset' });
+  }, []);
 
   // ---- Toast auto-dismiss ---------------------------------------------------
   useEffect(() => {
@@ -434,6 +456,7 @@ export default function App() {
       advice={advice}
       onApplySuggestion={handleApplySuggestion}
       locale={locale}
+      adsGranted={adsGranted}
     />
   );
 
@@ -491,9 +514,7 @@ export default function App() {
 
       <footer className="mt-2">
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-4 sm:px-5">
-          <div className="flex h-[60px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-4 text-center text-[11px] tracking-wide text-slate-500">
-            {t('footer.ad')}
-          </div>
+          <AdSlot slot="footer" locale={locale} adsGranted={adsGranted} />
           <nav
             aria-label={t('info.nav.label')}
             className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium"
@@ -509,12 +530,26 @@ export default function App() {
                 {t(`info.${id}`)}
               </button>
             ))}
+            {adsConfigured && (
+              <button
+                type="button"
+                data-consent-manage
+                onClick={handleAdsConsentReset}
+                className="rounded px-0.5 py-0.5 text-slate-500 underline-offset-4 transition-colors hover:text-cyan-200 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan-300/70"
+              >
+                {t('consent.manage')}
+              </button>
+            )}
           </nav>
           <p className="mt-1.5 text-center text-[10.5px] text-slate-600">{t('footer.disclaimer')}</p>
         </div>
       </footer>
 
       {infoPage && <InfoPage page={infoPage} locale={locale} onClose={closeInfo} />}
+
+      {showAdsConsent && (
+        <AdsConsent locale={locale} onChoose={handleAdsConsent} onOpenPrivacy={() => openInfo('privacy')} />
+      )}
 
       {toast && (
         <div

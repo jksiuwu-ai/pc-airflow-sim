@@ -1,4 +1,4 @@
-import { ANALYTICS_ENDPOINT, CF_BEACON_TOKEN } from '../config/site';
+import { ANALYTICS_ENDPOINT, CF_BEACON_TOKEN, SITE_URL } from '../config/site';
 
 /**
  * Tiny, provider-agnostic analytics helper.
@@ -31,24 +31,41 @@ interface TrackerWindow extends Window {
 
 let started = false;
 
-/** Load optional third-party beacons once (no-op when no token is configured). */
+/** The Cloudflare beacon is only injected on the deployed production host (SITE_URL) — never on localhost/preview. */
+function isProductionHost(): boolean {
+  try {
+    const expected = new URL(SITE_URL).hostname.toLowerCase();
+    const current = typeof window !== 'undefined' && window.location ? window.location.hostname.toLowerCase() : '';
+    return current === expected;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the optional Cloudflare Web Analytics beacon once (no-op when no token is configured or off-host). */
 export function initAnalytics(): void {
   if (started || typeof window === 'undefined' || typeof document === 'undefined') return;
   started = true;
   const w = window as TrackerWindow;
   w.dataLayer = w.dataLayer || [];
   w.__pcAirflowEvents = w.__pcAirflowEvents || [];
-  if (CF_BEACON_TOKEN) {
+  if (CF_BEACON_TOKEN && isProductionHost()) {
     try {
       const script = document.createElement('script');
       script.defer = true;
       script.src = 'https://static.cloudflareinsights.com/beacon.min.js';
       script.setAttribute('data-cf-beacon', JSON.stringify({ token: CF_BEACON_TOKEN }));
+      script.setAttribute('data-pc-beacon', 'cloudflare');
       document.head.appendChild(script);
     } catch {
       /* analytics must never break the app */
     }
   }
+}
+
+/** Test helper: allow initAnalytics() to run again (not used by the app). */
+export function resetAnalyticsForTests(): void {
+  started = false;
 }
 
 /** Record an anonymous product event. Safe to call from anywhere — never throws. */
