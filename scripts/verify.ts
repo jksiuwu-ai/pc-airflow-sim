@@ -61,6 +61,8 @@ import { generateSite } from './content/generate';
 import { stripHtml, type HubKind } from './content/html';
 import { GUIDES } from './content/guides';
 import { evaluateRadiatorMounts } from '../src/engine/compatibility';
+import { computeCanvasLayout, tempHudLayout } from '../src/components/canvas/renderer';
+import { HOME_EXPLORE } from '../src/content/homeExplore';
 
 let passed = 0;
 function check(name: string, cond: boolean): void {
@@ -1490,6 +1492,56 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
     })(),
   );
   check('noscript fallback describes the app in zh-HK & English for non-JS crawlers', /<noscript>[\s\S]*需要 JavaScript[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/.test(html));
+  check(
+    'zh-HK index.html declares the hreflang trio (zh-HK → /, en → /en/, x-default → /)',
+    html.includes('rel="alternate" hreflang="zh-HK" href="%SITE_URL%/"') &&
+      html.includes('rel="alternate" hreflang="en" href="%SITE_URL%/en/"') &&
+      html.includes('rel="alternate" hreflang="x-default" href="%SITE_URL%/"'),
+  );
+
+  // ---- en/index.html: English simulator home (English head before hydration) ----
+  const enHtml = readFileSync(resolve(root, 'en/index.html'), 'utf8');
+  check(
+    'en/index.html: lang="en", English title/description with "CFD", self canonical /en/, zh-HK/en/x-default hreflang and og:locale en_US',
+    /<html lang="en">/.test(enHtml) &&
+      /<title>[^<]*PC Airflow[^<]*CFD[^<]*<\/title>/.test(enHtml) &&
+      /<meta\s+name="description"\s+content="[^"]*CFD[^"]*"/.test(enHtml) &&
+      enHtml.includes('rel="canonical" href="%SITE_URL%/en/"') &&
+      enHtml.includes('property="og:url" content="%SITE_URL%/en/"') &&
+      enHtml.includes('property="og:locale" content="en_US"') &&
+      enHtml.includes('property="og:locale:alternate" content="zh_HK"') &&
+      enHtml.includes('rel="alternate" hreflang="zh-HK" href="%SITE_URL%/"') &&
+      enHtml.includes('rel="alternate" hreflang="en" href="%SITE_URL%/en/"') &&
+      enHtml.includes('rel="alternate" hreflang="x-default" href="%SITE_URL%/"'),
+  );
+  check(
+    'en/index.html loads the same simulator app (root mount + /src/main.tsx) with manifest/icons, English noscript and valid WebApplication JSON-LD for /en/',
+    enHtml.includes('<div id="root"></div>') &&
+      enHtml.includes('<script type="module" src="/src/main.tsx"></script>') &&
+      enHtml.includes('rel="manifest" href="/manifest.webmanifest"') &&
+      enHtml.includes('sizes="192x192"') &&
+      enHtml.includes('/favicon.svg') &&
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.test(enHtml) &&
+      /<noscript>[\s\S]*Please enable JavaScript[\s\S]*需要 JavaScript[\s\S]*<\/noscript>/.test(enHtml) &&
+      (() => {
+        const m = enHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+        if (!m) return false;
+        try {
+          const ld = JSON.parse(m[1].replaceAll('%SITE_URL%', SITE_URL));
+          return (
+            ld['@context'] === 'https://schema.org' &&
+            ld['@type'] === 'WebApplication' &&
+            ld.url === `${SITE_URL}/en/` &&
+            ld.offers?.price === '0' &&
+            Array.isArray(ld.inLanguage) &&
+            ld.inLanguage.includes('en') &&
+            ld.inLanguage.includes('zh-HK')
+          );
+        } catch {
+          return false;
+        }
+      })(),
+  );
 
   // ---- Static assets in public/ ---------------------------------------------
   const og = pngSize(pub('og-image.png'));
@@ -1840,11 +1892,10 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     expected.add(`/${h}/`);
     expected.add(`/en/${h}/`);
   }
-  expected.add('/en/');
   const missingPaths = [...expected].filter((p) => !pages.has(p));
   check(
-    'generator emits 187 pages: 160 hardware + 16 guide + 11 hub/landing, covering every case, cooler, CPU, GPU and guide in both languages',
-    site.pages.length === 187 && site.stats.items === 160 && site.stats.guides === GUIDES.length * 2 && GUIDES.length >= 8 && expected.size === 187 && missingPaths.length === 0,
+    'generator emits 186 content pages: 160 hardware + 16 guide + 10 hub, covering every case, cooler, CPU, GPU and guide in both languages (the 2 simulator homes are the SPA at / and /en/)',
+    site.pages.length === 186 && site.stats.items === 160 && site.stats.guides === GUIDES.length * 2 && site.stats.hubs === 10 && GUIDES.length >= 8 && expected.size === 186 && missingPaths.length === 0,
     `${site.pages.length} pages · ${GUIDES.length} guides · missing=${missingPaths.length}`,
   );
   check(
@@ -1929,7 +1980,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     }
   };
   walkPub(pubDir);
-  const validTargets = new Set<string>([...pages.keys(), '/', ...pubFiles]);
+  const validTargets = new Set<string>([...pages.keys(), '/', '/en/', ...pubFiles]);
   let totalLinks = 0;
   const brokenLinks: string[] = [];
   const noSimulatorLink: string[] = [];
@@ -1940,15 +1991,15 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       const href = m[1];
       if (/^(https?:|mailto:|#)/.test(href)) continue;
       totalLinks++;
-      if (/#v=1/.test(href) || href.split('#')[0].split('?')[0] === '/') hasSim = true;
       const clean = href.split('#')[0].split('?')[0] || '/';
+      if (/#v=1/.test(href) || clean === '/' || clean === '/en/') hasSim = true;
       if (!validTargets.has(clean)) brokenLinks.push(`${page.path} → ${href}`);
     }
     if (!hasSim) noSimulatorLink.push(page.path);
     if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
   }
   check(
-    'internal link mesh: every site-absolute href across all 187 pages resolves to a generated page or a real public asset (0 broken links)',
+    'internal link mesh: every site-absolute href across all 186 content pages resolves to a generated page, a simulator home (/, /en/) or a real public asset (0 broken links)',
     totalLinks > 5000 && brokenLinks.length === 0,
     `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
   );
@@ -2010,7 +2061,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
         const prefix = primary.slice(0, hashIdx);
         const decoded = decodeShareHash(primary.slice(hashIdx), data);
         deepLinksChecked++;
-        if (prefix !== (locale === 'en' ? '/?lang=en' : '/') || !decoded || (decoded as unknown as Record<string, string>)[field] !== item.id) {
+        if (prefix !== (locale === 'en' ? '/en/' : '/') || !decoded || (decoded as unknown as Record<string, string>)[field] !== item.id) {
           deepLinkFailures.push(`${path}: ${primary.slice(0, 48)}`);
         }
         if (decoded && kind === 'cases') {
@@ -2027,7 +2078,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     }
   }
   check(
-    'all 160 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language (?lang=en for /en/)',
+    'all 160 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language (/en/ for English pages)',
     deepLinksChecked === 160 && deepLinkFailures.length === 0,
     `${deepLinksChecked} links · failures=${deepLinkFailures.length}${deepLinkFailures.length ? ' ' + deepLinkFailures.slice(0, 3).join(' | ') : ''}`,
   );
@@ -2057,7 +2108,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       if (!page.html.includes('"@type":"Article"') || !page.html.includes('"@type":"FAQPage"') || !page.html.includes('"@type":"BreadcrumbList"')) guideProblems.push(`${path}: json-ld types`);
       if ((page.html.match(/<details>/g) ?? []).length !== guide[locale].faqs.length) guideProblems.push(`${path}: faq count`);
       const sim = page.html.match(/href="([^"]*#v=1[^"]*)"/);
-      if (!sim || !sim[1].startsWith(locale === 'en' ? '/?lang=en#v=1' : '/#v=1') || !decodeShareHash(sim[1].slice(sim[1].indexOf('#')), data)) {
+      if (!sim || !sim[1].startsWith(locale === 'en' ? '/en/#v=1' : '/#v=1') || !decodeShareHash(sim[1].slice(sim[1].indexOf('#')), data)) {
         guideProblems.push(`${path}: simulator cta`);
       }
     }
@@ -2071,11 +2122,11 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
   // ---- 24f. Sitemap, robots & determinism ----
   const locs = [...site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const locSet = new Set(locs);
-  const wantUrls = new Set<string>([`${SITE_URL}/`, ...site.pages.map((p) => `${SITE_URL}${p.path}`)]);
+  const wantUrls = new Set<string>([`${SITE_URL}/`, `${SITE_URL}/en/`, ...site.pages.map((p) => `${SITE_URL}${p.path}`)]);
   const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
   const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
   check(
-    'sitemap.xml lists all 188 URLs (SPA home + 187 content pages, zh-HK & en) with 3 hreflang alternates per URL in the xhtml namespace',
+    'sitemap.xml lists all 188 URLs (2 simulator homes / and /en/ + 186 content pages) with 3 hreflang alternates per URL in the xhtml namespace',
     locs.length === 188 && locSet.size === 188 && missingUrls.length === 0 && altLinkCount === 188 * 3 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
     `${locs.length} URLs · ${altLinkCount} alternates`,
   );
@@ -2087,6 +2138,85 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
   check(
     'generator output is deterministic for a fixed date (same paths, page count and sitemap bytes)',
     again.pages.length === site.pages.length && again.sitemap === site.sitemap && again.pages.every((p, i) => p.path === site.pages[i].path && p.html.length === site.pages[i].html.length),
+  );
+
+  // ---- 24g. Simulator home pages, home-page content & UI helpers ----
+  const rootDir = process.cwd();
+  const zhIndex = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
+  const enIndex = readFileSync(resolve(rootDir, 'en/index.html'), 'utf8');
+  const hubTargets = new Set([...pages.keys(), '/', '/en/']);
+  const exploreParity = (['en', 'zh-HK'] as Locale[]).every((loc) => {
+    const c = HOME_EXPLORE[loc];
+    const other = HOME_EXPLORE[loc === 'en' ? 'zh-HK' : 'en'];
+    return (
+      c.stats.length === other.stats.length && c.stats.length === 4 &&
+      c.database.length === other.database.length && c.database.length === 4 &&
+      c.guides.length === other.guides.length && c.guides.length === 6 &&
+      c.faqs.length === other.faqs.length && c.faqs.length === 4 &&
+      c.inside.length === other.inside.length &&
+      c.guides.every((g) => {
+        const guide = GUIDES.find((x) => x.slug === g.slug);
+        return !!guide && guide[loc].title === g.title && guide[loc].description === g.desc;
+      }) &&
+      c.faqs.every((f) => f.q.trim().length >= 4 && f.a.trim().length >= 20) &&
+      c.inside.every((i) => i.label.trim().length >= 3 && i.text.trim().length >= 20)
+    );
+  });
+  check(
+    'home pages: both simulator homes are SPA entries (/ and /en/), all HomeExplore hub links resolve, and its 4 FAQs / 6 guides mirror the guide metadata in both languages',
+    zhIndex.includes('<div id="root"></div>') &&
+      zhIndex.includes('<script type="module" src="/src/main.tsx"></script>') &&
+      enIndex.includes('<div id="root"></div>') &&
+      enIndex.includes('<script type="module" src="/src/main.tsx"></script>') &&
+      exploreParity &&
+      HOME_EXPLORE.en.database.every((d) => hubTargets.has(`/${d.kind}/`)) &&
+      HOME_EXPLORE['zh-HK'].database.every((d) => hubTargets.has(`/${d.kind}/`)) &&
+      HOME_EXPLORE.en.guides.every((g) => hubTargets.has(`/en/guides/${g.slug}/`)) &&
+      HOME_EXPLORE['zh-HK'].guides.every((g) => hubTargets.has(`/guides/${g.slug}/`)),
+  );
+
+  // Centre-of-case CPU/GPU temperature HUD layout (pure helper used by the canvas renderer)
+  const hudLayouts = [760, 420, 340].map((w) => {
+    const l = computeCanvasLayout(w, 447.5 / 446.4);
+    const fontPx = Math.max(12, Math.min(23, Math.round(l.caseH * 0.036)));
+    return { l, hud: tempHudLayout(l, 130, 130, fontPx) };
+  });
+  check(
+    'CPU/GPU temperature HUD is centred on the exact centre of the case at desktop & mobile widths and never spills outside the case',
+    hudLayouts.every(
+      ({ l, hud }) =>
+        Math.abs(hud.cx - (l.caseX + l.caseW / 2)) < 1e-9 &&
+        Math.abs(hud.cy - (l.caseY + l.caseH / 2)) < 1e-9 &&
+        hud.x === hud.cx - hud.w / 2 &&
+        hud.y === hud.cy - hud.h / 2 &&
+        hud.w === hud.cellW * 2 &&
+        hud.x >= l.caseX &&
+        hud.x + hud.w <= l.caseX + l.caseW &&
+        hud.h > hud.fontPx &&
+        hud.h < l.caseH * 0.2,
+    ),
+    hudLayouts.map(({ hud }) => `${Math.round(hud.w)}×${Math.round(hud.h)} @ ${Math.round(hud.cx)},${Math.round(hud.cy)}`).join(' · '),
+  );
+
+  // Every AIO exposes both fan directions, and flipping the radiator bank moves its CFM between intake & exhaust.
+  const aioModesOk = data.coolers
+    .filter((c): c is AioCooler => c.type === 'aio')
+    .every((c) => c.airflow_options.fan_modes.includes('exhaust') && c.airflow_options.fan_modes.includes('intake'));
+  const baseCfg = createDefaultConfig(data);
+  const baseCase = data.cases.find((c) => c.id === baseCfg.caseId)!;
+  const baseCpu = data.cpus.find((c) => c.id === baseCfg.cpuId)!;
+  const baseGpu = data.gpus.find((g) => g.id === baseCfg.gpuId)!;
+  const baseCooler = data.coolers.find((c) => c.id === baseCfg.coolerId)!;
+  const radExhaust = computeThermal({ pcCase: baseCase, cpu: baseCpu, gpu: baseGpu, cooler: baseCooler, config: { ...baseCfg, aioFanMode: 'exhaust' } });
+  const radIntake = computeThermal({ pcCase: baseCase, cpu: baseCpu, gpu: baseGpu, cooler: baseCooler, config: { ...baseCfg, aioFanMode: 'intake' } });
+  check(
+    'radiator fan direction is adjustable for every AIO: both modes exist and flipping exhaust → intake shifts the radiator CFM from exhaust to intake',
+    aioModesOk &&
+      radExhaust.radiator_cfm > 0.5 &&
+      radExhaust.total_exhaust_cfm > radIntake.total_exhaust_cfm + 10 &&
+      radIntake.total_intake_cfm > radExhaust.total_intake_cfm + 10 &&
+      Math.abs(radExhaust.radiator_cfm - radIntake.radiator_cfm) < 1e-6,
+    `exhaust ${Math.round(radExhaust.total_exhaust_cfm)} / intake ${Math.round(radIntake.total_intake_cfm)} CFM`,
   );
   console.log(`    content: ${site.stats.pages} pages · ${locs.length} sitemap URLs · ${totalLinks} internal links · ${GUIDES.length} guides`);
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import type {
+  AioFanMode,
   Cooler,
   Cpu,
   FanState,
@@ -34,6 +35,7 @@ export interface CaseCanvasProps {
   onSetFanState: (id: string, state: FanState) => void;
   onSetFanRpm: (id: string, rpm: number) => void;
   onSetAioRpm: (rpm: number) => void;
+  onSetAioFanMode: (mode: AioFanMode) => void;
   onToggleAirDirection: () => void;
   onResetFans: () => void;
 }
@@ -94,6 +96,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     onSetFanState,
     onSetFanRpm,
     onSetAioRpm,
+    onSetAioFanMode,
     onToggleAirDirection,
     onResetFans,
   } = props;
@@ -246,7 +249,12 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     const fc = thermal.fans.find((f) => f.slot.id === hit.id);
     if (!fc || fc.disabled) return;
     onSelectFan(hit.id);
-    if (!fc.is_radiator) onCycleFan(hit.id);
+    if (fc.is_radiator) {
+      // Radiator fans are linked: clicking any of them flips the whole radiator bank's direction.
+      onSetAioFanMode(config.aioFanMode === 'exhaust' ? 'intake' : 'exhaust');
+    } else {
+      onCycleFan(hit.id);
+    }
   };
 
   const handleContextMenu = (e: ReactMouseEvent<HTMLCanvasElement>): void => {
@@ -272,6 +280,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           onClick={handleClick}
           onContextMenu={handleContextMenu}
           aria-label={t('app.title')}
+          data-temps={`CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`}
         />
       </div>
 
@@ -392,7 +401,10 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             })}
           </div>
 
-          <div className="rounded-xl border border-white/5 bg-black/25 px-3 py-2.5">
+          <div
+            className="rounded-xl border border-white/5 bg-black/25 px-3 py-2.5"
+            data-selected-fan={selected && !selected.disabled ? selected.slot.id : undefined}
+          >
             {!selected && <p className="text-xs text-slate-500">{t('fans.selectedNone')}</p>}
 
             {selected && selected.disabled && (
@@ -404,13 +416,42 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             )}
 
             {selected && !selected.disabled && selected.is_radiator && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-semibold text-slate-100">{fanLabel(locale, selected.slot)}</span>
                   <span className="inline-flex items-center gap-1 rounded-md border border-violet-400/30 bg-violet-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
                     {t('fans.linked')}
                   </span>
-                  <span className="text-slate-400">{t('aio.' + config.aioFanMode)}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-slate-400">{t('aio.directionLabel')}</span>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('aio.directionLabel')}>
+                    {(['exhaust', 'intake'] as AioFanMode[]).map((mode) => {
+                      const active = config.aioFanMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-aio-direction={mode}
+                          onClick={() => onSetAioFanMode(mode)}
+                          aria-pressed={active}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                            active
+                              ? mode === 'exhaust'
+                                ? 'border-orange-400/60 bg-orange-400/15 text-orange-200'
+                                : 'border-cyan-400/60 bg-cyan-400/15 text-cyan-200'
+                              : 'border-white/8 bg-white/[0.02] text-slate-400 hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: mode === 'exhaust' ? '#fb923c' : '#22d3ee' }}
+                          />
+                          {t('aio.' + mode)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <label className="text-[11px] text-slate-400" htmlFor="selected-fan-rpm">

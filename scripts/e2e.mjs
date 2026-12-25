@@ -121,6 +121,21 @@ check('initial URL hash populated with default build', initialHash.includes('cas
 let text = await bodyText();
 check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬器'));
 check('default telemetry shows CPU 55°C / GPU 62°C / 26°C air', text.includes('55°C') && text.includes('62°C') && text.includes('26°C'));
+const hudDefault = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
+check('canvas centre HUD exposes CPU 55°C / GPU 62°C on the default build', hudDefault === 'CPU 55°C · GPU 62°C', hudDefault);
+await clickButtonByText('滿載', false);
+const hudStress = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
+check(
+  'centre HUD temperatures update live when the load changes to stress',
+  /^CPU \d+°C · GPU \d+°C$/.test(hudStress) && hudStress !== hudDefault && (await getHashParam('load')) === 'stress',
+  hudStress,
+);
+await clickButtonByText('打機', false);
+await sleep(420);
+check(
+  'switching back to gaming restores the HUD temperatures',
+  (await getHashParam('load')) === 'gaming' && (await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '')) === hudDefault,
+);
 await page.screenshot({ path: path.join(OUT, 'desktop-default.png') });
 
 console.log('\n=== 2. Language switch ===');
@@ -128,10 +143,12 @@ check('click English', await clickButtonByText('English', true));
 text = await bodyText();
 check('EN title shown', text.includes('PC Airflow & Thermal Simulator') && text.includes('Hardware & Environment'));
 check('EN html lang', (await page.evaluate(() => document.documentElement.lang)) === 'en');
+check('English switch moves the simulator home URL to /en/', (await page.evaluate(() => location.pathname)) === '/en/');
 await page.screenshot({ path: path.join(OUT, 'desktop-en.png') });
 check('click 繁體中文', await clickButtonByText('繁體中文', true));
 text = await bodyText();
 check('zh-HK restored', text.includes('硬件與環境設定') && text.includes('即時數據與診斷'));
+check('zh-HK switch restores the simulator home URL to /', (await page.evaluate(() => location.pathname)) === '/');
 
 console.log('\n=== 3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 ===');
 await page.select('#sel-case', 'antec_c5_argb');
@@ -210,15 +227,47 @@ await page.focus('#selected-fan-rpm');
 for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
 await sleep(360);
 check('slider ArrowLeft ×5 lowers rear_1 to 65%', (await getHashParam('fans')).includes('rear_1:e65'));
-// 6b. click bound AIO slot top_2 (0.49, 0.04): select only, then tweak linked RPM
+// 6b. click bound AIO slot top_2 (0.49, 0.04): select + flip the linked radiator fan direction
 await clickCanvas(0.49 * ASPECT_O11, 0.04, ASPECT_O11, 'left');
-check('clicking AIO-bound top_2 does not cycle its state', (await getHashParam('fans')).includes('top_2:e65') && (await getHashParam('aio')) === 'top.x.70');
+check(
+  'clicking radiator fan top_2 on the canvas selects it & flips the radiator direction exhaust → intake',
+  (await getHashParam('aio')) === 'top.i.70' && (await getHashParam('fans')).includes('top_2:e65'),
+  `aio=${await getHashParam('aio')}`,
+);
 text = await bodyText();
 check('selected panel shows 跟隨水冷排 linked note', text.includes('跟隨水冷排') && text.includes('冷排聯動轉速'));
+check(
+  'selected radiator panel exposes exhaust/intake direction buttons with intake active',
+  await page.evaluate(() => {
+    const panel = document.querySelector('[data-selected-fan="top_2"]');
+    if (!panel) return false;
+    const pressed = [...panel.querySelectorAll('[data-aio-direction]')].map((b) => `${b.getAttribute('data-aio-direction')}:${b.getAttribute('aria-pressed')}`);
+    return pressed.includes('exhaust:false') && pressed.includes('intake:true');
+  }),
+);
+// Selected-panel direction button: exhaust → back to top.x.70
+await page.evaluate(() => document.querySelector('[data-selected-fan="top_2"] [data-aio-direction="exhaust"]')?.click());
+await sleep(360);
+check('selected-panel exhaust button switches the radiator back to exhaust (top.x.70)', (await getHashParam('aio')) === 'top.x.70');
 await page.focus('#selected-fan-rpm');
 for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
 await sleep(360);
 check('linked slider ArrowRight ×2 → AIO 72%', (await getHashParam('aio')) === 'top.x.72');
+// Selected-panel intake button + ConfigPanel direction buttons stay in sync
+await page.evaluate(() => document.querySelector('[data-selected-fan="top_2"] [data-aio-direction="intake"]')?.click());
+await sleep(360);
+check(
+  'selected-panel intake button → radiator intake at 72% and both direction controls agree',
+  (await getHashParam('aio')) === 'top.i.72' &&
+    (await page.evaluate(
+      () =>
+        [...document.querySelectorAll('button[aria-pressed]')].filter((b) => /排熱|吸冷/.test(b.textContent || '')).filter((b) => b.getAttribute('aria-pressed') === 'true').length === 2,
+    )),
+  `aio=${await getHashParam('aio')}`,
+);
+// Clicking the radiator fan on the canvas again flips intake → exhaust
+await clickCanvas(0.49 * ASPECT_O11, 0.04, ASPECT_O11, 'left');
+check('clicking the radiator fan on the canvas again flips intake → exhaust (top.x.72)', (await getHashParam('aio')) === 'top.x.72');
 // 6c. air cooler click flips direction (North + NH-D15 G2)
 await page.select('#sel-case', 'fractal_design_north');
 await sleep(350);
@@ -627,19 +676,24 @@ await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) =
 await sleep(320);
 const headEn = await readHead();
 check(
-  'switching to English live-updates <html lang>, title, description, og:locale & og:title',
+  'switching to English live-updates <html lang>, title, description, og:locale, og:title & moves canonical/og:url to /en/',
   headEn.lang === 'en' &&
     headEn.title.includes('PC Airflow') &&
     headEn.title.includes('CFD') &&
     headEn.title === headEn.ogTitle &&
     headEn.desc !== headZh.desc &&
     headEn.ogLocale === 'en_US' &&
-    headEn.canonical === headZh.canonical,
-  headEn.title,
+    headEn.canonical === `${headZh.canonical}en/` &&
+    headEn.ogUrl === headEn.canonical,
+  `${headEn.title.slice(0, 40)} · ${headEn.canonical}`,
 );
 await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '繁體中文')?.click());
 await sleep(320);
-check('switching back restores zh-HK html lang & title', (await readHead()).lang === 'zh-HK' && (await readHead()).title === headZh.title);
+const headBack = await readHead();
+check(
+  'switching back restores zh-HK html lang, title & root canonical',
+  headBack.lang === 'zh-HK' && headBack.title === headZh.title && headBack.canonical === headZh.canonical && headBack.ogUrl === headZh.canonical,
+);
 
 const footerLabels = await seoPage.evaluate(() =>
   [...document.querySelectorAll('nav [data-info-page]')].map((b) => ({ id: b.getAttribute('data-info-page'), label: (b.textContent || '').trim() })),
@@ -966,7 +1020,10 @@ const houseClicked = await moneyPage.evaluate(() => {
 });
 await sleep(300);
 const inquiry = await moneyPage.evaluate(() => (window.__pcAirflowEvents || []).filter((e) => e.event === 'ad_inquiry_click'));
-const stillOnSimulator = await moneyPage.evaluate(() => location.pathname === '/' && !!document.querySelector('canvas'));
+const stillOnSimulator = await moneyPage.evaluate(
+  (lang) => location.pathname === (lang === 'en' ? '/en/' : '/') && !!document.querySelector('canvas'),
+  moneyLang,
+);
 check(
   'clicking the house banner records ad_inquiry_click (with locale) and keeps the visitor on the simulator',
   houseClicked && inquiry.length === 1 && inquiry[0].props.locale === moneyLang && stillOnSimulator,
@@ -1079,11 +1136,11 @@ const enCase = await contentPage.evaluate(() => ({
   ctaHref: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
 }));
 check(
-  'English case page: lang=en, reciprocal hreflang to the zh-HK page and a ?lang=en simulator CTA',
+  'English case page: lang=en, reciprocal hreflang to the zh-HK page and an /en/ simulator CTA',
   enCase.lang === 'en' &&
     enCase.h1 === 'Antec Constellation Series C5 ARGB ATX' &&
     enCase.hreflangZh === `${siteOrigin}/cases/antec_c5_argb/` &&
-    enCase.ctaHref.startsWith('/?lang=en#v=1'),
+    enCase.ctaHref.startsWith('/en/#v=1'),
   JSON.stringify({ ...enCase, ctaHref: enCase.ctaHref.slice(0, 48) }),
 );
 await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
@@ -1092,6 +1149,7 @@ await sleep(1000);
 const openedEn = await contentPage.evaluate(() => ({
   lang: document.documentElement.lang,
   caseId: document.querySelector('#sel-case')?.value || '',
+  pathname: location.pathname,
   search: location.search,
   hash: location.hash.slice(0, 5),
   title: document.title,
@@ -1099,18 +1157,19 @@ const openedEn = await contentPage.evaluate(() => ({
   headerTitle: document.querySelector('header h1')?.textContent || '',
 }));
 check(
-  '?lang=en simulator CTA opens the simulator in English with the decoded case and English explore links',
+  'English case CTA opens the English simulator home (/en/) with the decoded case and English explore links',
   openedEn.lang === 'en' &&
     openedEn.caseId === 'antec_c5_argb' &&
-    openedEn.search === '?lang=en' &&
+    openedEn.pathname === '/en/' &&
+    openedEn.search === '' &&
     openedEn.hash === '#v=1&' &&
     openedEn.headerTitle.includes('PC Airflow & Thermal Simulator') &&
     openedEn.explore.length === 5 &&
     openedEn.explore.every((h) => (h || '').startsWith('/en/')),
-  JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, search: openedEn.search, explore: openedEn.explore }),
+  JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, pathname: openedEn.pathname, search: openedEn.search, explore: openedEn.explore }),
 );
 
-// Hubs & English landing
+// Hubs & the two simulator homes
 await contentPage.goto(`${BASE}gpus/`, { waitUntil: 'domcontentloaded' });
 await sleep(200);
 const gpuHub = await contentPage.evaluate(() => ({
@@ -1118,16 +1177,76 @@ const gpuHub = await contentPage.evaluate(() => ({
   h1: document.querySelector('h1')?.textContent || '',
 }));
 check('GPU hub lists all 20 GPU pages', gpuHub.cards === 20 && gpuHub.h1.includes('顯示卡資料庫'), JSON.stringify(gpuHub));
+
+// /en/ IS the English simulator home (same SPA app as /, English static head, self canonical)
 await contentPage.goto(`${BASE}en/`, { waitUntil: 'domcontentloaded' });
-await sleep(200);
-const enLanding = await contentPage.evaluate(() => ({
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1100);
+const enHome = await contentPage.evaluate(() => ({
   lang: document.documentElement.lang,
-  h1: document.querySelector('h1')?.textContent || '',
+  title: document.title,
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+  headerTitle: document.querySelector('header h1')?.textContent || '',
+  caseId: document.querySelector('#sel-case')?.value || '',
+  canvas: !!document.querySelector('canvas'),
+  temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
+  explore: !!document.querySelector('[data-home-explore]'),
   hubs: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => !!document.querySelector(`a[href="${h}"]`)),
-  sim: !!document.querySelector('a[href^="/?lang=en#v=1"]'),
+  guides: document.querySelectorAll('[data-explore-guide]').length,
+  faqs: document.querySelectorAll('[data-home-explore] details').length,
 }));
-check('English landing page (/en/) links to every hub and the English simulator with the default build', enLanding.lang === 'en' && enLanding.h1 === 'PC Airflow & Thermal Simulator' && enLanding.hubs && enLanding.sim, JSON.stringify(enLanding));
-await contentPage.screenshot({ path: path.join(OUT, 'content-en-landing.png') });
+check(
+  'English home (/en/) IS the simulator in English: canvas + default build, English head/canonical, and the Explore section with 4 hubs / 6 guides / 4 FAQs',
+  enHome.lang === 'en' &&
+    enHome.title.includes('PC Airflow') &&
+    enHome.canonical === `${siteOrigin}/en/` &&
+    enHome.headerTitle.includes('PC Airflow & Thermal Simulator') &&
+    enHome.caseId === 'lian_li_o11_vision_compact' &&
+    enHome.canvas &&
+    enHome.temps === 'CPU 55°C · GPU 62°C' &&
+    enHome.explore &&
+    enHome.hubs &&
+    enHome.guides === 6 &&
+    enHome.faqs === 4,
+  JSON.stringify({ lang: enHome.lang, caseId: enHome.caseId, canonical: enHome.canonical, guides: enHome.guides, faqs: enHome.faqs }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-en-home.png') });
+
+// zh-HK home (/) IS the simulator with the same Explore section
+await contentPage.evaluate(() => {
+  try {
+    localStorage.setItem('pc-airflow-locale', 'zh-HK');
+  } catch {
+    /* ignore */
+  }
+});
+await contentPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1000);
+const zhHome = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+  pathname: location.pathname,
+  canvas: !!document.querySelector('canvas'),
+  temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
+  explore: !!document.querySelector('[data-home-explore]'),
+  hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`a[href="${h}"]`)),
+  guides: document.querySelectorAll('[data-explore-guide]').length,
+  faqs: document.querySelectorAll('[data-home-explore] details').length,
+}));
+check(
+  'zh-HK home (/) IS the simulator with the Explore section (4 hubs / 6 guides / 4 FAQs) and self canonical',
+  zhHome.lang === 'zh-HK' &&
+    zhHome.canonical === `${siteOrigin}/` &&
+    zhHome.pathname === '/' &&
+    zhHome.canvas &&
+    zhHome.temps === 'CPU 55°C · GPU 62°C' &&
+    zhHome.explore &&
+    zhHome.hubs &&
+    zhHome.guides === 6 &&
+    zhHome.faqs === 4,
+  JSON.stringify({ lang: zhHome.lang, canonical: zhHome.canonical, guides: zhHome.guides, faqs: zhHome.faqs }),
+);
 
 // Mobile layout of a content page
 await contentPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });

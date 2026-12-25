@@ -1203,102 +1203,127 @@ function drawFanLabels(
   ctx.restore();
 }
 
-const BADGE_FONT = `700 11px ${FONT_SANS}`;
-const BADGE_CHROME = 28; // left 8 + dot 6 + gap 5 + right 9
+// ---------------------------------------------------------------------------
+// Centre-of-case CPU / GPU temperature HUD
+// ---------------------------------------------------------------------------
 
-function badgeWidth(ctx: CanvasRenderingContext2D, text: string): number {
-  ctx.save();
-  ctx.font = BADGE_FONT;
-  const w = ctx.measureText(text).width + BADGE_CHROME;
-  ctx.restore();
-  return w;
+export interface TempHudLayout {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Exact centre of the case rectangle. */
+  cx: number;
+  cy: number;
+  fontPx: number;
+  padX: number;
+  dividerGap: number;
+  /** Width of each half; equal halves put the divider right on the case centre. */
+  cellW: number;
 }
 
-function drawTempBadge(
-  ctx: CanvasRenderingContext2D,
-  left: number,
-  top: number,
-  text: string,
-  color: string,
-): { x: number; y: number; w: number; h: number } {
+/**
+ * Pure layout helper for the CPU/GPU temperature HUD drawn in the centre of the case.
+ * `cpuEntryW` / `gpuEntryW` are measured entry widths (dot + gap + text, in px) at `fontPx`.
+ * The HUD is always symmetric around the exact centre of the case rectangle and shrinks
+ * (via `cellW`) so it never spills outside narrow canvases.
+ */
+export function tempHudLayout(l: CanvasLayout, cpuEntryW: number, gpuEntryW: number, fontPx: number): TempHudLayout {
+  const padX = Math.round(fontPx * 0.65);
+  const dividerGap = Math.round(fontPx * 0.3);
+  const widest = Math.max(cpuEntryW, gpuEntryW);
+  const maxW = Math.max(96, l.caseW - 16);
+  const wantedHalf = widest + padX * 2 + dividerGap;
+  const cellW = Math.max(32, Math.min(maxW / 2, Math.ceil(wantedHalf)));
+  const w = cellW * 2;
+  const h = Math.round(fontPx * 2.15);
+  const cx = l.caseX + l.caseW / 2;
+  const cy = l.caseY + l.caseH / 2;
+  return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy, fontPx, padX, dividerGap, cellW };
+}
+
+function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
+  const { thermal, cpu, gpu } = scene;
+  const cpuText = `CPU ${Math.round(thermal.cpu_temp_c)}°C`;
+  const gpuText = `GPU ${Math.round(thermal.gpu_temp_c)}°C`;
+  const cpuAccent = tempAccent(thermal.cpu_temp_c, cpu.thermal_spec.tj_max_c);
+  const gpuAccent = tempAccent(thermal.gpu_temp_c, gpu.thermal_spec.tj_max_c);
+  const cpuDot = cpuAccent === '#e2e8f0' ? COL.intake : cpuAccent;
+  const gpuDot = gpuAccent === '#e2e8f0' ? COL.exhaust : gpuAccent;
+
+  // Largest readable size that still fits the case width (phones pick a smaller size).
+  const maxFont = Math.max(12, Math.min(23, Math.round(l.caseH * 0.036)));
+  let fontPx = maxFont;
+  let entryCpu = 0;
+  let entryGpu = 0;
+  let hud = tempHudLayout(l, 0, 0, fontPx);
+  for (; fontPx >= 10; fontPx -= 1) {
+    ctx.font = `800 ${fontPx}px ${FONT_MONO}`;
+    const dotR = Math.max(2.2, fontPx * 0.16);
+    const dotGap = Math.round(fontPx * 0.42);
+    entryCpu = dotR * 2 + dotGap + ctx.measureText(cpuText).width;
+    entryGpu = dotR * 2 + dotGap + ctx.measureText(gpuText).width;
+    hud = tempHudLayout(l, entryCpu, entryGpu, fontPx);
+    if (Math.max(entryCpu, entryGpu) + hud.padX * 2 + hud.dividerGap <= hud.cellW + 0.01) break;
+  }
+  fontPx = Math.max(10, fontPx);
+  const dotR = Math.max(2.2, fontPx * 0.16);
+  const dotGap = Math.round(fontPx * 0.42);
+  const radius = Math.min(hud.h * 0.32, 18);
+
   ctx.save();
-  ctx.font = BADGE_FONT;
-  const tw = ctx.measureText(text).width;
-  const w = tw + BADGE_CHROME;
-  const h = 21;
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 8;
-  rr(ctx, left, top, w, h, h / 2);
-  ctx.fillStyle = 'rgba(4,9,20,0.88)';
+  // Dark glass panel with a soft drop shadow
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 5;
+  rr(ctx, hud.x, hud.y, hud.w, hud.h, radius);
+  const bg = ctx.createLinearGradient(0, hud.y, 0, hud.y + hud.h);
+  bg.addColorStop(0, 'rgba(12,24,44,0.94)');
+  bg.addColorStop(1, 'rgba(4,9,20,0.94)');
+  ctx.fillStyle = bg;
   ctx.fill();
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = color + '99';
-  ctx.lineWidth = 1;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(125,211,252,0.55)';
+  ctx.lineWidth = 1.3;
   ctx.stroke();
-  // status dot
+
+  // Divider exactly on the case centre line
+  ctx.strokeStyle = 'rgba(148,163,184,0.3)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.arc(left + 11, top + h / 2, 3, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  // label
-  ctx.font = BADGE_FONT;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = color === '#e2e8f0' ? '#f8fafc' : color;
-  ctx.fillText(text, left + 19, top + h / 2 + 0.5);
+  ctx.moveTo(Math.round(hud.cx) + 0.5, hud.y + 7);
+  ctx.lineTo(Math.round(hud.cx) + 0.5, hud.y + hud.h - 7);
+  ctx.stroke();
+
+  const drawEntry = (text: string, entryW: number, centerX: number, textColor: string, dotColor: string): void => {
+    const left = centerX - entryW / 2;
+    ctx.beginPath();
+    ctx.arc(left + dotR, hud.cy + 0.5, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+    ctx.font = `800 ${fontPx}px ${FONT_MONO}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, left + dotR * 2 + dotGap, hud.cy + 0.5);
+  };
+  // Each label + value is centred in its own half (left = CPU, right = GPU).
+  drawEntry(cpuText, entryCpu, hud.cx - hud.cellW / 2, cpuAccent, cpuDot);
+  drawEntry(gpuText, entryGpu, hud.cx + hud.cellW / 2, gpuAccent, gpuDot);
   ctx.restore();
-  return { x: left, y: top, w, h };
 }
 
 function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
-  const { geo, thermal, cpu, gpu, locale } = scene;
+  const { geo, cpu, gpu, locale } = scene;
   ctx.save();
 
-  const cpuColor = tempAccent(thermal.cpu_temp_c, cpu.thermal_spec.tj_max_c);
-  const gpuColor = tempAccent(thermal.gpu_temp_c, gpu.thermal_spec.tj_max_c);
-  const cpuText = `CPU ${Math.round(thermal.cpu_temp_c)}°C`;
-  const gpuText = `GPU ${Math.round(thermal.gpu_temp_c)}°C`;
-
-  // --- CPU badge (above the cooler / pump block when there is headroom) ---
-  const cpuBox =
-    geo.cooler.kind === 'aio'
-      ? pxRect(l, geo.cooler.pump.rect)
-      : {
-          x: l.caseX + geo.cooler.rect.x * l.scale,
-          y: l.caseY + geo.cooler.rect.y * l.scale,
-          w: geo.cooler.rect.w * l.scale,
-          h: geo.cooler.rect.h * l.scale,
-        };
-  const cpuPillW = badgeWidth(ctx, cpuText);
-  let cpuX = cpuBox.x + cpuBox.w / 2 - cpuPillW / 2;
-  let cpuY = cpuBox.y - 26;
-  // If top fans reach into the badge band (compact cases), tuck the badge inside the cooler.
-  const topFanBottom = geo.fans
-    .filter((f) => f.zone === 'top' && !f.disabled)
-    .reduce((max, f) => Math.max(max, l.caseY + (f.cy + f.ry) * l.scale), -Infinity);
-  if (cpuY < l.caseY + 4 || cpuY < topFanBottom + 2) cpuY = cpuBox.y + 6;
-  cpuX = Math.max(l.caseX + 4, Math.min(l.caseX + l.caseW - cpuPillW - 4, cpuX));
-  drawTempBadge(ctx, cpuX, cpuY, cpuText, cpuColor);
-
-  // --- GPU badge ---
-  const gRect = pxRect(l, geo.gpu.rect);
-  const gpuPillW = badgeWidth(ctx, gpuText);
-  let gx: number;
-  let gy: number;
-  if (!geo.gpu.vertical) {
-    gx = gRect.x + gRect.w - gpuPillW;
-    gy = gRect.y - 26;
-    if (gy < l.caseY + 4) gy = gRect.y + 6;
-  } else {
-    gx = gRect.x;
-    gy = gRect.y - 26;
-    if (gy < l.caseY + 4) gy = gRect.y + 6;
-  }
-  gx = Math.max(l.caseX + 4, Math.min(l.caseX + l.caseW - gpuPillW - 4, gx));
-  drawTempBadge(ctx, gx, gy, gpuText, gpuColor);
+  // --- CPU + GPU temperatures: one prominent HUD in the centre of the case ---
+  drawTempHud(ctx, l, scene);
 
   // Vertical GPU tag
+  const gRect = pxRect(l, geo.gpu.rect);
   if (geo.gpu.vertical) {
     const tag = translate(locale, 'canvas.verticalGpu');
     drawPill(ctx, gRect.x + gRect.w / 2, gRect.y + 8, tag, {

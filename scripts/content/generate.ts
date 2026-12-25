@@ -1152,7 +1152,7 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 }
 
 // ---------------------------------------------------------------------------
-// Guide pages, hubs and the English landing page
+// Guide pages and hubs
 // ---------------------------------------------------------------------------
 
 function guideSimLink(locale: Locale, guide: Guide, data: HardwareData): string {
@@ -1367,60 +1367,6 @@ function guidesHubBody(locale: Locale): string {
   return JSON.stringify({ body, meta: { path, alt, title: `${title} · ${brandName(locale)}`, description: desc } });
 }
 
-function enLandingBody(data: HardwareData): string {
-  const locale: Locale = 'en';
-  const hash = encodeShareHash(createDefaultConfig(data));
-  const path = '/en/';
-  const alt = alternatePath(locale, path);
-  const title = 'PC Airflow & Thermal Simulator — Real-time 2D CFD Airflow, Cooling & Clearance Check';
-  const desc =
-    'Free interactive PC build tool: real-time 2D CFD airflow heatmap, fan-layout advisor, plus temperature and clearance estimates for 20 cases, coolers, CPUs and GPUs.';
-  const body = `${crumbsHtml([{ label: 'Home', href: '/en/' }, { label: 'PC Airflow & Thermal Simulator' }])}
-<article>
-  <p class="kicker">Free browser tool · English / 繁體中文</p>
-  <h1>PC Airflow &amp; Thermal Simulator</h1>
-  <p class="lead">Pick a case, CPU, cooler, GPU and fans, then watch a real-time 2D CFD heatmap and airflow particles react to every change. Get clearance warnings, a ranked fan-layout advisor and estimated CPU / GPU / RAM / case temperatures — free, no sign-up, runs entirely in your browser.</p>
-  <div class="cta-row">
-    <a class="btn btn-primary" href="/?lang=en#${hash}">Open the simulator (English) →</a>
-    <a class="btn" href="/en/guides/">Read the guides</a>
-    <a class="btn" href="/?page=about">About the project</a>
-  </div>
-  ${statsHtml([
-    { label: 'Hardware entries', value: '80', note: '20 cases · 20 coolers · 20 CPUs · 20 GPUs' },
-    { label: 'CFD method', value: '2D LBM', note: 'D2Q9 flow + D2Q5 temperature' },
-    { label: 'Backends', value: 'WebGPU + CPU', note: 'automatic Web Worker fallback' },
-    { label: 'Languages', value: 'EN / 繁中', note: 'every page and control' },
-  ])}
-  <section class="section">
-    <h2 class="sec">Explore the hardware database</h2>
-    <div class="link-grid">
-      <a class="link-tile" href="/en/cases/"><strong>Cases (20)</strong><span>GPU length limits, cooler height clearance, fan slots, radiator mounts and fit tables.</span></a>
-      <a class="link-tile" href="/en/coolers/"><strong>CPU coolers (10 air + 10 AIO)</strong><span>Height, radiator thickness, TDP rating, case compatibility and estimated CPU temperatures.</span></a>
-      <a class="link-tile" href="/en/cpus/"><strong>CPUs (20)</strong><span>Socket, idle / gaming / stress power, Tj max and cooler pairing estimates.</span></a>
-      <a class="link-tile" href="/en/gpus/"><strong>Graphics cards (20)</strong><span>Length, slots, power, flow-through ratio and which cases fit.</span></a>
-    </div>
-  </section>
-  <section class="section">
-    <h2 class="sec">Popular guides</h2>
-    ${guidesCards(locale, GUIDES.slice(0, 4))}
-  </section>
-  <section class="section">
-    <h2 class="sec">What is inside the simulator?</h2>
-    <div class="panel prose">
-      <ul>
-        <li><strong>Real-time 2D CFD:</strong> a D2Q9 Lattice-Boltzmann flow field with Boussinesq buoyancy and a D2Q5 temperature field, solved in WebGPU compute (144 rows) or a CPU Web Worker (88 rows) fallback.</li>
-        <li><strong>4-zone thermal model:</strong> pressure state, airflow derating, heat retention, dust-ingress index, estimated RAM temperature and up to 6 fan-layout suggestions.</li>
-        <li><strong>Clearance checks:</strong> GPU length, air-cooler height, radiator size and thickness conflicts, glass-top mode and vertical GPU cases.</li>
-        <li><strong>Share &amp; export:</strong> every build is encoded in the share link, and the diagnostic card exports as PNG.</li>
-      </ul>
-      <p>All numbers are model estimates for comparison and education — not laboratory measurements. Read <a href="/en/guides/how-the-simulator-works/">how the simulator works</a> for the full method and limitations.</p>
-    </div>
-  </section>
-  ${ctaBandHtml(locale, `/?lang=en#${hash}`, 'Open the simulator', 'Loads the default build instantly. Click fans to cycle intake → exhaust → off, flip the air cooler direction, and watch the temperatures and CFD view update.')}
-</article>`;
-  return JSON.stringify({ body, meta: { path, alt, title, description: desc } });
-}
-
 // ---------------------------------------------------------------------------
 // Site generation
 // ---------------------------------------------------------------------------
@@ -1603,7 +1549,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     });
   }
 
-  // ---- Hubs & English landing ------------------------------------------------
+  // ---- Hubs (cases / coolers / cpus / gpus / guides, zh-HK + en) --------------
   for (const kind of HUB_KINDS) {
     const zh = JSON.parse(hubBody('zh-HK', data, kind));
     const en = JSON.parse(hubBody('en', data, kind));
@@ -1664,33 +1610,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     });
     addPair(guidesHubPath('zh-HK'), guidesHubPath('en'), zhHtml, enHtml, 'weekly', '0.8');
   }
-  {
-    // English landing page (/en/); the zh-HK home is the SPA at /.
-    const en = JSON.parse(enLandingBody(data));
-    const enHtml = renderPage({
-      locale: 'en',
-      path: '/en/',
-      altPath: '/',
-      title: en.meta.title,
-      description: en.meta.description,
-      ogType: 'website',
-      jsonLd: [
-        {
-          '@context': 'https://schema.org',
-          '@type': 'WebPage',
-          name: 'PC Airflow & Thermal Simulator',
-          url: `${siteUrl}/en/`,
-          inLanguage: 'en',
-          description: en.meta.description,
-          isPartOf: { '@type': 'WebSite', name: brandName('en'), url: `${siteUrl}/` },
-        },
-      ],
-      body: en.body,
-      siteUrl,
-    });
-    addRawPage('en', '/en/', enHtml);
-    sitemapEntries.unshift({ zhPath: '/', enPath: '/en/', changefreq: 'weekly', priority: '1.0', lastmod: builtAt });
-  }
+  // Both home pages are the simulator SPA: `/` (zh-HK, built from index.html) and `/en/` (English,
+  // built from en/index.html by Vite). They are listed first in the sitemap as one hreflang pair.
+  sitemapEntries.unshift({ zhPath: '/', enPath: '/en/', changefreq: 'weekly', priority: '1.0', lastmod: builtAt });
 
   // ---- sitemap.xml (with hreflang alternates) & robots.txt --------------------
   const altLinks = (zhUrl: string, enUrl: string): string =>
@@ -1723,7 +1645,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
   files.set('robots.txt', robots);
 
   const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length) * 2;
-  const hubs = HUB_KINDS.length * 2 + 2 + 1; // 4 hubs ×2 langs + guides hubs ×2 + /en/ landing
+  const hubs = HUB_KINDS.length * 2 + 2; // 4 hubs ×2 langs + guides hubs ×2 (the two simulator homes are separate SPA HTML files)
   return {
     pages,
     files,

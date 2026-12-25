@@ -18,13 +18,14 @@ export const esc = (value: string): string =>
 export const otherLocale = (locale: Locale): Locale => (locale === 'en' ? 'zh-HK' : 'en');
 
 export const homePath = (locale: Locale): string => (locale === 'en' ? '/en/' : '/');
-export const simPath = (locale: Locale): string => (locale === 'en' ? '/?lang=en' : '/');
+/** Simulator home for the locale: `/` is the zh-HK simulator, `/en/` the English one. */
+export const simPath = (locale: Locale): string => (locale === 'en' ? '/en/' : '/');
 export const guidesHubPath = (locale: Locale): string => (locale === 'en' ? '/en/guides/' : '/guides/');
 export const hubPath = (locale: Locale, kind: HubKind): string => `${locale === 'en' ? '/en' : ''}/${kind}/`;
 export const itemPath = (locale: Locale, kind: HubKind, id: string): string => `${hubPath(locale, kind)}${id}/`;
 export const guidePath = (locale: Locale, slug: string): string => `${guidesHubPath(locale)}${slug}/`;
 export const infoPath = (locale: Locale, page: InfoSlug): string =>
-  locale === 'en' ? `/?lang=en&page=${page}` : `/?page=${page}`;
+  locale === 'en' ? `/en/?page=${page}` : `/?page=${page}`;
 export const simLink = (locale: Locale, hash: string): string => `${simPath(locale)}#${hash}`;
 
 export function alternatePath(locale: Locale, path: string): string {

@@ -14,8 +14,10 @@ function setHeadAttr(selector: string, attr: 'content' | 'href', value: string):
   if (el) el.setAttribute(attr, value);
 }
 
-function canonicalFor(page: InfoPageId | null): string {
-  return page ? `${SITE_URL}/?page=${page}` : `${SITE_URL}/`;
+function canonicalFor(locale: Locale, page: InfoPageId | null): string {
+  // Each language has its own simulator home URL: `/` (zh-HK) and `/en/` (English).
+  const base = `${SITE_URL}${locale === 'en' ? '/en/' : '/'}`;
+  return page ? `${base}?page=${page}` : base;
 }
 
 export function applyDocumentMeta(locale: Locale, page: InfoPageId | null = null): void {
@@ -25,7 +27,7 @@ export function applyDocumentMeta(locale: Locale, page: InfoPageId | null = null
   const description = translate(locale, 'meta.description');
   const title = page ? `${INFO_PAGES[page][locale].title} · ${siteName}` : baseTitle;
   const image = `${SITE_URL}${OG_IMAGE_PATH}`;
-  const canonical = canonicalFor(page);
+  const canonical = canonicalFor(locale, page);
 
   document.title = title;
   document.documentElement.lang = locale === 'zh-HK' ? 'zh-HK' : 'en';

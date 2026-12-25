@@ -29,6 +29,7 @@ import { decodeShareHash, encodeShareHash } from './utils/shareState';
 import { downloadDiagnosticCard } from './utils/exportImage';
 import { translate } from './i18n/translations';
 import InfoPage from './components/InfoPage';
+import HomeExplore from './components/HomeExplore';
 import AdsConsent from './components/AdsConsent';
 import AdSlot from './components/AdSlot';
 import { INFO_PAGE_IDS, parseInfoPage, type InfoPageId } from './content/infoPages';
@@ -43,9 +44,14 @@ const NEXT_FAN_STATE: Record<FanState, FanState> = {
   exhaust: 'none',
 };
 
+/** True for the two simulator home paths: `/` (zh-HK) and `/en/` (English). */
+function isSimulatorHomePath(pathname: string): boolean {
+  return pathname === '/' || pathname === '/en' || pathname === '/en/';
+}
+
 function detectLocale(): Locale {
   try {
-    // Static content pages link to the simulator with ?lang=en / ?lang=zh-HK so the right language opens directly.
+    // Explicit override: ?lang=en / ?lang=zh-HK (legacy deep links, shared URLs).
     const param = new URLSearchParams(window.location.search).get('lang');
     if (param === 'en' || param === 'zh-HK') return param;
     if (param === 'zh' || param === 'zh-TW' || param === 'zh-Hant') return 'zh-HK';
@@ -53,13 +59,20 @@ function detectLocale(): Locale {
     /* ignore malformed URLs */
   }
   try {
+    // `/en/` is the English simulator home; `/` is the zh-HK one. The URL wins over stored preferences.
+    const path = window.location.pathname;
+    if (path === '/en' || path === '/en/' || path.startsWith('/en/')) return 'en';
+  } catch {
+    /* ignore */
+  }
+  try {
     const saved = window.localStorage.getItem('pc-airflow-locale');
     if (saved === 'en' || saved === 'zh-HK') return saved;
   } catch {
     /* storage unavailable */
   }
-  const nav = (navigator.language || 'en').toLowerCase();
-  return nav.startsWith('zh') ? 'zh-HK' : 'en';
+  // No navigator-language guessing: `/` is the zh-HK home (hreflang sends English visitors to /en/).
+  return 'zh-HK';
 }
 
 function loadInitialConfig(): SimConfig {
@@ -117,6 +130,22 @@ export default function App() {
       window.localStorage.setItem('pc-airflow-locale', locale);
     } catch {
       /* ignore */
+    }
+  }, [locale]);
+
+  // Keep the home URL in sync with the active language (`/` = zh-HK, `/en/` = English).
+  // Explicit ?lang= deep links are left untouched until the visitor switches language.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('lang') || !isSimulatorHomePath(url.pathname)) return;
+      const want = locale === 'en' ? '/en/' : '/';
+      if (url.pathname !== want) {
+        url.pathname = want;
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      /* history API unavailable */
     }
   }, [locale]);
 
@@ -194,6 +223,15 @@ export default function App() {
     (next: Locale): void => {
       if (next === locale) return;
       track('language_switch', { from: locale, to: next });
+      try {
+        // Drop any explicit ?lang= override and move the home path to the matching language URL.
+        const url = new URL(window.location.href);
+        url.searchParams.delete('lang');
+        if (isSimulatorHomePath(url.pathname)) url.pathname = next === 'en' ? '/en/' : '/';
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        /* ignore */
+      }
       setLocale(next);
     },
     [locale],
@@ -346,6 +384,8 @@ export default function App() {
     const clean = new URL(window.location.href);
     clean.searchParams.delete('page');
     clean.searchParams.delete('lang');
+    // Share links use the language-matched home path (`/` or `/en/`), even after a legacy ?lang= visit.
+    if (isSimulatorHomePath(clean.pathname)) clean.pathname = locale === 'en' ? '/en/' : '/';
     const url = `${clean.origin}${clean.pathname}${clean.search}${hash}`;
     try {
       window.history.replaceState(null, '', `${clean.pathname}${clean.search}${hash}`);
@@ -448,6 +488,7 @@ export default function App() {
       onSetFanState={handleSetFanState}
       onSetFanRpm={handleSetFanRpm}
       onSetAioRpm={handleAioRpmChange}
+      onSetAioFanMode={handleAioFanModeChange}
       onToggleAirDirection={handleToggleAirDirection}
       onResetFans={handleResetFans}
     />
@@ -520,6 +561,8 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <HomeExplore locale={locale} />
 
       <footer className="mt-2">
         <div className="mx-auto w-full max-w-[1600px] px-3 pb-4 sm:px-5">

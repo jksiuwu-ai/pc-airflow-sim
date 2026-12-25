@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -62,11 +63,18 @@ function siteFilesPlugin(): Plugin {
 }
 
 // Pure static build — deployable as-is to Cloudflare Pages / Vercel.
+// Two HTML entries share the same app bundle: `/` (zh-HK simulator home) and `/en/` (English simulator home).
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), siteFilesPlugin()],
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        en: fileURLToPath(new URL('./en/index.html', import.meta.url)),
+      },
+    },
   },
 });
