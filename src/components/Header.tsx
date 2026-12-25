@@ -1,6 +1,8 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Locale } from '../types/hardware';
 import { translate } from '../i18n/translations';
+import { LOCALES, LOCALE_HTML_LANG, LOCALE_LABEL } from '../i18n/locales';
 
 export interface HeaderProps {
   locale: Locale;
@@ -83,6 +85,154 @@ function InfoIcon(): JSX.Element {
   );
 }
 
+function GlobeIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="10" cy="10" r="7.2" />
+      <path d="M2.9 10h14.2" />
+      <path d="M10 2.8c2.1 2 3.2 4.4 3.2 7.2s-1.1 5.2-3.2 7.2c-2.1-2-3.2-4.4-3.2-7.2S7.9 4.8 10 2.8Z" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3 w-3 shrink-0 opacity-70" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 7.5 5 5 5-5" />
+    </svg>
+  );
+}
+
+function CheckIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m4.5 10.5 3.8 3.5 7.2-8" />
+    </svg>
+  );
+}
+
+/** Top-right language dropdown: a single compact button that opens a 4-language menu. */
+function LanguageMenu({
+  locale,
+  onLocaleChange,
+  label,
+}: {
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
+  label: string;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent): void => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    // Move focus to the currently selected language so keyboard users can arrow through options.
+    const active = menuRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    active?.focus();
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const onMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  const choose = (loc: Locale): void => {
+    setOpen(false);
+    if (loc !== locale) onLocaleChange(loc);
+    btnRef.current?.focus();
+  };
+
+  return (
+    <div className="relative" ref={rootRef}>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        data-lang-toggle
+        data-locale={locale}
+        className={`inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-2 text-xs font-semibold transition ${
+          open
+            ? 'border-cyan-300/50 bg-cyan-400/10 text-cyan-100'
+            : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-cyan-300/45 hover:bg-cyan-400/10 hover:text-cyan-100'
+        }`}
+      >
+        <GlobeIcon />
+        <span>{LOCALE_LABEL[locale]}</span>
+        <ChevronDownIcon />
+      </button>
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={label}
+          data-lang-menu
+          onKeyDown={onMenuKeyDown}
+          className="absolute right-0 top-[calc(100%+8px)] z-50 min-w-[168px] overflow-hidden rounded-xl border border-cyan-300/25 bg-[#081120]/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl"
+        >
+          {LOCALES.map((loc) => {
+            const active = loc === locale;
+            return (
+              <button
+                key={loc}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                data-lang-option={loc}
+                lang={LOCALE_HTML_LANG[loc]}
+                onClick={() => choose(loc)}
+                className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                  active ? 'bg-cyan-400/15 text-cyan-100' : 'text-slate-300 hover:bg-white/[0.06] hover:text-slate-100'
+                }`}
+              >
+                <span>{LOCALE_LABEL[loc]}</span>
+                {active && <CheckIcon />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting, paused, onTogglePause }: HeaderProps) {
   const t = (key: string): string => translate(locale, key);
   return (
@@ -134,33 +284,8 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
             <span className="hidden 2xl:inline">{t('intro.open')}</span>
           </button>
 
-          {/* Language switch */}
-          <div
-            className="flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5"
-            role="group"
-            aria-label={t('lang.label')}
-          >
-            <button
-              type="button"
-              onClick={() => onLocaleChange('en')}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
-                locale === 'en' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              aria-pressed={locale === 'en'}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => onLocaleChange('zh-HK')}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
-                locale === 'zh-HK' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              aria-pressed={locale === 'zh-HK'}
-            >
-              繁體中文
-            </button>
-          </div>
+          {/* Language dropdown (English default + 繁體中文 / 日本語 / 한국어) */}
+          <LanguageMenu locale={locale} onLocaleChange={onLocaleChange} label={t('lang.label')} />
 
           <button type="button" onClick={onShare} className="btn-ghost" title={t('header.share')} aria-label={t('header.share')}>
             <LinkIcon />

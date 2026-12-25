@@ -1,0 +1,5 @@
+# Legacy English paths (`/en/...`) -> English is now served at the site root (`/`).
+# Traditional Chinese moved from `/...` to `/zh-HK/...`; Japanese lives at `/ja/...`, Korean at `/ko/...`.
+/en / 301
+/en/ / 301
+/en/* /:splat 301

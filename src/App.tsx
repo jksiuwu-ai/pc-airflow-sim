@@ -40,6 +40,15 @@ import { isAdsenseConfigured } from './config/monetization';
 import { AMAZON_TRACKING_ID } from './config/hardwareOffers';
 import { clearAdsConsent, readAdsConsent, writeAdsConsent, type AdsConsent as AdsConsentValue } from './utils/consent';
 import { readSavedConfig, writeSavedConfig } from './utils/savedConfig';
+import {
+  DEFAULT_LOCALE,
+  LOCALE_HOME,
+  LOCALE_PREFIX,
+  isLocale,
+  isSimulatorHomePath,
+  localeFromPathname,
+  parseLocaleParam,
+} from './i18n/locales';
 
 const NEXT_FAN_STATE: Record<FanState, FanState> = {
   none: 'intake',
@@ -47,35 +56,29 @@ const NEXT_FAN_STATE: Record<FanState, FanState> = {
   exhaust: 'none',
 };
 
-/** True for the two simulator home paths: `/` (zh-HK) and `/en/` (English). */
-function isSimulatorHomePath(pathname: string): boolean {
-  return pathname === '/' || pathname === '/en' || pathname === '/en/';
-}
-
 function detectLocale(): Locale {
   try {
-    // Explicit override: ?lang=en / ?lang=zh-HK (legacy deep links, shared URLs).
-    const param = new URLSearchParams(window.location.search).get('lang');
-    if (param === 'en' || param === 'zh-HK') return param;
-    if (param === 'zh' || param === 'zh-TW' || param === 'zh-Hant') return 'zh-HK';
+    // Explicit override: ?lang=en|zh-HK|ja|ko (legacy deep links, shared URLs).
+    const param = parseLocaleParam(new URLSearchParams(window.location.search).get('lang'));
+    if (param) return param;
   } catch {
     /* ignore malformed URLs */
   }
   try {
-    // `/en/` is the English simulator home; `/` is the zh-HK one. The URL wins over stored preferences.
-    const path = window.location.pathname;
-    if (path === '/en' || path === '/en/' || path.startsWith('/en/')) return 'en';
+    // Prefixed paths win over stored preferences: `/zh-HK/`, `/ja/`, `/ko/` (+ legacy `/en/`).
+    const fromPath = localeFromPathname(window.location.pathname);
+    if (fromPath) return fromPath;
   } catch {
     /* ignore */
   }
   try {
+    // Root `/`: restore this visitor's saved language; new visitors default to English.
     const saved = window.localStorage.getItem('pc-airflow-locale');
-    if (saved === 'en' || saved === 'zh-HK') return saved;
+    if (isLocale(saved)) return saved;
   } catch {
     /* storage unavailable */
   }
-  // No navigator-language guessing: `/` is the zh-HK home (hreflang sends English visitors to /en/).
-  return 'zh-HK';
+  return DEFAULT_LOCALE;
 }
 
 function loadInitialConfig(): SimConfig {
@@ -141,13 +144,13 @@ export default function App() {
     }
   }, [locale]);
 
-  // Keep the home URL in sync with the active language (`/` = zh-HK, `/en/` = English).
-  // Explicit ?lang= deep links are left untouched until the visitor switches language.
+  // Keep the home URL in sync with the active language (`/` = English default, `/zh-HK/`, `/ja/`, `/ko/`;
+  // legacy `/en/` is rewritten to `/`). Explicit ?lang= deep links are left untouched until the visitor switches.
   useEffect(() => {
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.has('lang') || !isSimulatorHomePath(url.pathname)) return;
-      const want = locale === 'en' ? '/en/' : '/';
+      const want = LOCALE_HOME[locale];
       if (url.pathname !== want) {
         url.pathname = want;
         window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
@@ -261,7 +264,7 @@ export default function App() {
         // Drop any explicit ?lang= override and move the home path to the matching language URL.
         const url = new URL(window.location.href);
         url.searchParams.delete('lang');
-        if (isSimulatorHomePath(url.pathname)) url.pathname = next === 'en' ? '/en/' : '/';
+        if (isSimulatorHomePath(url.pathname)) url.pathname = LOCALE_HOME[next];
         window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
       } catch {
         /* ignore */
@@ -430,8 +433,8 @@ export default function App() {
     const clean = new URL(window.location.href);
     clean.searchParams.delete('page');
     clean.searchParams.delete('lang');
-    // Share links use the language-matched home path (`/` or `/en/`), even after a legacy ?lang= visit.
-    if (isSimulatorHomePath(clean.pathname)) clean.pathname = locale === 'en' ? '/en/' : '/';
+    // Share links use the language-matched home path (`/`, `/zh-HK/`, `/ja/`, `/ko/`), even after a legacy ?lang= visit.
+    if (isSimulatorHomePath(clean.pathname)) clean.pathname = LOCALE_HOME[locale];
     const url = `${clean.origin}${clean.pathname}${clean.search}${hash}`;
     try {
       window.history.replaceState(null, '', `${clean.pathname}${clean.search}${hash}`);
@@ -635,7 +638,7 @@ export default function App() {
             ).map(([id, key, href]) => (
               <a
                 key={id}
-                href={`${locale === 'en' ? '/en' : ''}${href}`}
+                href={`${LOCALE_PREFIX[locale]}${href}`}
                 data-explore-link={id}
                 className="rounded px-0.5 py-0.5 text-slate-400 underline-offset-4 transition-colors hover:text-cyan-200 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan-300/70"
               >

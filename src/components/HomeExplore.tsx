@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import type { Locale } from '../types/hardware';
 import { HOME_EXPLORE } from '../content/homeExplore';
+import { LOCALE_PREFIX } from '../i18n/locales';
 
 export interface HomeExploreContentProps {
   locale: Locale;
@@ -15,13 +16,13 @@ function ChevronIcon(): JSX.Element {
 }
 
 /**
- * Bilingual intro content (stats, hardware database, popular guides, FAQ) shared by the
+ * Multilingual intro content (stats, hardware database, popular guides, FAQ) shared by the
  * top-right intro popup (`IntroPopup`). Kept in the DOM (hidden while the popup is closed) so
  * search engines can still read the text and follow the links.
  */
 export default function HomeExploreContent({ locale }: HomeExploreContentProps): JSX.Element {
   const c = HOME_EXPLORE[locale];
-  const prefix = locale === 'en' ? '/en' : '';
+  const prefix = LOCALE_PREFIX[locale];
   const link = (path: string): string => `${prefix}${path}`;
 
   return (

@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="zh-HK">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#050912" />
-    <title>PC 機箱風道與溫度模擬器 — 即時 2D CFD 風道、散熱與相容性檢查</title>
+    <title>PC Airflow &amp; Thermal Simulator — Real-time 2D CFD Airflow, Cooling &amp; Clearance Check</title>
     <meta
       name="description"
-      content="免費互動 PC 風道模擬器：即時 2D CFD 熱力圖、風扇配置建議，以及 20 款機箱、散熱器、CPU、GPU 的溫度與尺寸相容性估算。"
+      content="Free interactive PC airflow simulator: real-time 2D CFD heatmap, fan-layout advisor and temperature / clearance estimates for 20 cases, coolers, CPUs and GPUs."
     />
     <meta
       name="keywords"
-      content="PC airflow simulator, PC 風道模擬, 機箱散熱, 風扇配置, 一體式水冷, AIO 冷排, CPU 散熱器限高, 顯示卡限長, CFD, Lattice-Boltzmann, 砌機"
+      content="PC airflow simulator, PC case airflow, fan layout, AIO radiator, CPU cooler clearance, GPU length, CFD, Lattice-Boltzmann, PC build"
     />
     <meta name="robots" content="index,follow" />
     <meta name="application-name" content="PC Airflow & Thermal Simulator" />
@@ -21,8 +21,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="canonical" href="%SITE_URL%/" />
-    <link rel="alternate" hreflang="zh-HK" href="%SITE_URL%/" />
-    <link rel="alternate" hreflang="en" href="%SITE_URL%/en/" />
+    <link rel="alternate" hreflang="en" href="%SITE_URL%/" />
+    <link rel="alternate" hreflang="zh-HK" href="%SITE_URL%/zh-HK/" />
+    <link rel="alternate" hreflang="ja" href="%SITE_URL%/ja/" />
+    <link rel="alternate" hreflang="ko" href="%SITE_URL%/ko/" />
     <link rel="alternate" hreflang="x-default" href="%SITE_URL%/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -32,23 +34,25 @@
     <!-- Open Graph / social preview. %SITE_URL% comes from src/config/site.ts via vite.config.ts. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="PC Airflow & Thermal Simulator" />
-    <meta property="og:title" content="PC 機箱風道與溫度模擬器 — 即時 2D CFD 風道、散熱與相容性檢查" />
+    <meta property="og:title" content="PC Airflow &amp; Thermal Simulator — Real-time 2D CFD Airflow, Cooling &amp; Clearance Check" />
     <meta
       property="og:description"
-      content="免費互動 PC 風道模擬器：即時 2D CFD 熱力圖、風扇配置建議及 80 款硬件尺寸／溫度估算。Free interactive PC airflow simulator with real-time 2D CFD."
+      content="Free interactive PC airflow simulator: real-time 2D CFD heatmap, fan-layout advisor and temperature / clearance estimates for 80 hardware entries."
     />
     <meta property="og:url" content="%SITE_URL%/" />
     <meta property="og:image" content="%SITE_URL%/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="PC Airflow & Thermal Simulator — real-time 2D CFD airflow heatmap with PC case hardware" />
-    <meta property="og:locale" content="zh_HK" />
-    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:image:alt" content="PC Airflow &amp; Thermal Simulator — real-time 2D CFD airflow heatmap with PC case hardware" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_HK" />
+    <meta property="og:locale:alternate" content="ja_JP" />
+    <meta property="og:locale:alternate" content="ko_KR" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="PC 機箱風道與溫度模擬器 — 即時 2D CFD 風道、散熱與相容性檢查" />
-    <meta name="twitter:description" content="免費互動 PC 風道模擬器：即時 2D CFD 熱力圖、風扇配置建議及 80 款硬件尺寸／溫度估算。" />
+    <meta name="twitter:title" content="PC Airflow &amp; Thermal Simulator — Real-time 2D CFD Airflow, Cooling &amp; Clearance Check" />
+    <meta name="twitter:description" content="Free interactive PC airflow simulator: real-time 2D CFD heatmap, fan-layout advisor and temperature / clearance estimates for 80 hardware entries." />
     <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
     <meta name="twitter:image:alt" content="PC Airflow & Thermal Simulator — real-time 2D CFD airflow heatmap" />
 
@@ -57,13 +61,13 @@
         "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "PC Airflow & Thermal Simulator",
-        "alternateName": "PC 機箱風道與溫度模擬器",
+        "alternateName": ["PC 機箱風道與溫度模擬器", "PC エアフロー＆サーマルシミュレーター", "PC 공기흐름·열 시뮬레이터"],
         "url": "%SITE_URL%/",
         "description": "Interactive PC case airflow and thermal simulator with real-time 2D Lattice-Boltzmann CFD, a fan-layout advisor, and temperature and clearance estimates for 20 cases, 20 coolers, 20 CPUs and 20 GPUs.",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript. WebGPU optional — falls back to a Web Worker.",
-        "inLanguage": ["zh-HK", "en"],
+        "inLanguage": ["en", "zh-HK", "ja", "ko"],
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "featureList": [
@@ -80,10 +84,12 @@
   <body>
     <div id="root"></div>
     <noscript>
-      <div style="max-width: 720px; margin: 48px auto; padding: 0 20px; font-family: 'Microsoft JhengHei', 'PingFang TC', 'Segoe UI', sans-serif; line-height: 1.65; color: #cbd5e1">
-        <h1 style="font-size: 22px; color: #f8fafc">PC 機箱風道與溫度模擬器</h1>
-        <p>呢個互動模擬器需要 JavaScript 先可以運作，請開啟 JavaScript 後重新載入。</p>
-        <p lang="en"><strong>PC Airflow &amp; Thermal Simulator</strong> — an interactive PC case airflow, 2D CFD heatmap, fan-layout advisor and clearance checker covering 20 cases, 20 coolers, 20 CPUs and 20 GPUs. Please enable JavaScript to run the simulator.</p>
+      <div style="max-width: 720px; margin: 48px auto; padding: 0 20px; font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.65; color: #cbd5e1">
+        <h1 style="font-size: 22px; color: #f8fafc">PC Airflow &amp; Thermal Simulator</h1>
+        <p>This interactive simulator needs JavaScript to run. Please enable JavaScript and reload the page.</p>
+        <p lang="zh-HK">呢個互動模擬器需要 JavaScript 先可以運作，請開啟 JavaScript 後重新載入。</p>
+        <p lang="ja">このシミュレーターは JavaScript が必要です。JavaScript を有効にして再読み込みしてください。</p>
+        <p lang="ko">이 시뮬레이터는 JavaScript가 필요합니다. JavaScript를 활성화한 후 페이지를 새로고침하세요.</p>
       </div>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

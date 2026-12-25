@@ -3,7 +3,7 @@
 純前端、資料驅動的互動式「PC 機箱風道與溫度模擬器」。零後端、純靜態打包，可直接部署到 Cloudflare Pages / Vercel。
 
 - **技術棧**：Vite 8 + React 19 + TypeScript 7 + Tailwind CSS 4 + HTML5 Canvas（60 fps）
-- **語系**：English / 繁體中文（`zh-HK`）
+- **語系**：4 種語言 — **English（預設，`/`）**、繁體中文（`zh-HK`，`/zh-HK/`）、日本語（`ja`，`/ja/`）、한국어（`ko`，`/ko/`）；右上角單一語言下拉選單（`🌐 當前語言 ▾`）；UI、法務頁、首頁探索內容、372 個靜態硬件／指南／hub 頁全部翻譯，**硬件型號／品牌名保持英文**
 - **資料**：`src/data/cases.json`、`coolers.json`、`cpus.json`、`gpus.json`（每個檔案 20 款硬件：原有 10 款 + 新增 10 款，schema `1.0.0`）
 
 > 原始資料檔名為 `gemini-code-*.json`，已按內容重新命名為上述四個檔案（原有 10 款數值不變；`antec_c5_argb` 的顯示名稱已更新為官方全名「Antec Constellation Series C5 ARGB ATX」）。之後再為四個類別各追加了 10 款硬件（詳見下方「硬件陣容」）。
@@ -20,12 +20,12 @@
 ```bash
 npm install
 npm run dev        # 開發伺服器 http://localhost:5173（SPA；靜態內容頁用 build + preview 睇）
-npm run build      # tsc -b && vite build && tsx scripts/content/build.ts → dist/（/ 與 /en/ 兩個模擬器首頁 + 186 個靜態內容頁）
+npm run build      # tsc -b && vite build && tsx scripts/content/build.ts → dist/（/、/zh-HK/、/ja/、/ko/ 四個模擬器首頁 + 372 個靜態內容頁）
 npm run content    # 只重跑內容頁生成器（需先有 vite build 嘅 dist/）
 npm run preview    # 預覽 dist/（http://localhost:4173）
 npm run typecheck  # 只跑 TypeScript 檢查
-npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX＋暫停模擬＋Amazon 選購卡驗證腳本（309 項 assertion，無需瀏覽器）
-npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（186 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
+npm run verify     # 引擎＋上線包＋賺錢位＋內容引擎＋畫布/熱模型機制＋首頁 UX＋暫停模擬＋Amazon 選購卡＋四語系驗證腳本（304 項 assertion，無需瀏覽器）
+npm run e2e        # 可選：Puppeteer 視覺／互動 E2E（214 項檢查；使用系統 Chrome/Edge，可用 E2E_URL 指向 preview 或線上網址）
 ```
 
 ## 目錄結構
@@ -38,9 +38,8 @@ src/
   config/monetization.ts # 賺錢位開關：舊 affiliate 3 格卡、AdSense client／slot IDs、頁尾 house banner 開關（預設全部 OFF）
   config/hardwareOffers.ts # 頁底「所選硬件選購」Amazon Associates 連結：追蹤 ID pcairflowsim-20 + 67 個核實 ASIN（其餘 13 個自動退回帶 tag 搜尋連結）
   components/SelectedPartsCard.tsx # 頁面最底部全寬「所選硬件選購」section（`<main>` 最後、footer 之前；4 欄 grid）
-  content/infoPages.ts  # 關於／私隱政策／免責聲明／聯絡 雙語內容 + ?page= 解析
-  content/homeExplore.ts # 介紹彈窗雙語內容（統計、硬件資料庫、6 篇指南、4 條 FAQ）
-  en/index.html         # 英文模擬器首頁 HTML entry（同一個 SPA bundle；English head／canonical /en/）
+  content/infoPages.ts  # 關於／私隱政策／免責聲明／聯絡 四語內容（+ infoPagesJa.ts／infoPagesKo.ts）+ ?page= 解析
+  content/homeExplore.ts # 介紹彈窗四語內容（統計、硬件資料庫、6 篇指南、4 條 FAQ）
   engine/
     compatibility.ts    # 尺寸／冷排安裝位／厚度衝突檢查
     thermalCalc.ts      # 分區熱力平衡、氣壓、氣流折減、排風熱空氣回吸、規則診斷
@@ -56,7 +55,7 @@ src/
     geometry.ts         # 共享幾何（真實比例、點擊命中測試、冷排拖放安裝位目標）
     advisor.ts          # 風扇配置建議引擎（候選配置模擬 + 評分排序）
     build.ts            # 預設設定、切換機箱／散熱器、狀態清洗
-  i18n/translations.ts  # en / zh-HK 字典（含診斷訊息與參數本地化）
+  i18n/                 # locales.ts（LOCALES／LOCALE_PREFIX／LOCALE_HOME／OG_LOCALE…）、translations.ts（en／zh-HK）、ja.ts、ko.ts（每語言 288 key，key 與 placeholder 完全一致）
   utils/
     shareState.ts       # URL hash 狀態編解碼（分享配置連結）
     exportImage.ts      # 1600×1000 PNG 診斷卡合成
@@ -66,11 +65,12 @@ src/
     ads.ts              # AdSense script 載入器（只在有設定＋同意時呼叫）
     seo.ts              # 動態 title／description／OG／canonical（跟語言與 ?page=）
   components/
-    Header.tsx / ConfigPanel.tsx / CaseCanvas.tsx / ResultPanel.tsx
-    HomeExplore.tsx     # 介紹內容（HomeExploreContent：雙語文字、硬件／指南連結、FAQ；SEO 用）
+    Header.tsx          # header＋暫停掣＋LanguageMenu 語言下拉選單（English／繁體中文／日本語／한국어；鍵盤操作、Esc、點外面收埋）
+    ConfigPanel.tsx / CaseCanvas.tsx / ResultPanel.tsx
+    HomeExplore.tsx     # 介紹內容（HomeExploreContent：四語文字、硬件／指南連結（跟語言前綴）、FAQ；SEO 用）
     IntroPopup.tsx      # 右上角「介紹」按鈕打開嘅 popup 對話框（Esc／背景／× 關閉、focus trap、鎖滾動；內容收埋時保留喺 DOM）
     InfoPage.tsx        # 關於／私隱／免責／聯絡 對話框（Esc、focus trap、?page= deep link）
-    ErrorBoundary.tsx   # 雙語錯誤復原畫面（重新載入／重設預設）
+    ErrorBoundary.tsx   # 四語錯誤復原畫面（跟 URL／locale 顯示；重新載入／重設預設）
     AdSlot.tsx          # 廣告位：AdSense（設定＋同意）／頁尾 house「贊助這個位置」／乜都唔顯示
     AdsConsent.tsx      # 廣告 cookie 同意 banner（只在配置咗 AdSense 時出現）
     canvas/renderer.ts  # Canvas 場景繪製（機箱、硬件、風扇、熱力圖、箭頭、粒子、標籤、機箱上方 CPU/GPU 溫顯 HUD、拖動冷排安裝位高亮、機箱外排風回吸箭嘴 overlay）
@@ -78,20 +78,25 @@ public/
   favicon.svg / icons/  # favicon 與 PWA icons（192、512、maskable 512、apple-touch 180）
   manifest.webmanifest  # PWA manifest（standalone）
   og-image.png          # 1200×630 社交分享預覽圖
-  404.html              # 雙語 404 頁（Cloudflare Pages／Vercel 自動使用）
+  404.html              # 四語 404 頁（en／zh-HK／ja／ko；Cloudflare Pages／Vercel 自動使用）
+  _redirects            # 舊 /en、/en/、/en/* → 根路徑 301 轉址（English 現時喺 /）
   _headers              # Cloudflare Pages 安全標頭＋快取（Vercel 用 vercel.json）
   content.css           # 靜態內容頁（指南／硬件資料庫）共用樣式
   ads.txt               # AdSense ads.txt（pub-9393102477320524）
   google177651d176aa433e.html # Google Search Console 網站驗證檔
+index.html              # English 模擬器首頁 HTML entry（預設，canonical /；x-default）
+zh-HK/index.html        # 繁體中文模擬器首頁 HTML entry（canonical /zh-HK/）
+ja/index.html           # 日本語模擬器首頁 HTML entry（canonical /ja/）
+ko/index.html           # 한국어模擬器首頁 HTML entry（canonical /ko/）
 scripts/
   verify.ts             # 引擎＋上線包＋賺錢位＋內容引擎驗證（npm run verify）
   e2e.mjs               # 瀏覽器端到端測試（npm run e2e）
   content/              # 靜態 SEO 內容引擎（Node；由 npm run build 尾段執行）
-    guides.ts           #   8 篇雙語指南文章（sections、FAQ、相關指南、simulator preset）
-    html.ts             #   靜態頁 layout／head／header／footer／JSON-LD／表格／麵包屑
-    generate.ts         #   由 80 款硬件資料生成 186 頁＋sitemap.xml（188 URL，hreflang）＋robots.txt
+    guides.ts           #   8 篇指南（en／zh-HK）+ guides-ja.ts／guides-ko.ts 翻譯 + i18n.ts（172 條靜態字串 ja／ko 目錄）
+    html.ts             #   四語靜態頁 layout／head／header（details.lang-menu 語言選單）／footer／JSON-LD／hreflang／麵包屑
+    generate.ts         #   由 80 款硬件資料生成 372 頁（80 件 × 4 語言 + 8 指南 × 4 + 5 hub × 4）＋sitemap.xml（376 URL，每 URL 5 個 hreflang）＋robots.txt
     build.ts            #   CLI：寫入 dist/（npm run content）
-vite.config.ts          # 兩個 HTML entry（index.html → /、en/index.html → /en/）；%SITE_URL% 注入；dev 時提供 robots.txt + 基本 sitemap.xml
+vite.config.ts          # 四個 HTML entry（index.html → /、zh-HK/index.html、ja/index.html、ko/index.html）；%SITE_URL% 注入；dev 時提供 robots.txt + 基本 sitemap.xml
 vercel.json             # Vercel 版安全標頭與快取規則
 ```
 
@@ -266,29 +271,29 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 **內容引擎：靜態 SEO 頁（`scripts/content/`，工作包 2）＋模擬器首頁**
 
-用 80 款硬件資料＋8 篇雙語指南，喺 `npm run build` 尾段自動生成 **186 個靜態內容頁**（`tsx scripts/content/build.ts`，約 2 秒），再加上 Vite 產生嘅兩個模擬器首頁（`/` 同 `/en/`），全站 188 個可索引 URL。**模擬器就係首頁**：`/`（zh-HK）同 `/en/`（English）都直接載入同一個 React 模擬器 app，唔使再撳「Open simulator」；語言切換會同步將網址喺 `/` ↔ `/en/` 之間轉換，`?lang=en|zh-HK` 仍然支援作 override。首頁右上角新增「介紹」／「Overview」按鈕，打開 `IntroPopup` 彈窗（`HomeExploreContent`：雙語自我介紹、80 款硬件統計、4 個資料庫入口、6 篇熱門指南、4 條 FAQ）——內容唔再佔用首頁下方版面，但永遠保留喺 DOM（收埋時 `display:none`），令首頁仍有可索引文字同站內連結，同時保持模擬器第一眼可見。
+用 80 款硬件資料＋8 篇指南（四語），喺 `npm run build` 尾段自動生成 **372 個靜態內容頁**（`tsx scripts/content/build.ts`，約 4–6 秒），再加上 Vite 產生嘅四個模擬器首頁（`/`、`/zh-HK/`、`/ja/`、`/ko/`），全站 376 個可索引 URL。**模擬器就係首頁**：四個首頁都直接載入同一個 React 模擬器 app（English 係預設，住喺根路徑 `/`；`zh-HK`／`ja`／`ko` 各有自己 prefix），唔使再撳「Open simulator」；語言切換（右上角 `🌐 當前語言 ▾` 下拉選單）會同步將網址喺 `/` ↔ `/zh-HK/` ↔ `/ja/` ↔ `/ko/` 之間轉換，並記住喺 `localStorage`（`pc-airflow-locale`）；舊 `/en/*` 由 `public/_redirects` 301 轉去根路徑，`?lang=en|zh-HK|ja|ko`（兼容 `zh`／`zh-TW`／`jp`／`kr`）仍然支援作 override。首次到訪（冇儲存偏好）一律預設 English。首頁右上角有「介紹」／「Overview」（ja：紹介／ko：소개）按鈕，打開 `IntroPopup` 彈窗（`HomeExploreContent`：四語自我介紹、80 款硬件統計、4 個資料庫入口、6 篇熱門指南、4 條 FAQ，連結自動加語言前綴）——內容唔再佔用首頁下方版面，但永遠保留喺 DOM（收埋時 `display:none`），令首頁仍有可索引文字同站內連結，同時保持模擬器第一眼可見。
 
-- **URL 結構**（zh-HK 喺根路徑，English 喺 `/en/`；每頁都有 `hreflang` zh-HK／en／x-default 互指）：
-  - `/`（zh-HK 模擬器首頁）、`/en/`（English 模擬器首頁；同一個 SPA bundle，English head／canonical `/en/`）
-  - `/cases/`、`/cases/<id>/`｜`/en/cases/…`（20 款機箱 ×2）
-  - `/coolers/`、`/coolers/<id>/`｜`/en/coolers/…`（10 風冷＋10 AIO ×2）
-  - `/cpus/`、`/cpus/<id>/`｜`/en/cpus/…`（20 款 ×2）
-  - `/gpus/`、`/gpus/<id>/`｜`/en/gpus/…`（20 款 ×2）
-  - `/guides/`、`/guides/<slug>/`｜`/en/guides/…`（8 篇指南 ×2）
-  - 共 160 硬件頁 + 16 指南頁 + 10 hub 頁 = **186 個靜態內容頁**（另加 2 個模擬器首頁 HTML）；所有 URL 以 `/` 結尾（`dist/<path>/index.html`）。
-- **硬件頁內容**（每頁雙語、數據驅動、唔係倒模）：
+- **URL 結構**（English 喺根路徑，其餘語言有 prefix；每頁都有 5 個 `hreflang`：en／zh-HK／ja／ko／x-default → English 版本）：
+  - `/`（English 模擬器首頁，預設）、`/zh-HK/`、`/ja/`、`/ko/`（同一個 SPA bundle，各自有自己語言嘅靜態 head／self canonical；`public/_redirects` 將舊 `/en`、`/en/`、`/en/*` 301 轉去根路徑）
+  - `/cases/`、`/cases/<id>/`｜`/zh-HK/cases/…`｜`/ja/cases/…`｜`/ko/cases/…`（20 款機箱 ×4）
+  - `/coolers/`、`/coolers/<id>/`｜`/zh-HK/coolers/…`｜`/ja/coolers/…`｜`/ko/coolers/…`（10 風冷＋10 AIO ×4）
+  - `/cpus/`、`/cpus/<id>/`｜`/zh-HK/cpus/…`｜`/ja/cpus/…`｜`/ko/cpus/…`（20 款 ×4）
+  - `/gpus/`、`/gpus/<id>/`｜`/zh-HK/gpus/…`｜`/ja/gpus/…`｜`/ko/gpus/…`（20 款 ×4）
+  - `/guides/`、`/guides/<slug>/`｜`/zh-HK/guides/…`｜`/ja/guides/…`｜`/ko/guides/…`（8 篇指南 ×4）
+  - 共 320 硬件頁 + 32 指南頁 + 20 hub 頁 = **372 個靜態內容頁**（另加 4 個模擬器首頁 HTML）；所有 URL 以 `/` 結尾（`dist/<path>/index.html`）。
+- **硬件頁內容**（每頁四語、數據驅動、唔係倒模；型號／品牌名保持英文，其餘全部翻譯）：
   - 重點數據卡＋詳細規格表（尺寸／限高／限長／TDP／熱阻／功耗／Tj max／吹透比例…）
   - **機箱頁**：冷排安裝位表（位置、尺寸、厚度上限、聯動槽位）、風扇槽位表（尺寸、面板風阻、預設狀態、額定 CFM）、全部 20 張 GPU 相容表（剩餘／緊湊／超出 mm）、10 款風冷限高表、10 款水冷安裝位表、預設配置溫度估算（CPU／GPU／機箱平均／RAM／氣壓／入塵）、3–4 條 FAQ。
   - **散熱器頁**：規格表、20 款機箱相容表（風冷：限高差；AIO：可用安裝區＋厚度超限 mm）、三個參考 CPU 負載（9800X3D 打機、14900K 滿載、9950X3D 滿載）嘅估算 CPU 溫度＋距 Tj max、3 條 FAQ。
   - **CPU 頁**：規格表、配 3 款散熱器（SE-214-XT／NH-D15 G2／LF3 360）喺 Corsair 3500X 參考平台嘅打機／滿載估算、3 條 FAQ。
   - **GPU 頁**：規格表、20 款機箱限長相容表、O11 預設配置打機／滿載估算（GPU／CPU／機箱平均／氣壓）、3 條 FAQ。
-  - **模擬器 deep link**：每頁主 CTA 用預設配置＋`encodeShareHash()` 產生 `/#v=1…`（英文版 `/en/#v=1…`）；機箱 preset 自動揀「完全符合限高／冷排厚度」嘅散熱器同裝得落限長嘅 GPU，確保一撳就係無衝突配置；SPA 亦接受 `?lang=en|zh-HK` 參數直接指定介面語言（兼容舊連結）。
-  - **JSON-LD**：`Product` + `BreadcrumbList` + `FAQPage`（item 頁）；`Article` + `BreadcrumbList` + `FAQPage`（指南頁）；hub 用 `BreadcrumbList`；`/` 與 `/en/` 兩個模擬器首頁用 `WebApplication`。
-- **指南文章**（`scripts/content/guides.ts`，8 篇，每篇 4–5 節＋3 條 FAQ，英文 ≥ 3000 字元／中文 ≥ 1200 字元）：`case-airflow-basics`、`positive-vs-negative-pressure`、`aio-radiator-placement`、`air-cooler-direction-and-clearance`、`gpu-flow-through-and-case-airflow`、`glass-top-vs-mesh-top`、`fan-count-rpm-and-noise-tradeoff`、`how-the-simulator-works`（方法論＋限制，建立信任）。加新指南只需喺 `guides.ts` append 一個 object，hub／footer／sitemap／測試自動收錄。
-- **內部連結網**：header 導覽（指南／機箱／散熱器／CPU／GPU）＋footer 4 欄（探索、熱門指南、網站資訊）＋硬件頁互相連結（case ↔ gpu／cooler）＋相關指南卡＋麵包屑；全站 10,000+ 條站內連結，verify 會逐條檢查冇死 link。
-- **Sitemap**：`dist/sitemap.xml` 由生成器重寫，列出全部 **188 個 URL**（2 個模擬器首頁 `/`、`/en/` + 186 靜態內容頁，中英各一），每個 `<url>` 附 3 條 `<xhtml:link rel="alternate">`（zh-HK／en／x-default）；`robots.txt` 指向 sitemap。`lastmod` 用 build 日期（指南用文章更新日期規則）。
-- **建置流程**：`npm run build` = `tsc -b` → `vite build`（產生 `dist/index.html` 同 `dist/en/index.html` 兩個 SPA 首頁）→ `tsx scripts/content/build.ts`（寫入 186 個內容頁、覆寫 Vite 產生嘅基本 sitemap）。`npm run dev` 只服務 SPA；要睇內容頁請 `npm run build && npm run preview`（或 `npm run content` 重跑生成器）。
-- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 3 項首頁檢查：`/` 與 `/en/` 都係 SPA 入口、`en/index.html` 英文 head／canonical／hreflang／JSON-LD；186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1 個 h1／CSS／JSON-LD 全部正確；176 item+guide 頁標題與描述各自唯一；全站 10,082 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 188 URL × 3 alternates；robots；生成器輸出可重現；HomeExplore 雙語 4 條 FAQ／6 篇指南與 `guides.ts` 同步；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`；主控 bar／介紹彈窗新文案雙語齊全。E2E（該輪新增 19 項，當時共 167 項；最新共 186 項，見下表）：§1 溫顯 HUD 數值＋負載切換即時更新；§2 語言切換同步 `/` ↔ `/en/`；§5 逐把調整預設收起；§6b 畫布點擊冷排風扇切換方向、選取面板方向按鈕、與左側控制同步；§6b2 grab cursor、拖動冷排 top→bottom→side→top、中間放手取消、mount 按鈕同步；§6b3 主控 bar（混合平均 69%、一次過設定全部 80%、單獨調一把變混合 79%）；§14 英文 canonical 移到 `/en/`；§16 首頁右上角「介紹」彈窗（隱藏但喺 DOM、打開顯示 5 hub／6 指南／4 FAQ、鎖滾動＋focus、Esc／× 關閉）；§17 排風回吸卡＋診斷 → 點 `top_1` 改出風後清零；§17 畫布 overlay：toolbar「熱風回吸 +1.9°C」legend pill＋HUD 下方橙色虛線迴圈像素（472 粒）→ 改出風後 pill 消失、橙色像素 0；§18 自動儲存（每次改動寫入 localStorage、新頁無 hash 還原、reload 保持、share `#v=1` 優先並覆寫、損壞 JSON／未知 ID 回退預設）；§16 `/en/` 同 `/` 都係模擬器首頁＋HomeExplore（4 hub／6 指南／4 FAQ）、英文 case CTA → `/en/#v=1…` 解碼正確機箱、guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 CTA、GPU hub 20 張卡、390px 無橫向溢出（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過）。
+  - **模擬器 deep link**：每頁主 CTA 用預設配置＋`encodeShareHash()` 產生對應語言嘅首頁路徑＋`#v=1…`（en：`/#v=1…`、zh-HK：`/zh-HK/#v=1…`、ja：`/ja/#v=1…`、ko：`/ko/#v=1…`）；機箱 preset 自動揀「完全符合限高／冷排厚度」嘅散熱器同裝得落限長嘅 GPU，確保一撳就係無衝突配置；SPA 亦接受 `?lang=en|zh-HK|ja|ko` 參數直接指定介面語言（兼容舊連結）。
+  - **JSON-LD**：`Product` + `BreadcrumbList` + `FAQPage`（item 頁）；`Article`（`inLanguage` 跟語言）+ `BreadcrumbList` + `FAQPage`（指南頁）；hub 用 `BreadcrumbList`；四個模擬器首頁用 `WebApplication`（`inLanguage` 列齊 4 種語言）。
+- **指南文章**（`scripts/content/guides.ts` 嘅 8 篇英文原稿＋`guides-ja.ts`／`guides-ko.ts` 日韓翻譯＋ `zh-HK` 翻譯，每篇 4–5 節＋3 條 FAQ；字數門檻：EN ≥ 3000／zh-HK ≥ 1200／ja ≥ 1600／ko ≥ 1600 字元）：`case-airflow-basics`、`positive-vs-negative-pressure`、`aio-radiator-placement`、`air-cooler-direction-and-clearance`、`gpu-flow-through-and-case-airflow`、`glass-top-vs-mesh-top`、`fan-count-rpm-and-noise-tradeoff`、`how-the-simulator-works`（方法論＋限制，建立信任）。加新指南只需喺 `guides.ts` append 一個 object（＋`guides-ja.ts`／`guides-ko.ts` 翻譯），hub／footer／sitemap／測試自動收錄。
+- **內部連結網**：header 導覽（指南／機箱／散熱器／CPU／GPU）＋靜態頁 `<details class="lang-menu">` 語言切換器（4 個語言連結，跟目前頁面路徑轉語言）＋footer 4 欄（探索、熱門指南、網站資訊、其他語言）＋硬件頁互相連結（case ↔ gpu／cooler）＋相關指南卡＋麵包屑；全站 **22,024 條**站內連結，verify 會逐條檢查冇死 link。
+- **Sitemap**：`dist/sitemap.xml` 由生成器重寫，列出全部 **376 個 URL**（4 個模擬器首頁 `/`、`/zh-HK/`、`/ja/`、`/ko/` + 372 靜態內容頁，每頁四語），每個 `<url>` 附 5 條 `<xhtml:link rel="alternate">`（en／zh-HK／ja／ko／x-default → English），合共 1,880 條 alternates；`robots.txt` 指向 sitemap。`lastmod` 用 build 日期（指南用文章更新日期規則）。
+- **建置流程**：`npm run build` = `tsc -b` → `vite build`（產生 `dist/index.html`、`dist/zh-HK/index.html`、`dist/ja/index.html`、`dist/ko/index.html` 四個 SPA 首頁）→ `tsx scripts/content/build.ts`（寫入 372 個內容頁、覆寫 Vite 產生嘅基本 sitemap）。`npm run dev` 只服務 SPA；要睇內容頁請 `npm run build && npm run preview`（或 `npm run content` 重跑生成器）。
+- **驗證**：verify §24（16 項）＋§25（4 項）＋§26（3 項）＋上線包 4 個首頁 entry 檢查：`/`（English 預設）、`/zh-HK/`、`/ja/`、`/ko/` 都係 SPA 入口，各自正確 `lang`、本地化 title／description／canonical／4 語言 hreflang＋x-default／og:locale＋3 個 alternate／JSON-LD（`inLanguage` 4 語言）／noscript，舊 `en/index.html` 已移除兼且 `_redirects` 將 `/en`、`/en/`、`/en/*` 301 轉去根路徑；372 頁齊全（320 硬件＋32 指南＋20 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 4 語言 hreflang＋x-default／OG／1 個 h1／CSS／JSON-LD 全部正確；352 item+guide 頁標題與描述各自唯一；全站 22,024 條站內連結 0 死 link；每頁有返回模擬器連結、無 NaN／undefined 漏出；320 個硬件頁 deep link 解碼返正確硬件＋語言（en → `/#v=1…`、zh-HK → `/zh-HK/#v=1…`、ja → `/ja/#v=1…`、ko → `/ko/#v=1…`）；20 個機箱 preset 無衝突；指南字數／FAQ／JSON-LD／CTA；sitemap 376 URL × 5 alternates；robots；生成器輸出可重現；HomeExplore 四語 4 條 FAQ／6 篇指南與 `guides.ts` 標題／描述完全同步；i18n 四本字典 key 與 `{placeholder}` 完全一致；法務四頁四語鏡像結構；privacy 關鍵詞 ja／ko 檢查；CPU/GPU 溫顯 HUD 喺機箱上方（桌面＋手機）；所有 AIO 都支援出風／入風方向切換；排風熱空氣回吸（權重、警報門檻、預設 O11 不受影響、H6 預設輕微 warning）；拖動冷排安裝位目標（top/side/bottom、玻璃頂、North 只有 front、中間取消）；自動儲存 helper（`pc-airflow-config-v1` round-trip、損壞／未知 ID 回退、storage 被封鎖安全）；私隱政策提及 `pc-airflow-config-v1`。E2E 最新 **214 項**，見下表：§1 根路徑 `/zh-HK/` 載入 zh-HK 模擬器＋溫顯 HUD 數值＋負載切換即時更新；§2 語言下拉選單（單一按鈕 `🌐 當前語言 ▾`、role=menu、4 個 menuitemradio、鍵盤操作、Esc／點外面收埋）＋ English `/` ↔ 繁體中文 `/zh-HK/` ↔ 日本語 `/ja/` ↔ 한국어 `/ko/` 即時切換 UI／URL／canonical／localStorage ＋首次到訪預設 English ＋舊 `/en/` 重寫去 `/`；§14 英文 canonical 去 `/`、4 語言動態 head 更新、analytics `language_switch`（zh-HK→en→ja→ko→zh-HK）、4 個首頁 HTML entry、`_redirects`、四語 404；§16 四語 guides hub／指南頁（Article `inLanguage`）／語言切換器 `<details class="lang-menu">`／機箱 CTA（zh-HK 留喺 `/zh-HK/`、English 去 `/`）／GPU hub／`/`、`/zh-HK/`、`/ja/`、`/ko/` 四個首頁模擬器＋隱藏介紹彈窗＋HomeExplore 連結前綴；§19 暫停掣英文文案；§20 選購卡 zh-HK↔English 切換。（線上 https://pc-airflow-sim-a7b.pages.dev 全數通過。）
 
 **相容性規則**
 
@@ -309,13 +314,13 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 - **機箱上方溫度 HUD**：CPU 同 GPU 溫度以大型雙欄面板畫喺機箱正上方（`CANVAS_HUD_TOP = 10`、`CANVAS_TOP_BAND = 92`：HUD 佔 y 10–51，下面 41px 空隙用嚟畫外部回吸箭嘴；左右底 `CANVAS_PAD = 22`；`tempHudLayout()` 水平對齊機箱中心、跟寬度自動縮放），唔會遮住機箱入面嘅硬件同風扇；接近上限變黃、觸頂變紅。
 - **外部回吸箭嘴**：當有排風熱空氣被附近入風扇吸返（見右側「排風熱空氣回吸」），機箱外會出現動態橙色虛線迴圈＋箭嘴＋「回吸 +X°C」標籤（≥2.5°C 轉紅），toolbar 亦有「熱風回吸 +X°C」legend pill；純視覺提示，唔會改動任何溫度／風量數字。
 - **畫布工具**：熱力圖覆蓋層、氣流向量箭頭、重設為機箱預設風扇；左側 **CFD 2D 狀態徽章** 顯示目前求解器後端（WebGPU／CPU Worker／heuristic fallback）與網格尺寸。
-- **Header**：右上角 **「介紹」**（English：Overview）打開介紹彈窗（關於模擬器、硬件資料庫、6 篇熱門指南、4 條 FAQ；Esc／點背景／×／「關閉」都得，鎖背景滾動＋focus trap）、English／繁體中文、分享配置連結（配置同步寫入 URL hash，開啟連結即還原）、匯出風道診斷圖 PNG。
+- **Header**：右上角 **「介紹」**（English：Overview／ja：紹介／ko：소개）打開介紹彈窗（關於模擬器、硬件資料庫、6 篇熱門指南、4 條 FAQ；Esc／點背景／×／「關閉」都得，鎖背景滾動＋focus trap）、**語言下拉選單**（單一按鈕顯示「🌐 當前語言 ▾」：English／繁體中文／日本語／한국어，English 排第一同預設；`role="menu"`＋`menuitemradio`、開選單自動 focus 目前語言、↑↓／Home／End／Esc／Tab、點外面收埋）、分享配置連結（配置同步寫入 URL hash，開啟連結即還原）、匯出風道診斷圖 PNG。
 - **自動儲存每位用家配置**：任何改動（硬件、風扇、冷排、負載、室溫…）經 200ms debounce 自動寫入 `localStorage` 嘅 `pc-airflow-config-v1`；下次開 `https://…/`（冇 hash）自動還原；開啟分享連結 `#v=1…` 時分享配置優先，之後亦會成為該瀏覽器嘅已儲存配置；損壞 JSON／未知硬件 ID 會經 `sanitizeConfig()` 安全回退預設。頁尾有「配置會自動儲存喺呢個瀏覽器（只限本機，唔會上傳）」提示，私隱政策已列明。
 - **入塵量估算**：右側「風道與氣壓」會按氣壓與縫隙漏風量顯示 0–100 入塵指數、等級（低／中等／高）與說明。
 - **熱滯留／循環率 + 分區氣溫**：右側顯示 ρ（%、進氣額外升溫、頂部入風／換氣不足拆分）、說明文字，以及頂部／CPU 區／GPU 區／底部 4 區較室溫升幅。
 - **風扇配置建議**：右側「風扇配置建議」列出最多 6 個一鍵套用方案，每項附套用後嘅 CPU／GPU 溫度、入塵量預測與變化。
 - **頁尾資訊頁**：頁尾「關於／私隱政策／免責聲明／聯絡」以對話框開啟，支援 `?page=about|privacy|terms|contact` 深層連結（唔會影響 `#` 分享配置）；Esc／點背景／× 可關閉，開啟時鎖定背景滾動。
-- **頁尾探索連結**：頁尾「指南文章／機箱／散熱器／CPU／GPU」5 條連結（跟目前語言去 `/guides/…` 或 `/en/guides/…` 靜態內容頁）；右上角「介紹」彈窗再提供 4 個資料庫入口、6 篇熱門指南同 4 條 FAQ（原本放喺首頁下方，而家收埋喺 popup）；語言切換會將網址同步轉做 `/`（繁中）或 `/en/`（English），舊有 `?lang=en` 連結繼續有效。
+- **頁尾探索連結**：頁尾「指南文章／機箱／散熱器／CPU／GPU」5 條連結（跟目前語言去 `/guides/…`、`/zh-HK/guides/…`、`/ja/guides/…` 或 `/ko/guides/…` 靜態內容頁）；右上角「介紹」彈窗再提供 4 個資料庫入口、6 篇熱門指南同 4 條 FAQ（原本放喺首頁下方，而家收埋喺 popup）；語言切換會將網址同步轉做 `/`（English 預設）、`/zh-HK/`、`/ja/` 或 `/ko/`，並記住偏好；舊有 `?lang=en|zh-HK|ja|ko` 連結繼續有效，舊 `/en/…` 連結由 `_redirects` 301 轉去根路徑。
 
 ## 已驗證的邊界案例（`npm run verify` 及 E2E）
 
@@ -347,16 +352,17 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 | 熱滯留／循環率 ρ | 截圖情境（Antec C5 + NH-D15 G2 + 頂部兩把入風 80%、L→R）→ ρ = 19.8%（頂部入風），進氣額外 +0.55°C，觸發 `diag.heat_retention_top`；顧問建議「關閉頂部入風」或「整排改出風」，套用後 ρ = 0、GPU 降溫、警示消失；低換氣（E 14 CFM、無頂部入風）→ ρ = 7%、`diag.heat_retention` |
 | 2D CFD 求解器 | 封閉空腔質量守恆 \|Δm\|/m ≈ 8×10⁻⁶；浮力自然對流（無風扇 max\|u\| 0.015、外圈水庫頂部熱通量 0.014）令無風扇機箱內部平均 θ 比開風扇高 25%；風扇方向、玻璃頂封閉頂部通風口（0 頂部 vent）、AIO 冷頭固體／冷排熱源、GPU 多孔阻力、per-cell 熱量與解像度無關（總熱量 ∝ 內部 rows²）全部通過；20 機箱 case+halo mask 全數有效 |
 | CFD 後端與粒子 | 250 粒 CFD 對流粒子全部存活、0 粒入固體、166 粒升溫（> 0.25）、249/250 有位移；headless Chrome：WebGPU `180×180` 及（停用 WebGPU／`--disable-gpu`）CPU Worker `92×92` 自動後備，切換機箱自動重啟，無 console error |
-| 上線包（Launch package） | verify 309 項 assertion（上線包 +22：雙語資訊頁、私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁另檢 `/` 與 `/en/` 嘅 hreflang、`en/index.html` 英文 head／canonical／JSON-LD／noscript）；E2E 186 項（語言切換即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
+| 上線包（Launch package） | verify 304 項 assertion（上線包：四語資訊頁、四語私隱／免責內容、`?page=` 解析、OG／JSON-LD／noscript、OG 圖 1200×630、4 個 icons、manifest、四語 404、`_headers`、analytics 安全；另加 CFD、賺錢位、內容引擎章節；首頁檢 4 個 HTML entry（`/` English 預設、`/zh-HK/`、`/ja/`、`/ko/`）嘅 lang／title／canonical／4 語言 hreflang＋x-default／og:locale＋3 alternates／`inLanguage` 4 語言 JSON-LD／localized noscript、舊 `en/index.html` 已移除＋`_redirects` 301；i18n 四字典 key／placeholder 一致）；E2E 214 項（四語語言下拉選單切換＋即時更新 meta＋URL、頁尾四頁對話框、`?page=` 深層連結、analytics 事件、robots／sitemap／og-image／icons／manifest／404／`_headers`、ErrorBoundary、收益位預設關閉＋house banner、靜態內容頁與 deep link；線上 https://pc-airflow-sim-a7b.pages.dev 全數通過，包括 Cloudflare 實際套用 headers 同 `/assets/*` immutable 快取）；`npm run build` 無警告 |
 | 賺錢位（Monetization） | verify §23（14 項）：預設 ads／affiliate 全 OFF（`resolveAdPlacement`：footer → house、result → none）、affiliate URL 只接受 https＋merchant 自動推導、AdSense ID 格式驗證、consent gate（只有設定＋同意先 render AdSense）、`mailto` house banner、consent localStorage round-trip、AdSense loader 注入一次＋`adsbygoogle` queue、無 window/document 安全 no-op、翻譯 keys、私隱政策提及 `pc-airflow-consent-ads`＋AdSense／CMP、`ads.txt` 有效 DIRECT google.com 行＋與 `ADSENSE_CLIENT` 一致（現時 `pub-9393102477320524`，審查中所以 client 未開）、CF beacon 只在正式 host 載入（localhost 跳過）；E2E §15：頁尾 house banner 顯示＋mailto、預設零 AdSense／affiliate 請求／無 consent banner、點擊記錄 `ad_inquiry_click`；另以臨時測試設定（affiliate 3 格＋假 AdSense ID + stubbed script）實測：consent banner → 拒絕（0 請求）→ 重設 → 允許（載入 1 次 script、footer＋result 兩個廣告位、`affiliate_click`、reload 保持選擇）|
-| 內容引擎（Content engine） | verify §24（16 項）：186 頁齊全（160 硬件＋16 指南＋10 hub）、路徑唯一、每頁 lang／title／description／canonical／互指 hreflang／OG／1×h1／content.css／JSON-LD；176 item+guide 頁標題與描述各自唯一；10,082 條站內連結 0 死 link；無 NaN／undefined 漏出；160 個硬件 deep link 解碼返正確硬件＋語言（英文 → `/en/#v=1…`）；20 個機箱 preset 無衝突；指南字數（EN ≥ 3000／ZH ≥ 1200 字元）／FAQ／JSON-LD／CTA；sitemap 188 URL（2 首頁＋186 內容頁）× 3 hreflang alternates；robots；生成可重現；E2E §16：guides hub／CSS／sitemap、指南 JSON-LD＋FAQ、機箱頁 clearances＋FAQ＋CTA 載入正確機箱、英文 case 頁 CTA → `/en/#v=1…` 開英文模擬器＋英文 explore links、GPU hub 20 張卡、390px 無溢出；線上全數通過 |
-| 首頁模擬器與畫布體驗（Home & canvas UX） | `/` 與 `/en/` 都直接載入模擬器（兩個 Vite HTML entry 共用同一 SPA bundle；`en/index.html` 有 English head／canonical `/en/`）；語言切換同步 `/` ↔ `/en/`，`?lang=` 仍可 override；`HomeExplore` 探索內容（4 hub／6 指南／4 FAQ × 2 語言，連結同 `guides.ts` 同步；最初放喺首頁下方，現已改為右上角「介紹」彈窗，見下兩行）；水冷排風扇方向可調（畫布點擊切換、選取面板方向掣、左側「冷排風扇方向」三處同步，hash 即時反映 `aio=top.i/x`）；CPU／GPU 溫度 HUD（`data-temps`，桌面／手機自適應；位置見下一行）；verify 新增 6 項（§22 3 項＋§24 3 項）、E2E 新增 10 項（§1／§2／§6b／§14／§16），本地 preview 同線上全數通過 |
+| 內容引擎（Content engine） | verify §24（16 項）：372 頁齊全（320 硬件＋32 指南＋20 hub = 80 硬件 × 4 語言＋8 指南 × 4＋5 hub × 4）、路徑唯一（容許 `/zh-HK/` 大寫 prefix）、每頁 lang／title／description／canonical／互指 4 語言 hreflang＋x-default／og:locale＋3 alternates／OG／1×h1／content.css／JSON-LD；352 item+guide 頁標題與描述各自唯一；22,024 條站內連結 0 死 link；無 NaN／undefined 漏出；320 個硬件 deep link 解碼返正確硬件＋語言（en → `/#v=1…`、zh-HK → `/zh-HK/#v=1…`、ja → `/ja/#v=1…`、ko → `/ko/#v=1…`）；20 個機箱 preset 無衝突；指南字數（EN ≥ 3000／zh-HK ≥ 1200／ja ≥ 1600／ko ≥ 1600 字元）／FAQ／JSON-LD（Article `inLanguage` 跟語言）／CTA；sitemap 376 URL（4 首頁＋372 內容頁）× 5 hreflang alternates（1,880 條）；robots；生成可重現；E2E §16：四語 guides hub／CSS／sitemap、zh-HK／ja／ko 指南 JSON-LD＋FAQ＋語言切換器、zh-HK 機箱頁 clearances＋FAQ＋CTA 留喺 `/zh-HK/`、英文 case 頁 CTA → `/` 開英文模擬器＋無 prefix explore links、English／zh-HK GPU hub 20 張卡、`/`、`/zh-HK/`、`/ja/`、`/ko/` 四個首頁模擬器＋隱藏介紹彈窗＋HomeExplore 連結前綴、390px 無溢出；線上全數通過 |
+| 首頁模擬器與畫布體驗（Home & canvas UX） | `/`（English 預設）、`/zh-HK/`、`/ja/`、`/ko/` 都直接載入模擬器（四個 Vite HTML entry 共用同一 SPA bundle）；語言下拉選單切換同步網址（`/` ↔ `/zh-HK/` ↔ `/ja/` ↔ `/ko/`）並記住喺 `pc-airflow-locale`，`?lang=` 仍可 override；`HomeExplore` 探索內容（4 hub／6 指南／4 FAQ × 4 語言，連結同 `guides.ts` meta 同步；顯示喺右上角「介紹」彈窗）；水冷排風扇方向可調（畫布點擊切換、選取面板方向掣、左側「冷排風扇方向」三處同步，hash 即時反映 `aio=top.i/x`）；CPU／GPU 溫度 HUD（`data-temps`，桌面／手機自適應；位置見下一行）；verify 新增 6 項（§22 3 項＋§24 3 項）、E2E 新增 10 項（§1／§2／§6b／§14／§16），本地 preview 同線上全數通過 |
 | 畫布拖放、上方溫顯與排風回吸（Canvas drag, top HUD & exhaust recirculation） | CPU／GPU 溫度 HUD 移到機箱上方（獨立頂部 band，現時 `CANVAS_TOP_BAND = 92`／`CANVAS_PAD = 22`；`tempHudLayout()` 水平對齊機箱、完全喺機箱矩形之上、桌面／手機自適應）；拖動冷排（冷排板或任何冷排風扇）搬去其他合法安裝位：grab cursor → 拖動時高亮所有可用安裝位＋目標區標籤＋底部「放手安裝喺：X」→ 放手更新 `aioZone`（hash `top → bottom → side → top`；中間放手取消；click 仍切換風向；touch `pan-y`）；ConfigPanel 加拖動貼士；**排風熱空氣回吸**（`exhaust_recirc_*`：同面板 160/85mm、平面轉角 160/90mm×0.7、上限 65% 風量／12°C、固定點迭代 4 次；右側「排風熱空氣回吸」卡＋配對 chips＋`diag.exhaust_recirc` warn ≥0.4°C／danger ≥2.5°C＋匯出 PNG 標註；預設 O11 0°C 不變、H6 預設 +1.6°C；方法論指南加說明）；verify §25 新增 4 項、E2E 新增 9 項，本地 preview 同線上全數通過 |
 | 風扇主控、自動儲存與介紹彈窗（Master fan bar, auto-save & intro popup） | 風扇速度改為一條「全部風扇轉速」主控 bar（混合速度顯示平均＋「混合」徽章；拖動一次設定所有機箱風扇＋冷排轉速；ConfigPanel 舊冷排轉速滑桿移除）；按「逐把風扇調整」先展開逐把晶片＋選取面板（點畫布風扇自動展開；可再收起）；每位訪客配置自動儲存喺 `localStorage` 嘅 `pc-airflow-config-v1`（debounce 200ms；重開無 hash 首頁自動還原；分享 `#v=1…` 優先並覆寫已儲存配置；損壞 JSON／未知 ID 經 `sanitizeConfig()` 回退預設；頁尾加自動儲存提示；私隱政策更新）；首頁下方介紹內容移入右上角「介紹」／「Overview」按鈕打開嘅 `IntroPopup` 對話框（Esc／背景／×／「關閉」、focus trap、鎖背景滾動；收埋時 `display:none` 但內容保留喺 DOM 俾爬蟲讀取）；`HomeExplore` 改為 `HomeExploreContent`；verify §26 新增 3 項（共 295）、E2E 新增 17 項（當時共 165：§5 逐把調整預設收起 1 項、§6b3 主控 bar 與逐把面板 7 項、§16 介紹彈窗 3 項、§18 自動儲存 6 項），本地 preview 同線上全數通過 |
 | 畫布外部回吸箭嘴（Canvas recirculation overlay） | 純視覺提示、唔改任何數值模型：`drawExhaustRecircArrows()` 按 `thermal.exhaust_recirc_pairs`（`intake_rise_c ≥ 0.15°C`，最多 3 對）喺機箱外畫動態橙色虛線迴圈＋入風箭嘴（≥2.5°C 轉紅）：同面板向外凸 Bezier、跨面板（頂↔前／後、底↔前／後）沿機箱外角圓角折線；頂部／頂角附「回吸 +X°C」pill；toolbar 加「熱風回吸 +X°C」legend pill（`data-canvas-recirc`）。畫布邊距 `CANVAS_PAD = 22`、`CANVAS_HUD_TOP = 10`、`CANVAS_TOP_BAND = 92`（HUD 下方 41px 空隙）；E2E §17 新增 2 項（active 時 legend pill＋HUD 下方橙色像素 >60；改出風後 pill 消失＋橙色像素 = 0），當時共 167 項；verify 295 項（HUD 檢查更新為留 30px 以上空隙＋`CANVAS_HUD_TOP`、`CANVAS_PAD ≥ 20`）；本地 preview 同線上全數通過 |
 | CFD 外部空氣 halo（CFD exterior halo） | CFD 計算域由「只計機箱內」擴展到機箱四周各 12% 高度嘅外部空氣 halo（`CFD_EXT_MARGIN = 0.12`），仍然**純視覺**、唔改任何 thermal 數字／診斷／顧問結果：最外圈 grid ring 全部係開放 ambient 水庫；機箱牆 1-cell solid ring，只喺風扇槽位開 fluid vent 通道（`mask.vent`）；風扇強制延伸至風口通道＋向外 3 格 exterior jet／suction（`CFD_VENT_JET_DEPTH = 3`、`CFD_VENT_JET_K_SCALE = 0.55`）；移除舊入風局部冷卻（`cool[] = 0`），入風扇清涼空氣嚟自外部 ambient 水庫，所以附近排風羽流會被吸返入機箱；熱源只限機箱內部；`heatPerWatt = 0.08 × (interiorRows/144)²` 令每格熱量同解像度無關；WebGPU 180 total rows（O11 180×180 = 32,400 格）、CPU Worker 92 total rows（O11 92×92 = 8,464 格，~2.6–2.8 ms/step）；`CfdBounds` 傳入 snapshot／`FlowField`，`sampleFlow`／`sampleHeat`／`isSolidAt`／粒子邊界全部 bounds-aware，CFD 模式下粒子唔再喺排風口即時 respawn，可以飛出機箱再被吸返；renderer 熱力圖／向量／粒子改為 clip 喺 canvas 圓角（唔再 clip 喺機箱框），外部格用 gamma 提升＋邊緣淡出畫出稀釋羽流；verify §21 更新（case+halo mask、外圈水庫、vent 兩側、外部羽流、`top_1` 入風 vs 熄／出風嘅向內熱通量、bounds-aware `isSolidAt`、20 機箱 case+halo mask，當時共 298 項）；E2E §13 新增 2 項（HUD 與機箱之間空隙有暖色外部羽流像素、熄熱力圖後塌陷）＋更新 rows 至 180／92（當時共 169 項）；README、`how-the-simulator-works` 指南、`homeExplore`、`cfd.title` tooltip 雙語更新；本地 preview 同線上全數通過 |
 | 暫停模擬按鈕（Pause / resume simulation） | 頁面上方中間新增「暫停模擬」／「Pause simulation」pill 掣（`[data-pause-toggle]`、`aria-pressed`、`data-paused`）：桌面版絕對置中於 header（≥1024px 精準置中；header 右側 action 按鈕喺 lg–2xl 改為 icon-only＋tooltip 以騰出空間，≥1536px 顯示全文；已量度 1024–1600px 中英文都無重疊、標題唔截斷），手機版係 header 內自己一行置中；暫停時變琥珀色「繼續模擬」／「Resume simulation」＋play icon。**真正停止資源消耗**：`CfdClient.setPaused(true)` 取消 WebGPU RAF tick（無 step、無 readback）、通知 CPU Worker `pause`（清 timer、保留 solver 狀態）、暫停中嘅 `setScene` 會延後到 resume 才重建；`CaseCanvas` 嘅 60 fps RAF loop 暫停時完全唔 schedule（無 `sim.step`、無 redraw），並喺畫布中間顯示「已暫停模擬」overlay（`[data-canvas-paused]`）；暫停期間改配置只會畫一幀靜態 cross-section（HUD／硬件即時更新）但唔會推進模擬，繼續時才重建 CFD 場景；resume 無縫接續（WebGPU 重開 tick／Worker `resume` 續跑）；`sim_pause` analytics 事件。verify §27 新增 4 項（共 302：雙語 pause copy、`CfdClient` defer/resume、模擬 `self` 嘅 `CfdWorker` pause/resume/stop 真正零 snapshot、wiring audit）；E2E §19 新增 9 項（共 178：桌面置中＋label、暫停狀態＋overlay＋event、canvas 像素不變＋CFD steps 凍結、暫停中改配置單幀重繪、resume 重建 Antec C5 場景＋動畫恢復、英文文案、手機 390px 置中無溢出＋點擊暫停／繼續）；本地 preview 同線上全數通過 |
 | 所選硬件選購卡（Amazon Associates selected-parts card） | 頁面**最底部**（`<main>` 最後、footer 之前）新增全寬「所選硬件選購」／「Shop the selected parts」section（`src/components/SelectedPartsCard.tsx`，`[data-selected-parts-card]`；已由右欄搬落嚟，唔喺 ResultPanel 或 ConfigPanel；舊 3 格 affiliate 卡保持 OFF）：全寬 1／2／4 欄 grid（手機 1 欄、sm 2 欄、lg+ 4 欄），跟住目前揀選嘅 **機箱／散熱器／CPU／顯示卡** 即時更新 4 格連結；每行 `[data-buy-link]`＋`[data-buy-kind="product|search"]`＋`[data-buy-id]`、`target="_blank"`、`rel="sponsored nofollow noopener noreferrer"`、顯示「經 amazon.com」同「選購 ↗」／「Buy ↗」，點擊記錄 `buy_click`（category、id、kind、merchant），完全唔影響 thermal 數字／診斷／顧問。設定集中喺 `src/config/hardwareOffers.ts`：`AMAZON_TRACKING_ID = 'pcairflowsim-20'`、`AMAZON_MARKETPLACE = 'www.amazon.com'`、`HARDWARE_OFFERS`（**67 個核實 Amazon.com ASIN** 直連 `/dp/<ASIN>?tag=pcairflowsim-20`；其餘 **13 個** 冇對應官方 listing 嘅型號自動退回 `/s?k=<型號名>&tag=pcairflowsim-20` 帶 tag 搜尋連結；ASIN 經 amazon.com 美國區搜尋結果核對，ASIN 無效自動 fallback；tracking ID 空＝卡隱藏）。合規：卡內披露句＋頁尾 `[data-affiliate-disclosure]` 寫明「作為 Amazon Associate，我哋會從合資格購買中賺取佣金…」／“As an Amazon Associate I earn from qualifying purchases.”；私隱政策＋免責聲明更新（Amazon Associates、amazon.com 第三方網站、AdSense 仍預設 OFF）；唔顯示價錢／庫存。verify §28 新增 7 項（共 309：tracking config、URL builder 直連／fallback／停用／自訂 tag、80 件硬件全部有有效 Amazon https 連結 67+13、mapping 無未知 ID／重複 ASIN、預設 build 4 行順序、披露句＋私隱／免責雙語、wiring audit）；E2E §20 新增 8 項（共 186：頁底 section 係 `<main>` 最後一個 block／喺 3 欄 grid 之下、footer 之前、唔喺 aside 側欄、桌面 4 欄 grid、預設 4 行、每條 link tag／rel／target、中英披露＋頁尾、換 Antec C5／i9-14900K／NH-D15 G2 即時更新 ASIN、DeepCool AK400 search fallback、buy_click 事件、英文文案、手機 390px 無需切換 tab 都見到＋無溢出），並更新 §15「零 ad request／零舊 affiliate 卡」檢查（新卡連結唔會喺載入時發出任何請求）；本地 preview 同線上全數通過 |
+| 四語系（English 預設 + 繁體中文 + 日本語 + 한국어） | **English 成為預設語言，住喺根路徑 `/`**；繁體中文搬去 `/zh-HK/`，新增日本語 `/ja/`、한국어 `/ko/`（四個 Vite HTML entry：`index.html`、`zh-HK/index.html`、`ja/index.html`、`ko/index.html`，全部共用同一個 SPA bundle，各自有本地化 title／description／canonical／4 語言 hreflang＋x-default／og:locale＋3 alternates／`inLanguage` 4 語言 `WebApplication` JSON-LD／4 語 noscript）；舊 `/en`、`/en/`、`/en/*` 由 `public/_redirects` 301 轉去 `/`（app 內舊 `/en/` 亦會重寫去 `/`）。**Header 語言選單**（`Header.tsx` `LanguageMenu`）：單一按鈕顯示「🌐 當前語言 ▾」（globe SVG＋語言名＋chevron），`aria-haspopup="menu"`／`aria-expanded`，打開 `role="menu"` 4 個 `menuitemradio` 選項（English 排第一、繁體中文、日本語、한국어；目前語言有勾號、開選單自動 focus、↑↓／Home／End 移動、Esc 收埋並還 focus 去按鈕、Tab／點外面收埋）；切換即時更新 UI、`<html lang>`、title／description／OG／canonical／og:url，並將首頁 URL 改成 `/`、`/zh-HK/`、`/ja/`、`/ko/` 同時寫入 `localStorage`（`pc-airflow-locale`）；首次到訪（冇儲存偏好）一律 English；`?lang=en|zh-HK|ja|ko`（兼容 `zh`／`zh-TW`／`jp`／`kr`）仍可 override。**翻譯範圍**：全部 UI 288 個 key × 4 語言（`src/i18n/{translations,ja,ko}.ts`，key 與 `{placeholder}` 完全一致）、4 個法務頁（`infoPages.ts`＋`infoPagesJa.ts`／`infoPagesKo.ts`）、首頁 `HomeExplore`（統計、資料庫、6 篇指南、4 條 FAQ）、`IntroPopup`、`ErrorBoundary`、選購卡、匯出 PNG；**硬件型號／品牌名保持英文**。靜態內容引擎：`guides-ja.ts`／`guides-ko.ts` 翻譯全部 8 篇指南（每篇 4–5 節＋3 FAQ，文章字數達門檻）、`scripts/content/i18n.ts` 172 條靜態字串 ja／ko 目錄、`html.ts` 四語 layout（靜態頁 header 有 `<details class="lang-menu">`「🌐 語言 ▾」4 語言連結＋footer 語言連結）；生成 **372 頁**（硬件 80×4、指南 8×4、hub 5×4），sitemap **376 URL × 5 alternates**；四語 404；README／build log 更新。verify 304 項（i18n 四字典一致、四語法務頁鏡像＋關鍵詞、4 個首頁 entry、372 頁／376 URL／1,880 alternates／320 deep link／352 獨立 title+desc、舊 `en/` 已移除＋`_redirects`）；E2E 214 項（§2 語言下拉選單 UI＋鍵盤＋English／日本語／한국어／繁體中文／返回、URL／canonical／localStorage、首次到訪 English、舊 `/en/` 重寫；§14 四語動態 meta、4 語言 `language_switch` analytics、4 個首頁 entry、`_redirects`、四語 404；§16 四語 guides hub／指南頁／語言切換器／case CTA／`/ja/`、`/ko/` 首頁模擬器；§19／§20 透過下拉選單切英文）；本地 preview 同線上全數通過 |
 
 ## 上線與部署（Launch checklist）
 
@@ -366,7 +372,7 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 | 常數 | 用途 | 現時設定 |
 | --- | --- | --- |
-| `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代 `index.html` 同 `en/index.html` 內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`（內容生成器之後會覆寫成完整版）；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim-a7b.pages.dev`（Cloudflare 自動分配嘅免費 `*.pages.dev` 子網域：`pc-airflow-sim` 已被佔用，所以專案 `pc-airflow-sim` 獲分配 `-a7b` 後綴） |
+| `SITE_URL` | 網站公開網域（冇結尾 `/`）。`vite.config.ts` 會用佢取代四個首頁 entry（`index.html`、`zh-HK/index.html`、`ja/index.html`、`ko/index.html`）內所有 `%SITE_URL%`（canonical／Open Graph／Twitter／JSON-LD），並喺 build 時生成 `dist/robots.txt` 同 `dist/sitemap.xml`（內容生成器之後會覆寫成完整版）；`SITE_HOST` 亦用於匯出 PNG 卡上嘅網址 | `https://pc-airflow-sim-a7b.pages.dev`（Cloudflare 自動分配嘅免費 `*.pages.dev` 子網域：`pc-airflow-sim` 已被佔用，所以專案 `pc-airflow-sim` 獲分配 `-a7b` 後綴） |
 | `CONTACT_EMAIL` | 私隱政策、免責聲明、聯絡頁同 mailto 按鈕顯示嘅電郵 | `jksiuwu@gmail.com` |
 | `INFO_UPDATED_ISO` | 法律頁「最後更新」日期；改內容時同步更新 | `2026-12-25` |
 | `CF_BEACON_TOKEN` | Cloudflare Web Analytics site token（cookieless beacon，只會載入 `static.cloudflareinsights.com/beacon.min.js`；留空即唔載入任何第三方 script） | `'8b8ef…'`（已啟用 — site `pc-airflow-sim-a7b.pages.dev`） |
@@ -376,11 +382,12 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 ### 2. `npm run build` 出嘅 `dist/`
 
-- `index.html`（`/`，zh-HK 模擬器首頁）與 `en/index.html`（`/en/`，English 模擬器首頁）：同一個 SPA bundle，各自有靜態 title／description、self canonical、三個 hreflang alternates、Open Graph＋Twitter Card（1200×630 圖）、JSON-LD `WebApplication`、manifest／icons link、`<noscript>` fallback；`%SITE_URL%` 已全部替換。
+- `index.html`（`/`，English 模擬器首頁，預設）、`zh-HK/index.html`（`/zh-HK/`）、`ja/index.html`（`/ja/`）、`ko/index.html`（`/ko/`）：同一個 SPA bundle，各自有本地化靜態 title／description、self canonical、4 語言 hreflang alternates＋x-default、Open Graph＋Twitter Card（1200×630 圖）、`og:locale`＋3 個 alternate、JSON-LD `WebApplication`（`inLanguage` 4 語言）、manifest／icons link、本地化 `<noscript>` fallback；`%SITE_URL%` 已全部替換。
 - `assets/*`：Vite 指紋檔（Cloudflare 用 `_headers`、Vercel 用 `vercel.json` 設一年 immutable 快取）。
-- `robots.txt`、`sitemap.xml`：由內容生成器按 `SITE_URL` 寫入（sitemap 188 個 URL＋hreflang alternates、`lastmod` 自動更新）。
-- **靜態內容頁**：`cases/`、`coolers/`、`cpus/`、`gpus/`、`guides/` 及 `en/` 下共 186 個 `index.html`（每頁一個資料夾，Cloudflare Pages／Vercel 直接以 `/path/` 提供）；`content.css` 共用樣式。
-- `404.html`：自帶樣式嘅雙語 404 頁（noindex，連返 `/`）；`og-image.png`；`icons/`（192、512、maskable 512、apple-touch 180）；`manifest.webmanifest`；`favicon.svg`；`_headers`；`ads.txt`；Google 驗證檔。
+- `robots.txt`、`sitemap.xml`：由內容生成器按 `SITE_URL` 寫入（sitemap 376 個 URL × 5 hreflang alternates、`lastmod` 自動更新）。
+- **靜態內容頁**：`cases/`、`coolers/`、`cpus/`、`gpus/`、`guides/`（English）＋ `zh-HK/`、`ja/`、`ko/` 前綴下共 372 個 `index.html`（每頁一個資料夾，Cloudflare Pages／Vercel 直接以 `/path/` 提供）；`content.css` 共用樣式。
+- `_redirects`：`/en`、`/en/`、`/en/*` → `/`、`/:splat` 301（舊英文連結轉去新根路徑）。
+- `404.html`：自帶樣式嘅四語 404 頁（en／zh-HK／ja／ko；noindex，連返 `/` 同四個語言首頁）；`og-image.png`；`icons/`（192、512、maskable 512、apple-touch 180）；`manifest.webmanifest`；`favicon.svg`；`_headers`；`ads.txt`；Google 驗證檔。
 
 ### 3. 部署
 
@@ -394,14 +401,14 @@ score = −(T_CPU + T_GPU) − 0.25 × T_RAM − 0.05 × T_case − 0.06 × dust
 
 ### 4. 上線包已包含
 
-- **SEO／社交**：靜態雙語 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical）；JSON-LD；`robots.txt` + `sitemap.xml`；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 雙語內容。
-- **法務與信任頁**（雙語，`src/content/infoPages.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
+- **SEO／社交**：四語靜態 metadata + 動態 `applyDocumentMeta()`（跟語言同 `?page=` 即時更新 `<html lang>`、title、description、OG／Twitter、canonical、hreflang／og:locale alternates）；JSON-LD（`WebApplication` `inLanguage` 4 語言）；`robots.txt` + `sitemap.xml`（376 URL × 5 alternates）；PWA manifest + 4 個 icon；1200×630 `og-image.png`；`noscript` 四語內容。
+- **法務與信任頁**（四語，`src/content/infoPages.ts`＋`infoPagesJa.ts`／`infoPagesKo.ts`）：關於、私隱政策、免責聲明與使用條款、聯絡；頁尾導覽＋ `?page=` 深層連結；對話框有 `role="dialog"`、`aria-modal`、focus trap、Esc／背景點擊／× 關閉、焦點還原、背景滾動鎖定；聯絡頁有 `mailto:` 按鈕。
 - **流量分析**（現已啟用 Cloudflare Web Analytics，cookieless；只量度 page views／visits／Core Web Vitals，唔會送出自訂事件）：`src/utils/analytics.ts` 的 `track(event, props)`，已接入事件：`language_switch`、`share_copy`、`export_png`、`apply_advice`、`reset_fans`、`info_open`、`info_close`、`cfd_backend`（webgpu／cpu／heuristic）、`sim_pause`（paused: true／false）、`buy_click`（category、id、kind: product／search、merchant）、`app_error`（預設只存喺 `window.__pcAirflowEvents` 及 `window.dataLayer`；要送去外部收集端需設定 `ANALYTICS_ENDPOINT`，或頁面本身有 GTM／GA4／Plausible／Umami）。設定方法：
   - Cloudflare Web Analytics：已在 Cloudflare 後台為 `pc-airflow-sim-a7b.pages.dev` 建立 site 並將 beacon token 填入 `CF_BEACON_TOKEN`（`initAnalytics()` 動態載入 beacon，**只在 `SITE_URL` 嘅 hostname 先會載入**，localhost／preview 子網域唔會載入，避免 CORS 錯誤同測試污染）；後台數據通常幾分鐘內出現，headless 測試瀏覽可能被當作 bot 排除；
   - GTM／GA4（`window.dataLayer`）、Plausible（`window.plausible`）、Umami（`window.umami`）；
   - 自架收集端：設定 `ANALYTICS_ENDPOINT`，事件會以 `navigator.sendBeacon` POST JSON。
   - 最近 100 個事件亦存喺 `window.__pcAirflowEvents`（E2E 用）；analytics 任何錯誤都唔會影響模擬器。
-- **韌性與安全**：`ErrorBoundary` 雙語錯誤復原畫面（重新載入／重設為預設配置，記錄 `app_error`）；`_headers`（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`COOP`、資產快取；**刻意未加 CSP**，因為 WebGPU／WGSL 與日後可選嘅分析／廣告 script 需再調整，日後可另加 report-only CSP 測試）。
+- **韌性與安全**：`ErrorBoundary` 四語錯誤復原畫面（跟路徑／已儲存語言揀語言；重新載入／重設為預設配置，記錄 `app_error`）；`_headers`（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`COOP`、資產快取；**刻意未加 CSP**，因為 WebGPU／WGSL 與日後可選嘅分析／廣告 script 需再調整，日後可另加 report-only CSP 測試）。
 
 ### 5. 賺錢位（Monetization，`src/config/monetization.ts`＋`src/config/hardwareOffers.ts`）
 

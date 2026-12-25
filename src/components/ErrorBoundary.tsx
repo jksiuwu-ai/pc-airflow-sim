@@ -1,7 +1,8 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { SITE_NAME_EN, SITE_NAME_ZH } from '../config/site';
+import { SITE_NAME_EN, SITE_NAME_JA, SITE_NAME_KO, SITE_NAME_ZH } from '../config/site';
 import { translate } from '../i18n/translations';
+import { isLocale, localeFromPathname, parseLocaleParam } from '../i18n/locales';
 import type { Locale } from '../types/hardware';
 import { track } from '../utils/analytics';
 
@@ -15,13 +16,33 @@ interface State {
 
 function readLocale(): Locale {
   try {
+    const param = parseLocaleParam(new URLSearchParams(window.location.search).get('lang'));
+    if (param) return param;
+    const fromPath = localeFromPathname(window.location.pathname);
+    if (fromPath) return fromPath;
+  } catch {
+    /* ignore */
+  }
+  try {
     const saved = window.localStorage.getItem('pc-airflow-locale');
-    if (saved === 'en' || saved === 'zh-HK') return saved;
+    if (isLocale(saved)) return saved;
   } catch {
     /* storage may be unavailable */
   }
-  const nav = (typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en').toLowerCase();
-  return nav.startsWith('zh') ? 'zh-HK' : 'en';
+  return 'en';
+}
+
+function siteName(locale: Locale): string {
+  switch (locale) {
+    case 'zh-HK':
+      return SITE_NAME_ZH;
+    case 'ja':
+      return SITE_NAME_JA;
+    case 'ko':
+      return SITE_NAME_KO;
+    default:
+      return SITE_NAME_EN;
+  }
 }
 
 /**
@@ -60,7 +81,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             </svg>
           </div>
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-            {locale === 'zh-HK' ? SITE_NAME_ZH : SITE_NAME_EN}
+            {siteName(locale)}
           </p>
           <h1 className="mt-1.5 text-lg font-extrabold tracking-tight text-slate-50">{t('error.title')}</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-slate-400">{t('error.body')}</p>

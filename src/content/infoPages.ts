@@ -1,5 +1,8 @@
 import { CONTACT_EMAIL, INFO_UPDATED_ISO, SITE_VERSION } from '../config/site';
 import type { Locale } from '../types/hardware';
+import { INTL_LOCALE } from '../i18n/locales';
+import { INFO_PAGES_JA } from './infoPagesJa';
+import { INFO_PAGES_KO } from './infoPagesKo';
 
 /**
  * Bilingual content for the in-app information pages (About / Privacy / Disclaimer / Contact).
@@ -22,7 +25,7 @@ export interface InfoPageContent {
   blocks: InfoBlock[];
 }
 
-export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
+const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent>> = {
   about: {
     en: {
       kicker: 'About this tool',
@@ -42,7 +45,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
             '2D CFD solver: D2Q9 Lattice-Boltzmann flow with Boussinesq buoyancy and a D2Q5 temperature field. WebGPU compute is used when available, with an automatic CPU Web Worker fallback and a heuristic field as the final fallback.',
             '4-zone thermal model with pressure state, airflow derating, heat-retention ratio, dust-ingress index and RAM estimate.',
             'Fan-layout advisor: up to 6 one-click suggestions scored by CPU / GPU / RAM / case temperature, dust and RPM.',
-            'Horizontal or vertical GPU mounting, glass-top mode, radiator mount checks and a bilingual (English / 繁體中文) interface.',
+            'Horizontal or vertical GPU mounting, glass-top mode, radiator mount checks and a four-language (English / 繁體中文 / 日本語 / 한국어) interface.',
             'PNG diagnostic card export and shareable configuration links.',
           ],
         },
@@ -66,7 +69,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: 'Version & feedback',
           paragraphs: [
-            `Version ${SITE_VERSION} · static site, bilingual EN / 繁體中文. Found a bug, a wrong hardware spec or have an idea? Head to the Contact page — every message helps.`,
+            `Version ${SITE_VERSION} · static site in English / 繁體中文 / 日本語 / 한국어. Found a bug, a wrong hardware spec or have an idea? Head to the Contact page — every message helps.`,
           ],
         },
       ],
@@ -89,7 +92,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
             '2D CFD 求解器：D2Q9 Lattice-Boltzmann 流場（含 Boussinesq 浮力）＋ D2Q5 溫度場。支援 WebGPU 運算時會優先使用，否則自動改用 CPU Web Worker，最後以 heuristic 場作後備。',
             '四區熱力模型：氣壓狀態、氣流折減、熱滯留率、入塵指數與 RAM 溫度估算。',
             '風扇配置顧問：最多 6 個一鍵套用建議，按 CPU／GPU／RAM／機箱溫度、入塵量同轉速評分排序。',
-            '支援顯卡豎裝／橫裝、玻璃頂模式、水冷冷排安裝位與厚度檢查，以及 English／繁體中文雙語介面。',
+            '支援顯卡豎裝／橫裝、玻璃頂模式、水冷冷排安裝位與厚度檢查，以及 English／繁體中文／日本語／한국어 四語介面。',
             '可匯出 PNG 風道診斷卡，並以連結分享完整配置。',
           ],
         },
@@ -113,7 +116,7 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
         {
           heading: '版本與意見',
           paragraphs: [
-            `版本 ${SITE_VERSION} · 純靜態網站，English／繁體中文雙語。發現 bug、硬件規格有錯，或者有咩想加？歡迎去「聯絡」頁話我知，每一則意見都有幫助。`,
+            `版本 ${SITE_VERSION} · 純靜態網站，English／繁體中文／日本語／한국어 四語。發現 bug、硬件規格有錯，或者有咩想加？歡迎去「聯絡」頁話我知，每一則意見都有幫助。`,
           ],
         },
       ],
@@ -386,6 +389,13 @@ export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
   },
 };
 
+export const INFO_PAGES: Record<InfoPageId, Record<Locale, InfoPageContent>> = {
+  about: { ...INFO_PAGES_BASE.about, ja: INFO_PAGES_JA.about, ko: INFO_PAGES_KO.about },
+  privacy: { ...INFO_PAGES_BASE.privacy, ja: INFO_PAGES_JA.privacy, ko: INFO_PAGES_KO.privacy },
+  terms: { ...INFO_PAGES_BASE.terms, ja: INFO_PAGES_JA.terms, ko: INFO_PAGES_KO.terms },
+  contact: { ...INFO_PAGES_BASE.contact, ja: INFO_PAGES_JA.contact, ko: INFO_PAGES_KO.contact },
+};
+
 export function isInfoPageId(value: string | null | undefined): value is InfoPageId {
   return value === 'about' || value === 'privacy' || value === 'terms' || value === 'contact';
 }
@@ -403,7 +413,7 @@ export function parseInfoPage(search: string): InfoPageId | null {
 /** Human-friendly "last updated" date for the legal pages. */
 export function formatInfoDate(locale: Locale): string {
   try {
-    return new Intl.DateTimeFormat(locale === 'zh-HK' ? 'zh-HK' : 'en-GB', {
+    return new Intl.DateTimeFormat(INTL_LOCALE[locale], {
       day: 'numeric',
       month: 'long',
       year: 'numeric',

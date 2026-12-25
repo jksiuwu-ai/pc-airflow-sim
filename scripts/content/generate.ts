@@ -24,7 +24,6 @@ import {
   KIND_KICKER,
   KIND_LABEL,
   KIND_LABEL_SHORT,
-  alternatePath,
   brandName,
   breadcrumbJsonLd,
   crumbsHtml,
@@ -36,7 +35,6 @@ import {
   guidesHubPath,
   homePath,
   hubPath,
-  infoPath,
   itemPath,
   renderPage,
   simLink,
@@ -45,11 +43,13 @@ import {
   tr,
   type HubKind,
 } from './html.ts';
+import { LOCALES, LOCALE_HTML_LANG, LOCALE_PREFIX, localizeContentPath } from '../../src/i18n/locales.ts';
 
 /**
  * Static SEO content generator: 80 hardware profile pages + editorial guides + hub pages, each in
- * zh-HK (default paths) and English (/en/...), wired together with internal links, hreflang
- * alternates, JSON-LD, sitemap entries and simulator deep links preloaded with share hashes.
+ * 4 locales — English (default root paths), zh-HK (/zh-HK/...), ja (/ja/...), ko (/ko/...) — wired
+ * together with internal links, hreflang alternates, JSON-LD, sitemap entries and simulator deep
+ * links preloaded with share hashes.
  *
  * Run via `npm run build` (after `vite build`) or `npm run content`.
  */
@@ -76,8 +76,13 @@ export interface GeneratedSite {
   stats: { pages: number; items: number; guides: number; hubs: number };
 }
 
-const LOCALES: Locale[] = ['zh-HK', 'en'];
 const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus'];
+
+/** 4-language literal map (en is the default locale). */
+type L4 = Record<Locale, string>;
+const pick = (locale: Locale, m: L4): string => m[locale];
+/** Localised path of an English-rooted path for the given locale (for the 4-locale page loop). */
+const localePath = (enPath: string, locale: Locale): string => (locale === 'en' ? enPath : localizeContentPath(enPath, 'en', locale));
 
 const fmt = (n: number, digits = 0): string => n.toFixed(digits);
 const fmt1 = (n: number): string => n.toFixed(1);
@@ -89,56 +94,76 @@ const round = (n: number): number => Math.round(n);
 // ---------------------------------------------------------------------------
 
 function zoneName(locale: Locale, zone: string): string {
-  const map: Record<string, [string, string]> = {
-    top: ['Top', '頂部'],
-    side: ['Side', '側面'],
-    bottom: ['Bottom', '底部'],
-    front: ['Front', '前面'],
-    rear: ['Rear', '機尾'],
+  const map: Record<string, L4> = {
+    top: { en: 'Top', 'zh-HK': '頂部', ja: 'トップ', ko: '상단' },
+    side: { en: 'Side', 'zh-HK': '側面', ja: 'サイド', ko: '측면' },
+    bottom: { en: 'Bottom', 'zh-HK': '底部', ja: 'ボトム', ko: '하단' },
+    front: { en: 'Front', 'zh-HK': '前面', ja: 'フロント', ko: '전면' },
+    rear: { en: 'Rear', 'zh-HK': '機尾', ja: 'リア', ko: '후면' },
   };
-  const pair = map[zone] ?? [zone, zone];
-  return tr(locale, pair[0], pair[1]);
+  return pick(locale, map[zone] ?? { en: zone, 'zh-HK': zone, ja: zone, ko: zone });
 }
 
 function slotLabel(locale: Locale, slot: FanSlot): string {
   return fanLabel(locale, slot);
 }
 
-const CASE_CATEGORY: Record<string, [string, string]> = {
-  dual_chamber: ['Dual-chamber', '雙艙式'],
-  airflow_mid_tower: ['Airflow mid-tower', '風道中塔'],
-  compact_matx: ['Compact mATX', '緊湊 mATX'],
-  panoramic_mid_tower: ['Panoramic mid-tower', '全景中塔'],
-  showcase_full_tower: ['Showcase full-tower', '展示型全塔'],
+const CASE_CATEGORY: Record<string, L4> = {
+  dual_chamber: { en: 'Dual-chamber', 'zh-HK': '雙艙式', ja: 'デュアルチャンバー', ko: '듀얼 챔버' },
+  airflow_mid_tower: { en: 'Airflow mid-tower', 'zh-HK': '風道中塔', ja: 'エアフロー ミドルタワー', ko: '에어플로 미드타워' },
+  compact_matx: { en: 'Compact mATX', 'zh-HK': '緊湊 mATX', ja: 'コンパクト mATX', ko: '컴팩트 mATX' },
+  panoramic_mid_tower: { en: 'Panoramic mid-tower', 'zh-HK': '全景中塔', ja: 'パノラミック ミドルタワー', ko: '파노라마 미드타워' },
+  showcase_full_tower: { en: 'Showcase full-tower', 'zh-HK': '展示型全塔', ja: 'ショーケース フルタワー', ko: '쇼케이스 풀타워' },
 };
 
 function caseCategory(locale: Locale, category: string): string {
-  const pair = CASE_CATEGORY[category] ?? [category.replace(/_/g, ' '), category.replace(/_/g, ' ')];
-  return tr(locale, pair[0], pair[1]);
+  const pretty = category.replace(/_/g, ' ');
+  return pick(locale, CASE_CATEGORY[category] ?? { en: pretty, 'zh-HK': pretty, ja: pretty, ko: pretty });
 }
 
-const COOLER_STYLE: Record<string, [string, string]> = {
-  dual_tower: ['Dual-tower air', '雙塔風冷'],
-  single_tower: ['Single-tower air', '單塔風冷'],
-  aio_240: ['240 mm AIO', '240 mm 一體式水冷'],
-  aio_280: ['280 mm AIO', '280 mm 一體式水冷'],
-  aio_360: ['360 mm AIO', '360 mm 一體式水冷'],
-  aio_420: ['420 mm AIO', '420 mm 一體式水冷'],
+const COOLER_STYLE: Record<string, L4> = {
+  dual_tower: { en: 'Dual-tower air', 'zh-HK': '雙塔風冷', ja: '双塔空冷', ko: '듀얼 타워 공랭' },
+  single_tower: { en: 'Single-tower air', 'zh-HK': '單塔風冷', ja: '単塔空冷', ko: '싱글 타워 공랭' },
+  aio_240: { en: '240 mm AIO', 'zh-HK': '240 mm 一體式水冷', ja: '240 mm AIO', ko: '240 mm AIO' },
+  aio_280: { en: '280 mm AIO', 'zh-HK': '280 mm 一體式水冷', ja: '280 mm AIO', ko: '280 mm AIO' },
+  aio_360: { en: '360 mm AIO', 'zh-HK': '360 mm 一體式水冷', ja: '360 mm AIO', ko: '360 mm AIO' },
+  aio_420: { en: '420 mm AIO', 'zh-HK': '420 mm 一體式水冷', ja: '420 mm AIO', ko: '420 mm AIO' },
 };
 
 function coolerStyle(locale: Locale, style: string): string {
-  const pair = COOLER_STYLE[style] ?? [style.replace(/_/g, ' '), style.replace(/_/g, ' ')];
-  return tr(locale, pair[0], pair[1]);
+  const pretty = style.replace(/_/g, ' ');
+  return pick(locale, COOLER_STYLE[style] ?? { en: pretty, 'zh-HK': pretty, ja: pretty, ko: pretty });
 }
 
-const LOAD_EN: Record<LoadMode, string> = { idle: 'Idle', gaming: 'Gaming', stress: 'Stress' };
-const LOAD_ZH: Record<LoadMode, string> = { idle: '待機', gaming: '打機', stress: '滿載' };
-const loadName = (locale: Locale, load: LoadMode): string => tr(locale, LOAD_EN[load], LOAD_ZH[load]);
+const LOAD_NAME: Record<LoadMode, L4> = {
+  idle: { en: 'Idle', 'zh-HK': '待機', ja: 'アイドル', ko: '아이들' },
+  gaming: { en: 'Gaming', 'zh-HK': '打機', ja: 'ゲーミング', ko: '게이밍' },
+  stress: { en: 'Stress', 'zh-HK': '滿載', ja: 'ストレス', ko: '스트레스' },
+};
+const loadName = (locale: Locale, load: LoadMode): string => LOAD_NAME[load][locale];
 
 function tempBadge(locale: Locale, tempC: number, tjMax: number, throttled: boolean): string {
-  if (throttled) return `<span class="t-no">${esc(tr(locale, `Tj max ${tjMax}°C — throttling`, `觸及 ${tjMax}°C 上限，會降頻`))}</span>`;
+  if (throttled) {
+    return `<span class="t-no">${esc(
+      tr(
+        locale,
+        `Tj max ${tjMax}°C — throttling`,
+        `觸及 ${tjMax}°C 上限，會降頻`,
+        `Tj 上限 ${tjMax}°C — スロットリング`,
+        `Tj 최대 ${tjMax}°C — 스로틀링`,
+      ),
+    )}</span>`;
+  }
   const headroom = Math.max(0, tjMax - tempC);
-  return `<span class="t-fit">${esc(tr(locale, `${fmt(headroom)}°C below Tj max`, `距上限 ${fmt(headroom)}°C`))}</span>`;
+  return `<span class="t-fit">${esc(
+    tr(
+      locale,
+      `${fmt(headroom)}°C below Tj max`,
+      `距上限 ${fmt(headroom)}°C`,
+      `Tj 上限まで ${fmt(headroom)}°C`,
+      `Tj 최대까지 ${fmt(headroom)}°C`,
+    ),
+  )}</span>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +285,7 @@ function relatedGuidesHtml(locale: Locale, slugs: string[]): string {
       <div class="card-top"><span class="pill pill-cyan">${esc(GUIDE_CATEGORY_LABEL[g.category][locale])}</span></div>
       <h3>${esc(g[locale].title)}</h3>
       <p>${esc(g[locale].description)}</p>
-      <span class="card-meta">${esc(tr(locale, `${g.readMinutes} min read →`, `閱讀約 ${g.readMinutes} 分鐘 →`))}</span>
+      <span class="card-meta">${esc(tr(locale, `${g.readMinutes} min read →`, `閱讀約 ${g.readMinutes} 分鐘 →`, `約 ${g.readMinutes} 分で読了 →`, `약 ${g.readMinutes}분 읽기 →`))}</span>
     </a>`,
     )
     .join('')}</div>
@@ -277,16 +302,16 @@ function chipsHtml(items: Array<{ href: string; label: string }>): string {
 
 function gpuFitCell(locale: Locale, pcCase: PcCase, gpu: Gpu): string {
   const remaining = pcCase.clearances_mm.max_gpu_length - gpu.dimensions_mm.length;
-  if (remaining < 0) return `<span class="t-no">${esc(tr(locale, `✗ exceeds by ${-remaining} mm`, `✗ 超出 ${-remaining} mm`))}</span>`;
-  if (remaining < 10) return `<span class="t-tight">${esc(tr(locale, `△ ${remaining} mm left (tight)`, `△ 剩 ${remaining} mm（緊湊）`))}</span>`;
-  return `<span class="t-fit">${esc(tr(locale, `✓ fits — ${remaining} mm left`, `✓ 裝得落，剩 ${remaining} mm`))}</span>`;
+  if (remaining < 0) return `<span class="t-no">${esc(tr(locale, `✗ exceeds by ${-remaining} mm`, `✗ 超出 ${-remaining} mm`, `✗ ${-remaining} mm 超過`, `✗ ${-remaining} mm 초과`))}</span>`;
+  if (remaining < 10) return `<span class="t-tight">${esc(tr(locale, `△ ${remaining} mm left (tight)`, `△ 剩 ${remaining} mm（緊湊）`, `△ 残り ${remaining} mm（タイト）`, `△ ${remaining} mm 남음(빡빡함)`))}</span>`;
+  return `<span class="t-fit">${esc(tr(locale, `✓ fits — ${remaining} mm left`, `✓ 裝得落，剩 ${remaining} mm`, `✓ 取り付け可 — 残り ${remaining} mm`, `✓ 장착 가능 — ${remaining} mm 남음`))}</span>`;
 }
 
 function coolerFitCell(locale: Locale, pcCase: PcCase, cooler: Cooler): string {
   if (cooler.type === 'air') {
     const remaining = pcCase.clearances_mm.max_cooler_height - cooler.dimensions_mm.height_z;
-    if (remaining >= 0) return `<span class="t-fit">${esc(tr(locale, `✓ fits — ${remaining} mm left`, `✓ 裝得落，剩 ${remaining} mm`))}</span>`;
-    return `<span class="t-no">${esc(tr(locale, `✗ exceeds by ${-remaining} mm`, `✗ 超出 ${-remaining} mm`))}</span>`;
+    if (remaining >= 0) return `<span class="t-fit">${esc(tr(locale, `✓ fits — ${remaining} mm left`, `✓ 裝得落，剩 ${remaining} mm`, `✓ 取り付け可 — 残り ${remaining} mm`, `✓ 장착 가능 — ${remaining} mm 남음`))}</span>`;
+    return `<span class="t-no">${esc(tr(locale, `✗ exceeds by ${-remaining} mm`, `✗ 超出 ${-remaining} mm`, `✗ ${-remaining} mm 超過`, `✗ ${-remaining} mm 초과`))}</span>`;
   }
   const options = evaluateRadiatorMounts(pcCase, cooler, false);
   const clean = options.filter((o) => o.available && o.over_mm <= 0);
@@ -307,6 +332,8 @@ function caseTitle(locale: Locale, pcCase: PcCase): string {
     locale,
     `${pcCase.name}: Airflow, Clearances & Fan Slots`,
     `${pcCase.name}：風道、限高、風扇槽位與相容性`,
+    `${pcCase.name}：エアフロー・クリアランス・ファンスロット`,
+    `${pcCase.name}: 공기흐름, 간격 및 팬 슬롯`,
   );
 }
 
@@ -317,6 +344,8 @@ function caseDescription(locale: Locale, pcCase: PcCase): string {
     locale,
     `${pcCase.name} (${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm, ${fmt1(pcCase.volume_liters)} L): up to ${pcCase.clearances_mm.max_gpu_length} mm GPU, ${pcCase.clearances_mm.max_cooler_height} mm CPU cooler, ${slots} fan slots. Radiator mounts, GPU/cooler fit tables and estimated temperatures.`,
     `${pcCase.name}（${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm，${fmt1(pcCase.volume_liters)} L）：顯示卡限長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU 散熱器限高 ${pcCase.clearances_mm.max_cooler_height} mm、${slots} 個風扇槽位。睇齊冷排安裝位、GPU／散熱器相容表同溫度估算。`,
+    `${pcCase.name}（${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm、${fmt1(pcCase.volume_liters)} L）：GPU 最大長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU クーラー最大高 ${pcCase.clearances_mm.max_cooler_height} mm、ファンスロット ${slots}。ラジエーター取り付け位置、GPU／クーラー適合表、推定温度を掲載。`,
+    `${pcCase.name} (${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm, ${fmt1(pcCase.volume_liters)} L): GPU 최대 ${pcCase.clearances_mm.max_gpu_length} mm, CPU 쿨러 최대 ${pcCase.clearances_mm.max_cooler_height} mm, 팬 슬롯 ${slots}개. 라디에이터 장착 위치, GPU/쿨러 호환 표와 추정 온도를 확인하세요.`,
   );
 }
 
@@ -336,6 +365,8 @@ function caseFaqs(locale: Locale, data: HardwareData, pcCase: PcCase): Array<{ q
       locale,
       `No. Its mounts top out at ${maxSize} mm radiators, so a 360 mm AIO does not fit.`,
       `唔支援。呢款機箱最大支援 ${maxSize} mm 冷排，裝唔落 360 mm 一體式水冷。`,
+      `いいえ。取り付け可能な最大は ${maxSize} mm ラジエーターのため、360 mm AIO は取り付けできません。`,
+      `아니요. 최대 ${maxSize} mm 라디에이터까지 지원하므로 360 mm AIO는 장착할 수 없습니다.`,
     );
   } else {
     const parts = mounts360.map((m) => `${zoneName(locale, m.zone)} (≤ ${m.max_thickness_mm} mm)`);
@@ -345,41 +376,49 @@ function caseFaqs(locale: Locale, data: HardwareData, pcCase: PcCase): Array<{ q
       locale,
       `Yes — 360 mm mounts: ${parts.join(', ')}. A 63 mm-thick Arctic Liquid Freezer III 360 fits cleanly at: ${clean.length > 0 ? clean.join(', ') : 'no mount without a thickness warning'}.`,
       `支援 360 mm 冷排安裝位：${parts.join('、')}。以 63 mm 總厚度嘅 Arctic Liquid Freezer III 360 為例，完全符合厚度限制嘅位置：${clean.length > 0 ? clean.join('、') : '冇（會有厚度警告）'}。`,
+      `はい — 360 mm 取り付け位置：${parts.join('、')}。厚さ 63 mm の Arctic Liquid Freezer III 360 が干渉なく取り付けられる位置：${clean.length > 0 ? clean.join('、') : '厚さ警告なしの取り付け位置なし'}。`,
+      `네 — 360 mm 장착 위치: ${parts.join(', ')}. 두께 63 mm인 Arctic Liquid Freezer III 360이 간섭 없이 장착되는 위치: ${clean.length > 0 ? clean.join(', ') : '두께 경고 없는 장착 위치 없음'}.`,
     );
   }
 
   const faqs = [
     {
-      q: tr(locale, `Does the RTX 5090 fit in the ${pcCase.name}?`, `${pcCase.name} 裝得落 RTX 5090 嗎？`),
+      q: tr(locale, `Does the RTX 5090 fit in the ${pcCase.name}?`, `${pcCase.name} 裝得落 RTX 5090 嗎？`, `RTX 5090 は ${pcCase.name} に取り付けられますか？`, `RTX 5090이 ${pcCase.name}에 장착되나요?`),
       a:
         gpuFit >= 0
           ? tr(
               locale,
               `Yes. The ${pcCase.name} allows graphics cards up to ${maxGpu} mm long; the RTX 5090 is ${gpu5090.dimensions_mm.length} mm, leaving ${gpuFit} mm to spare.`,
               `裝得落。${pcCase.name} 顯示卡限長 ${maxGpu} mm，RTX 5090 長 ${gpu5090.dimensions_mm.length} mm，仲剩 ${gpuFit} mm。`,
+              `はい。${pcCase.name} の GPU 最大長は ${maxGpu} mm、RTX 5090 は ${gpu5090.dimensions_mm.length} mm なので ${gpuFit} mm の余裕があります。`,
+              `네. ${pcCase.name}의 GPU 최대 길이는 ${maxGpu} mm이고 RTX 5090은 ${gpu5090.dimensions_mm.length} mm이므로 ${gpuFit} mm 여유가 있습니다.`,
             )
           : tr(
               locale,
               `No. The ${pcCase.name} allows up to ${maxGpu} mm, while the RTX 5090 is ${gpu5090.dimensions_mm.length} mm — ${-gpuFit} mm too long.`,
               `裝唔落。${pcCase.name} 限長 ${maxGpu} mm，RTX 5090 長 ${gpu5090.dimensions_mm.length} mm，超出 ${-gpuFit} mm。`,
+              `いいえ。${pcCase.name} の上限は ${maxGpu} mm、RTX 5090 は ${gpu5090.dimensions_mm.length} mm で ${-gpuFit} mm 超過しています。`,
+              `아니요. ${pcCase.name}의 한계는 ${maxGpu} mm이며 RTX 5090은 ${gpu5090.dimensions_mm.length} mm로 ${-gpuFit} mm 초과합니다.`,
             ),
     },
     {
-      q: tr(locale, `What is the maximum CPU cooler height in the ${pcCase.name}?`, `${pcCase.name} 的 CPU 散熱器限高是多少？`),
+      q: tr(locale, `What is the maximum CPU cooler height in the ${pcCase.name}?`, `${pcCase.name} 的 CPU 散熱器限高是多少？`, `${pcCase.name} の CPU クーラー最大高は？`, `${pcCase.name}의 CPU 쿨러 최대 높이는?`),
       a: tr(
         locale,
         `${maxCool} mm. For reference, the Noctua NH-D15 G2 is ${nh.dimensions_mm.height_z} mm tall, so it ${nhFit >= 0 ? `fits with ${nhFit} mm to spare` : `is ${-nhFit} mm too tall`}.`,
         `${maxCool} mm。以 Noctua NH-D15 G2（高 ${nh.dimensions_mm.height_z} mm）為例，${nhFit >= 0 ? `裝得落，仲剩 ${nhFit} mm` : `超出 ${-nhFit} mm`}。`,
+        `${maxCool} mm。参考として Noctua NH-D15 G2 は ${nh.dimensions_mm.height_z} mm なので、${nhFit >= 0 ? `${nhFit} mm の余裕で取り付け可能` : `${-nhFit} mm 高すぎます`}。`,
+        `${maxCool} mm. 참고로 Noctua NH-D15 G2는 ${nh.dimensions_mm.height_z} mm이므로 ${nhFit >= 0 ? `${nhFit} mm 여유로 장착 가능` : `${-nhFit} mm 더 높습니다`}.`,
       ),
     },
     {
-      q: tr(locale, `Does the ${pcCase.name} support a 360 mm liquid cooler?`, `${pcCase.name} 支援 360 mm 一體式水冷嗎？`),
+      q: tr(locale, `Does the ${pcCase.name} support a 360 mm liquid cooler?`, `${pcCase.name} 支援 360 mm 一體式水冷嗎？`, `${pcCase.name} は 360 mm 水冷クーラーに対応しますか？`, `${pcCase.name}은(는) 360 mm 수랭 쿨러를 지원하나요?`),
       a: aio360,
     },
   ];
   if (pcCase.layout.supports_top_glass_mode) {
     faqs.push({
-      q: tr(locale, `Can I use a glass top panel on the ${pcCase.name}?`, `${pcCase.name} 可以用玻璃頂面板嗎？`),
+      q: tr(locale, `Can I use a glass top panel on the ${pcCase.name}?`, `${pcCase.name} 可以用玻璃頂面板嗎？`, `${pcCase.name} でガラストップパネルは使えますか？`, `${pcCase.name}에서 강화유리 상단 패널을 사용할 수 있나요?`),
       a: tr(
         locale,
         'Yes. Glass-top mode disables every top fan slot and top radiator mount; the simulator automatically remounts an AIO to the best remaining position and shows the temperature impact.',
@@ -389,7 +428,7 @@ function caseFaqs(locale: Locale, data: HardwareData, pcCase: PcCase): Array<{ q
   }
   if (pcCase.layout.vertical_gpu_only) {
     faqs.push({
-      q: tr(locale, `Does the ${pcCase.name} support vertical graphics card mounting?`, `${pcCase.name} 支援豎裝顯示卡嗎？`),
+      q: tr(locale, `Does the ${pcCase.name} support vertical graphics card mounting?`, `${pcCase.name} 支援豎裝顯示卡嗎？`, `${pcCase.name} は垂直 GPU 取り付けに対応していますか？`, `${pcCase.name}은(는) 세로 그래픽카드 장착을 지원하나요?`),
       a: tr(
         locale,
         'Yes, this case is modelled with a vertical GPU layout. The 2D CFD slice and clearance checks account for the vertical card position.',
@@ -406,7 +445,6 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
   const cta = simLink(locale, preset.hash);
   const faqs = caseFaqs(locale, data, pcCase);
   const path = itemPath(locale, 'cases', pcCase.id);
-  const alt = alternatePath(locale, path);
 
   const stats = statsHtml([
     { label: tr(locale, 'Dimensions (D×W×H)', '尺寸（深×闊×高）'), value: `${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm`, note: `${fmt1(pcCase.volume_liters)} L · ${caseCategory(locale, pcCase.category)}` },
@@ -420,6 +458,8 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
     locale,
     `The ${pcCase.name} is a ${caseCategory(locale, pcCase.category).toLowerCase()} case measuring ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm (${fmt1(pcCase.volume_liters)} L). It accepts graphics cards up to ${pcCase.clearances_mm.max_gpu_length} mm and CPU air coolers up to ${pcCase.clearances_mm.max_cooler_height} mm, with ${pcCase.fan_slots.length} fan slots and ${pcCase.radiator_mounts.length} radiator mount zones.`,
     `${pcCase.name} 係一款${caseCategory(locale, pcCase.category)}機箱，尺寸 ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm（${fmt1(pcCase.volume_liters)} L）。顯示卡限長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU 風冷限高 ${pcCase.clearances_mm.max_cooler_height} mm，設有 ${pcCase.fan_slots.length} 個風扇槽位同 ${pcCase.radiator_mounts.length} 個冷排安裝區。`,
+    `${pcCase.name} は${caseCategory(locale, pcCase.category)}ケースで、サイズは ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm（${fmt1(pcCase.volume_liters)} L）。GPU 最大長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU 空冷クーラー最大高 ${pcCase.clearances_mm.max_cooler_height} mm、ファンスロット ${pcCase.fan_slots.length}、ラジエーター取り付け位置 ${pcCase.radiator_mounts.length} か所。`,
+    `${pcCase.name}은(는) ${caseCategory(locale, pcCase.category)} 케이스로 크기는 ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm(${fmt1(pcCase.volume_liters)} L)입니다. GPU 최대 길이 ${pcCase.clearances_mm.max_gpu_length} mm, CPU 공랭 쿨러 최대 높이 ${pcCase.clearances_mm.max_cooler_height} mm, 팬 슬롯 ${pcCase.fan_slots.length}개, 라디에이터 장착 구역 ${pcCase.radiator_mounts.length}곳.`,
   );
 
   const specRows: Array<[string, string]> = [
@@ -535,15 +575,15 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
   <section class="section">
     <h2 class="sec">${esc(tr(locale, 'Compatibility', '相容性'))}</h2>
     <div class="prose">
-      <h3>${esc(tr(locale, `Graphics cards (${data.gpus.length})`, `顯示卡（${data.gpus.length} 款）`))}</h3>
+      <h3>${esc(tr(locale, `Graphics cards (${data.gpus.length})`, `顯示卡（${data.gpus.length} 款）`, `グラフィックスカード（${data.gpus.length}）`, `그래픽카드 (${data.gpus.length})`))}</h3>
     </div>
     ${gpuTable}
     <div class="prose">
-      <h3>${esc(tr(locale, `Air coolers (${airRows.length})`, `風冷散熱器（${airRows.length} 款）`))}</h3>
+      <h3>${esc(tr(locale, `Air coolers (${airRows.length})`, `風冷散熱器（${airRows.length} 款）`, `空冷クーラー（${airRows.length}）`, `공랭 쿨러 (${airRows.length})`))}</h3>
     </div>
     ${airTable}
     <div class="prose">
-      <h3>${esc(tr(locale, `All-in-one liquid coolers (${aioRows.length})`, `一體式水冷（${aioRows.length} 款）`))}</h3>
+      <h3>${esc(tr(locale, `All-in-one liquid coolers (${aioRows.length})`, `一體式水冷（${aioRows.length} 款）`, `一体型水冷クーラー（${aioRows.length}）`, `일체형 수랭 쿨러 (${aioRows.length})`))}</h3>
     </div>
     ${aioTable}
     <p class="note">${esc(tr(locale, '✓ fits within the maker’s limit · △ tight clearance or thickness overrun · ✗ does not fit. Always confirm with official specifications before buying.', '✓ 符合上限 · △ 空間緊湊或厚度超出 · ✗ 唔相容。購買前請以官方規格為準。'))}</p>
@@ -557,6 +597,8 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
           locale,
           `Reference configuration loaded by the button above: ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}, default fan profile, 24°C ambient, ${loadName(locale, 'gaming').toLowerCase()} load.`,
           `上面按鈕載入嘅參考配置：${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}，預設風扇設定，室溫 24°C，打機負載。`,
+          `上のボタンで読み込まれる参考構成：${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}、デフォルトファンプロファイル、室温 24°C、${loadName(locale, 'gaming')}負荷。`,
+          `위 버튼으로 불러오는 참고 구성: ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}, 기본 팬 프로필, 실내 24°C, ${loadName(locale, 'gaming')} 부하.`,
         ),
       )}</p>
       ${refStats}
@@ -566,7 +608,7 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
 
   ${faqHtml(locale, faqs)}
   ${relatedGuidesHtml(locale, ['case-airflow-basics', pcCase.layout.supports_top_glass_mode ? 'glass-top-vs-mesh-top' : 'positive-vs-negative-pressure', 'fan-count-rpm-and-noise-tradeoff'])}
-  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${pcCase.name} in the simulator`, `喺模擬器試下 ${pcCase.name}`))}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${pcCase.name} in the simulator`, `喺模擬器試下 ${pcCase.name}`, `シミュレーターで ${pcCase.name} を試す`, `시뮬레이터에서 ${pcCase.name} 사용해 보기`))}
 </article>`;
 
   return JSON.stringify({
@@ -574,7 +616,6 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
     meta: {
       title: caseTitle(locale, pcCase),
       description: caseDescription(locale, pcCase),
-      alt,
       path,
       name: pcCase.name,
       brand: pcCase.brand,
@@ -585,21 +626,31 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
 }
 
 function translateFanState(locale: Locale, state: string): string {
-  const map: Record<string, [string, string]> = { intake: ['Intake', '入風'], exhaust: ['Exhaust', '出風'], none: ['Off', '無風扇'] };
-  const pair = map[state] ?? [state, state];
-  return tr(locale, pair[0], pair[1]);
+  const map: Record<string, L4> = {
+    intake: { en: 'Intake', 'zh-HK': '入風', ja: '吸気', ko: '흡기' },
+    exhaust: { en: 'Exhaust', 'zh-HK': '出風', ja: '排気', ko: '배기' },
+    none: { en: 'Off', 'zh-HK': '無風扇', ja: 'オフ', ko: '꺼짐' },
+  };
+  return pick(locale, map[state] ?? { en: state, 'zh-HK': state, ja: state, ko: state });
 }
 
 function pressureName(locale: Locale, p: string): string {
-  const map: Record<string, [string, string]> = { positive: ['Positive', '正壓'], balanced: ['Balanced', '平衡'], negative: ['Negative', '負壓'], none: ['None', '無氣流'] };
-  const pair = map[p] ?? [p, p];
-  return tr(locale, pair[0], pair[1]);
+  const map: Record<string, L4> = {
+    positive: { en: 'Positive', 'zh-HK': '正壓', ja: '正圧', ko: '양압' },
+    balanced: { en: 'Balanced', 'zh-HK': '平衡', ja: 'バランス', ko: '균형' },
+    negative: { en: 'Negative', 'zh-HK': '負壓', ja: '負圧', ko: '음압' },
+    none: { en: 'None', 'zh-HK': '無氣流', ja: 'なし', ko: '없음' },
+  };
+  return pick(locale, map[p] ?? { en: p, 'zh-HK': p, ja: p, ko: p });
 }
 
 function dustLevelName(locale: Locale, level: string): string {
-  const map: Record<string, [string, string]> = { low: ['Low', '低'], moderate: ['Moderate', '中等'], high: ['High', '高'] };
-  const pair = map[level] ?? [level, level];
-  return tr(locale, pair[0], pair[1]);
+  const map: Record<string, L4> = {
+    low: { en: 'Low', 'zh-HK': '低', ja: '少ない', ko: '낮음' },
+    moderate: { en: 'Moderate', 'zh-HK': '中等', ja: '中程度', ko: '보통' },
+    high: { en: 'High', 'zh-HK': '高', ja: '多い', ko: '높음' },
+  };
+  return pick(locale, map[level] ?? { en: level, 'zh-HK': level, ja: level, ko: level });
 }
 
 // ---------------------------------------------------------------------------
@@ -608,53 +659,72 @@ function dustLevelName(locale: Locale, level: string): string {
 
 function coolerTitle(locale: Locale, cooler: Cooler): string {
   return cooler.type === 'air'
-    ? tr(locale, `${cooler.name}: Height, Case Fit & CPU Temps`, `${cooler.name}：高度、機箱相容性與 CPU 溫度`)
-    : tr(locale, `${cooler.name}: Radiator Size, Case Fit & CPU Temps`, `${cooler.name}：冷排尺寸、機箱相容性與 CPU 溫度`);
+    ? tr(locale, `${cooler.name}: Height, Case Fit & CPU Temps`, `${cooler.name}：高度、機箱相容性與 CPU 溫度`, `${cooler.name}：高さ・ケース適合・CPU 温度`, `${cooler.name}: 높이, 케이스 호환 및 CPU 온도`)
+    : tr(locale, `${cooler.name}: Radiator Size, Case Fit & CPU Temps`, `${cooler.name}：冷排尺寸、機箱相容性與 CPU 溫度`, `${cooler.name}：ラジエーターサイズ・ケース適合・CPU 温度`, `${cooler.name}: 라디에이터 크기, 케이스 호환 및 CPU 온도`);
 }
 
 function coolerDescription(locale: Locale, cooler: Cooler): string {
   const cs = cooler.cooling_spec;
   const size = cooler.type === 'air' ? `${cooler.dimensions_mm.height_z} mm tall` : `${cooler.radiator_spec.size_mm} mm radiator, ${cooler.radiator_spec.total_thickness_mm} mm thick`;
   const sizeZh = cooler.type === 'air' ? `高 ${cooler.dimensions_mm.height_z} mm` : `${cooler.radiator_spec.size_mm} mm 冷排、總厚 ${cooler.radiator_spec.total_thickness_mm} mm`;
+  const sizeJa = cooler.type === 'air' ? `高さ ${cooler.dimensions_mm.height_z} mm` : `${cooler.radiator_spec.size_mm} mm ラジエーター、厚さ ${cooler.radiator_spec.total_thickness_mm} mm`;
+  const sizeKo = cooler.type === 'air' ? `높이 ${cooler.dimensions_mm.height_z} mm` : `${cooler.radiator_spec.size_mm} mm 라디에이터, 두께 ${cooler.radiator_spec.total_thickness_mm} mm`;
   return tr(
     locale,
     `${cooler.name} (${coolerStyle(locale, cooler.style)}, ${size}): ${cs.max_tdp_w} W TDP rating, ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W, ${cs.fan_count}× ${cs.fan_size_mm} mm fans. Case compatibility and estimated CPU temperatures.`,
     `${cooler.name}（${coolerStyle(locale, cooler.style)}，${sizeZh}）：TDP 評級 ${cs.max_tdp_w} W、熱阻 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W、${cs.fan_count} 把 ${cs.fan_size_mm} mm 風扇。睇齊機箱相容性同 CPU 溫度估算。`,
+    `${cooler.name}（${coolerStyle(locale, cooler.style)}、${sizeJa}）：TDP 定格 ${cs.max_tdp_w} W、熱抵抗 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W、${cs.fan_count}× ${cs.fan_size_mm} mm ファン。ケース互換性と推定 CPU 温度。`,
+    `${cooler.name} (${coolerStyle(locale, cooler.style)}, ${sizeKo}): TDP 등급 ${cs.max_tdp_w} W, 열 저항 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W, ${cs.fan_count}× ${cs.fan_size_mm} mm 팬. 케이스 호환성과 추정 CPU 온도.`,
   );
 }
 
 function coolerFaqs(locale: Locale, data: HardwareData, cooler: Cooler, temps: Array<{ cpu: Cpu; loadMode: LoadMode; thermal: ThermalResult }>, fitCases: PcCase[]): Array<{ q: string; a: string }> {
   const stress14900 = temps.find((x) => x.cpu.id === 'intel_i9_14900k' && x.loadMode === 'stress');
   const tdp = cooler.cooling_spec.max_tdp_w;
+  const dims = cooler.type === 'air' ? `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y}×${cooler.dimensions_mm.height_z}` : '';
   const sizeText = cooler.type === 'air'
-    ? tr(locale, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y}×${cooler.dimensions_mm.height_z} mm (W×D×H)`, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y}×${cooler.dimensions_mm.height_z} mm（闊×深×高）`)
-    : tr(locale, `${cooler.radiator_spec.size_mm} mm radiator, ${cooler.radiator_spec.radiator_thickness_mm} mm rad + fans = ${cooler.radiator_spec.total_thickness_mm} mm total`, `${cooler.radiator_spec.size_mm} mm 冷排，冷排 ${cooler.radiator_spec.radiator_thickness_mm} mm＋風扇 = 總厚 ${cooler.radiator_spec.total_thickness_mm} mm`);
+    ? tr(locale, `${dims} mm (W×D×H)`, `${dims} mm（闊×深×高）`, `${dims} mm（幅×奥行×高さ）`, `${dims} mm (너비×깊이×높이)`)
+    : tr(
+        locale,
+        `${cooler.radiator_spec.size_mm} mm radiator, ${cooler.radiator_spec.radiator_thickness_mm} mm rad + fans = ${cooler.radiator_spec.total_thickness_mm} mm total`,
+        `${cooler.radiator_spec.size_mm} mm 冷排，冷排 ${cooler.radiator_spec.radiator_thickness_mm} mm＋風扇 = 總厚 ${cooler.radiator_spec.total_thickness_mm} mm`,
+        `${cooler.radiator_spec.size_mm} mm ラジエーター、ラジエーター ${cooler.radiator_spec.radiator_thickness_mm} mm＋ファン = 合計 ${cooler.radiator_spec.total_thickness_mm} mm`,
+        `${cooler.radiator_spec.size_mm} mm 라디에이터, 라디에이터 ${cooler.radiator_spec.radiator_thickness_mm} mm + 팬 = 총 ${cooler.radiator_spec.total_thickness_mm} mm`,
+      );
+  const t14900 = stress14900 ? round(stress14900.thermal.cpu_temp_c) : 0;
+  const headroom14900 = 100 - t14900;
 
   return [
     {
-      q: tr(locale, `Can the ${cooler.name} handle an Intel Core i9-14900K?`, `${cooler.name} 壓得住 Intel Core i9-14900K 嗎？`),
+      q: tr(locale, `Can the ${cooler.name} handle an Intel Core i9-14900K?`, `${cooler.name} 壓得住 Intel Core i9-14900K 嗎？`, `${cooler.name} は Intel Core i9-14900K を冷やせますか？`, `${cooler.name}은(는) Intel Core i9-14900K를 감당할 수 있나요?`),
       a: stress14900
         ? tr(
             locale,
-            `In our reference build (Corsair 3500X, RTX 5080, 24°C ambient, 253 W stress load) the model estimates ${round(stress14900.thermal.cpu_temp_c)}°C on the i9-14900K (Tj max 100°C)${stress14900.thermal.cpu_throttled ? ' — it reaches the thermal limit and throttles.' : `, leaving about ${fmt(100 - round(stress14900.thermal.cpu_temp_c))}°C of headroom.`} The ${cooler.name} is rated to ${tdp} W.`,
-            `喺參考平台（Corsair 3500X、RTX 5080、室溫 24°C、253 W 滿載）之下，模型估算 i9-14900K（Tj 上限 100°C）約 ${round(stress14900.thermal.cpu_temp_c)}°C${stress14900.thermal.cpu_throttled ? '，會觸及溫度上限並降頻。' : `，距離上限仲有約 ${fmt(100 - round(stress14900.thermal.cpu_temp_c))}°C 空間。`}${cooler.name} 嘅 TDP 評級係 ${tdp} W。`,
+            `In our reference build (Corsair 3500X, RTX 5080, 24°C ambient, 253 W stress load) the model estimates ${t14900}°C on the i9-14900K (Tj max 100°C)${stress14900.thermal.cpu_throttled ? ' — it reaches the thermal limit and throttles.' : `, leaving about ${fmt(headroom14900)}°C of headroom.`} The ${cooler.name} is rated to ${tdp} W.`,
+            `喺參考平台（Corsair 3500X、RTX 5080、室溫 24°C、253 W 滿載）之下，模型估算 i9-14900K（Tj 上限 100°C）約 ${t14900}°C${stress14900.thermal.cpu_throttled ? '，會觸及溫度上限並降頻。' : `，距離上限仲有約 ${fmt(headroom14900)}°C 空間。`}${cooler.name} 嘅 TDP 評級係 ${tdp} W。`,
+            `参考構成（Corsair 3500X、RTX 5080、室温 24°C、253 W ストレス負荷）では、i9-14900K（Tj 上限 100°C）は約 ${t14900}°C と推定${stress14900.thermal.cpu_throttled ? ' — 熱上限に達しスロットリングします。' : `、上限まで約 ${fmt(headroom14900)}°C の余裕があります。`}${cooler.name} の定格は ${tdp} W です。`,
+            `참고 구성(Corsair 3500X, RTX 5080, 실내 24°C, 253 W 스트레스 부하)에서 i9-14900K(Tj 최대 100°C)는 약 ${t14900}°C로 추정${stress14900.thermal.cpu_throttled ? ' — 열 한계에 도달해 스로틀링합니다.' : `, 한계까지 약 ${fmt(headroom14900)}°C 여유가 있습니다.`} ${cooler.name}의 정격은 ${tdp} W입니다.`,
           )
         : '',
     },
     {
-      q: tr(locale, `Which cases fit the ${cooler.name}?`, `邊啲機箱裝得落 ${cooler.name}？`),
+      q: tr(locale, `Which cases fit the ${cooler.name}?`, `邊啲機箱裝得落 ${cooler.name}？`, `${cooler.name} が取り付けられるケースは？`, `${cooler.name}이(가) 장착되는 케이스는?`),
       a: tr(
         locale,
         `${fitCases.length} of the ${data.cases.length} cases in our database fit it without a warning${fitCases.length > 0 ? `, including ${fitCases.slice(0, 3).map((c) => c.name).join(', ')}` : ''}. See the full compatibility table above or open the cooler page for the other radiator sizes.`,
         `資料庫 20 款機箱入面有 ${fitCases.length} 款完全相容${fitCases.length > 0 ? `，例如 ${fitCases.slice(0, 3).map((c) => c.name).join('、')}` : ''}。完整清單可以睇上面嘅相容表。`,
+        `データベースの ${data.cases.length} ケース中 ${fitCases.length} ケースが警告なしで取り付け可能${fitCases.length > 0 ? `（例：${fitCases.slice(0, 3).map((c) => c.name).join('、')}）` : ''}。全リストは上の互換表で確認できます。`,
+        `데이터베이스의 ${data.cases.length}개 케이스 중 ${fitCases.length}개가 경고 없이 장착 가능${fitCases.length > 0 ? `(예: ${fitCases.slice(0, 3).map((c) => c.name).join(', ')})` : ''}. 전체 목록은 위 호환 표에서 확인하세요.`,
       ),
     },
     {
-      q: tr(locale, `What are the dimensions of the ${cooler.name}?`, `${cooler.name} 尺寸係幾多？`),
+      q: tr(locale, `What are the dimensions of the ${cooler.name}?`, `${cooler.name} 尺寸係幾多？`, `${cooler.name} の寸法は？`, `${cooler.name}의 치수는?`),
       a: tr(
         locale,
         `${sizeText}. ${cooler.type === 'air' ? `Default airflow direction: ${cooler.airflow_options.default_direction === 'right_to_left' ? 'right → left' : 'left → right'}.` : `Radiator fan modes: ${cooler.airflow_options.fan_modes.join(' / ')}; preferred mounts: ${cooler.airflow_options.mount_preference.join(', ')}.`}`,
         `${sizeText}。${cooler.type === 'air' ? `預設吹風方向：${cooler.airflow_options.default_direction === 'right_to_left' ? '右→左' : '左→右'}。` : `冷排風扇模式：${cooler.airflow_options.fan_modes.map((m) => (m === 'exhaust' ? '出風' : '入風')).join('／')}；偏好安裝位：${cooler.airflow_options.mount_preference.map((z) => zoneName(locale, z)).join('、')}。`}`,
+        `${sizeText}。${cooler.type === 'air' ? `デフォルト送風方向：${cooler.airflow_options.default_direction === 'right_to_left' ? '右 → 左' : '左 → 右'}。` : `ラジエーターファンモード：${cooler.airflow_options.fan_modes.map((m) => (m === 'exhaust' ? '排気' : '吸気')).join(' / ')}、推奨取り付け位置：${cooler.airflow_options.mount_preference.map((z) => zoneName(locale, z)).join('、')}。`}`,
+        `${sizeText}. ${cooler.type === 'air' ? `기본 송풍 방향: ${cooler.airflow_options.default_direction === 'right_to_left' ? '오른쪽 → 왼쪽' : '왼쪽 → 오른쪽'}.` : `라디에이터 팬 모드: ${cooler.airflow_options.fan_modes.map((m) => (m === 'exhaust' ? '배기' : '흡기')).join(' / ')}; 권장 장착 위치: ${cooler.airflow_options.mount_preference.map((z) => zoneName(locale, z)).join(', ')}.`}`,
       ),
     },
   ];
@@ -714,11 +784,15 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
         locale,
         `The ${cooler.name} is a ${coolerStyle(locale, cooler.style).toLowerCase()} CPU cooler rated for ${cs.max_tdp_w} W TDP, with a thermal resistance of ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W from ${cs.fan_count}× ${cs.fan_size_mm} mm fan${cs.fan_count > 1 ? 's' : ''}. It stands ${cooler.dimensions_mm.height_z} mm tall, which fits ${fitCases.length} of our ${data.cases.length} cases.`,
         `${cooler.name} 係一款${coolerStyle(locale, cooler.style)}處理器散熱器，TDP 評級 ${cs.max_tdp_w} W、熱阻 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W，配 ${cs.fan_count} 把 ${cs.fan_size_mm} mm 風扇。高度 ${cooler.dimensions_mm.height_z} mm，資料庫 20 款機箱入面有 ${fitCases.length} 款裝得落。`,
+        `${cooler.name} は${coolerStyle(locale, cooler.style)} CPU クーラーで、TDP 定格 ${cs.max_tdp_w} W、熱抵抗 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W、${cs.fan_count}× ${cs.fan_size_mm} mm ファン装備。高さ ${cooler.dimensions_mm.height_z} mm で、データベースの ${data.cases.length} ケース中 ${fitCases.length} ケースに取り付け可能です。`,
+        `${cooler.name}은(는) ${coolerStyle(locale, cooler.style)} CPU 쿨러로 TDP 등급 ${cs.max_tdp_w} W, 열 저항 ${fmtRes(cs.thermal_resistance_c_per_w)} °C/W, ${cs.fan_count}× ${cs.fan_size_mm} mm 팬을 갖췄습니다. 높이 ${cooler.dimensions_mm.height_z} mm로 데이터베이스의 ${data.cases.length}개 케이스 중 ${fitCases.length}개에 장착됩니다.`,
       )
     : tr(
         locale,
         `The ${cooler.name} is a ${cooler.radiator_spec.size_mm} mm all-in-one liquid cooler with a ${cooler.radiator_spec.total_thickness_mm} mm radiator-plus-fan stack and a ${cs.max_tdp_w} W TDP rating. It fits ${fitCases.length} of our ${data.cases.length} cases cleanly at its preferred mounts.`,
         `${cooler.name} 係一款 ${cooler.radiator_spec.size_mm} mm 一體式水冷，冷排連風扇總厚 ${cooler.radiator_spec.total_thickness_mm} mm，TDP 評級 ${cs.max_tdp_w} W。喺資料庫 20 款機箱入面，有 ${fitCases.length} 款可以完全符合厚度限制咁安裝。`,
+        `${cooler.name} は ${cooler.radiator_spec.size_mm} mm 一体型水冷クーラーで、ラジエーター＋ファン合計厚 ${cooler.radiator_spec.total_thickness_mm} mm、TDP 定格 ${cs.max_tdp_w} W。データベースの ${data.cases.length} ケース中 ${fitCases.length} ケースに推奨位置で干渉なく取り付け可能です。`,
+        `${cooler.name}은(는) ${cooler.radiator_spec.size_mm} mm 일체형 수랭 쿨러로 라디에이터+팬 총 두께 ${cooler.radiator_spec.total_thickness_mm} mm, TDP 등급 ${cs.max_tdp_w} W입니다. 데이터베이스의 ${data.cases.length}개 케이스 중 ${fitCases.length}개에 간섭 없이 장착됩니다.`,
       );
 
   const stats = statsHtml([
@@ -726,8 +800,8 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
     { label: tr(locale, 'TDP rating', 'TDP 評級'), value: `${cs.max_tdp_w} W` },
     { label: tr(locale, 'Thermal resistance', '熱阻'), value: `${fmtRes(cs.thermal_resistance_c_per_w)} °C/W` },
     air
-      ? { label: tr(locale, 'Height', '高度'), value: `${cooler.dimensions_mm.height_z} mm`, note: `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y} mm footprint` }
-      : { label: tr(locale, 'Radiator', '冷排'), value: `${cooler.radiator_spec.size_mm} mm`, note: tr(locale, `${cooler.radiator_spec.total_thickness_mm} mm total thickness`, `總厚 ${cooler.radiator_spec.total_thickness_mm} mm`) },
+      ? { label: tr(locale, 'Height', '高度'), value: `${cooler.dimensions_mm.height_z} mm`, note: tr(locale, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y} mm footprint`, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y} mm 佔位`, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y} mm 設置面積`, `${cooler.dimensions_mm.width_x}×${cooler.dimensions_mm.depth_y} mm 설치 면적`) }
+      : { label: tr(locale, 'Radiator', '冷排'), value: `${cooler.radiator_spec.size_mm} mm`, note: tr(locale, `${cooler.radiator_spec.total_thickness_mm} mm total thickness`, `總厚 ${cooler.radiator_spec.total_thickness_mm} mm`, `合計厚 ${cooler.radiator_spec.total_thickness_mm} mm`, `총 두께 ${cooler.radiator_spec.total_thickness_mm} mm`) },
     { label: tr(locale, 'Fans', '風扇'), value: `${cs.fan_count}× ${cs.fan_size_mm} mm`, note: `${fmt1(cs.max_cfm_total)} CFM` },
     { label: tr(locale, 'Clean-fit cases', '完全相容機箱'), value: `${fitCases.length} / ${data.cases.length}`, note: tr(locale, 'within maker limits', '符合官方上限') },
   ]);
@@ -760,7 +834,6 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
 
   const faqs = coolerFaqs(locale, data, cooler, refCpuConfigs, fitCases);
   const path = itemPath(locale, 'coolers', cooler.id);
-  const alt = alternatePath(locale, path);
   const relatedSlugs = air
     ? ['air-cooler-direction-and-clearance', 'case-airflow-basics', 'fan-count-rpm-and-noise-tradeoff']
     : ['aio-radiator-placement', 'glass-top-vs-mesh-top', 'gpu-flow-through-and-case-airflow'];
@@ -787,7 +860,7 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
   </section>
 
   <section class="section">
-    <h2 class="sec">${esc(tr(locale, `Case compatibility (${data.cases.length} cases)`, `機箱相容性（${data.cases.length} 款）`))}</h2>
+    <h2 class="sec">${esc(tr(locale, `Case compatibility (${data.cases.length} cases)`, `機箱相容性（${data.cases.length} 款）`, `ケース互換性（${data.cases.length} ケース）`, `케이스 호환성 (${data.cases.length}개)`))}</h2>
     ${caseTable}
     <p class="note">${esc(
       air
@@ -804,6 +877,8 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
           locale,
           `Reference platform: ${refCase.name}, RTX 5080, default fan profile, 24°C ambient. Same cooler, three CPU workloads.`,
           `參考平台：${refCase.name}、RTX 5080、預設風扇設定、室溫 24°C。同一款散熱器，配三個處理器負載情境。`,
+          `参考プラットフォーム：${refCase.name}、RTX 5080、デフォルトファンプロファイル、室温 24°C。同じクーラーで 3 つの CPU 負荷を比較。`,
+          `참고 플랫폼: ${refCase.name}, RTX 5080, 기본 팬 프로필, 실내 24°C. 동일한 쿨러로 세 가지 CPU 부하를 비교.`,
         ),
       )}</p>
       ${tempTable}
@@ -813,7 +888,7 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
 
   ${faqHtml(locale, faqs)}
   ${relatedGuidesHtml(locale, relatedSlugs)}
-  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${cooler.name} in the simulator`, `喺模擬器試下 ${cooler.name}`))}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${cooler.name} in the simulator`, `喺模擬器試下 ${cooler.name}`, `シミュレーターで ${cooler.name} を試す`, `시뮬레이터에서 ${cooler.name} 사용해 보기`))}
 </article>`;
 
   return JSON.stringify({
@@ -821,7 +896,6 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
     meta: {
       title: coolerTitle(locale, cooler),
       description: coolerDescription(locale, cooler),
-      alt,
       path,
       name: cooler.name,
       brand: cooler.brand,
@@ -833,21 +907,23 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
 }
 
 function airDirName(locale: Locale, dir: string): string {
-  return dir === 'left_to_right' ? tr(locale, 'Left → right', '左→右') : tr(locale, 'Right → left', '右→左');
+  return dir === 'left_to_right'
+    ? tr(locale, 'Left → right', '左→右', '左 → 右', '왼쪽 → 오른쪽')
+    : tr(locale, 'Right → left', '右→左', '右 → 左', '오른쪽 → 왼쪽');
 }
 
 // ---------------------------------------------------------------------------
 // CPU pages
 // ---------------------------------------------------------------------------
 
-const CPU_COOLER_SAMPLES: Array<{ id: string; label: [string, string] }> = [
-  { id: 'idcooling_se214_xt', label: ['budget 120 mm air', '入門 120 mm 風冷'] },
-  { id: 'noctua_nh_d15_g2', label: ['premium dual-tower air', '高階雙塔風冷'] },
-  { id: 'arctic_lf3_360', label: ['360 mm AIO', '360 mm 一體式水冷'] },
+const CPU_COOLER_SAMPLES: Array<{ id: string; label: L4 }> = [
+  { id: 'idcooling_se214_xt', label: { en: 'budget 120 mm air', 'zh-HK': '入門 120 mm 風冷', ja: 'エントリー 120 mm 空冷', ko: '보급형 120 mm 공랭' } },
+  { id: 'noctua_nh_d15_g2', label: { en: 'premium dual-tower air', 'zh-HK': '高階雙塔風冷', ja: 'プレミアム双塔空冷', ko: '프리미엄 듀얼 타워 공랭' } },
+  { id: 'arctic_lf3_360', label: { en: '360 mm AIO', 'zh-HK': '360 mm 一體式水冷', ja: '360 mm AIO', ko: '360 mm AIO' } },
 ];
 
 function cpuTitle(locale: Locale, cpu: Cpu): string {
-  return tr(locale, `${cpu.name}: Power, Cooling & Estimated Temps`, `${cpu.name}：功耗、散熱建議與溫度估算`);
+  return tr(locale, `${cpu.name}: Power, Cooling & Estimated Temps`, `${cpu.name}：功耗、散熱建議與溫度估算`, `${cpu.name}：消費電力・冷却・推定温度`, `${cpu.name}: 전력, 쿨링 및 추정 온도`);
 }
 
 function cpuDescription(locale: Locale, cpu: Cpu): string {
@@ -855,12 +931,13 @@ function cpuDescription(locale: Locale, cpu: Cpu): string {
     locale,
     `${cpu.name} (${cpu.socket}): ${cpu.power_w.idle}/${cpu.power_w.gaming}/${cpu.power_w.stress} W idle/gaming/stress, Tj max ${cpu.thermal_spec.tj_max_c}°C. Estimated temperatures with air and 360 mm AIO coolers.`,
     `${cpu.name}（${cpu.socket}）：待機／打機／滿載功耗 ${cpu.power_w.idle}/${cpu.power_w.gaming}/${cpu.power_w.stress} W，Tj 上限 ${cpu.thermal_spec.tj_max_c}°C。比較風冷同 360 mm 水冷嘅 CPU 溫度估算。`,
+    `${cpu.name}（${cpu.socket}）：アイドル/ゲーミング/ストレス ${cpu.power_w.idle}/${cpu.power_w.gaming}/${cpu.power_w.stress} W、Tj 上限 ${cpu.thermal_spec.tj_max_c}°C。空冷と 360 mm AIO での推定 CPU 温度。`,
+    `${cpu.name} (${cpu.socket}): 아이들/게이밍/스트레스 ${cpu.power_w.idle}/${cpu.power_w.gaming}/${cpu.power_w.stress} W, Tj 최대 ${cpu.thermal_spec.tj_max_c}°C. 공랭 및 360 mm AIO 쿨러의 추정 CPU 온도.`,
   );
 }
 
 function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData, c: SimConfig) => ThermalResult, cpu: Cpu): string {
   const path = itemPath(locale, 'cpus', cpu.id);
-  const alt = alternatePath(locale, path);
   const refCase = data.cases.find((c) => c.id === REFERENCE_CASE_ID)!;
 
   const rows = CPU_COOLER_SAMPLES.map((sample) => {
@@ -879,29 +956,31 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   const bestAio = rows[rows.length - 1];
   const stressPower = cpu.power_w.stress;
   const reqCooler = stressPower >= 200
-    ? tr(locale, 'a high-end dual-tower air cooler or a 280–360 mm AIO', '高階雙塔風冷或 280–360 mm 水冷')
+    ? tr(locale, 'a high-end dual-tower air cooler or a 280–360 mm AIO', '高階雙塔風冷或 280–360 mm 水冷', 'ハイエンド双塔空冷クーラーまたは 280–360 mm AIO', '하이엔드 듀얼 타워 공랭 쿨러 또는 280–360 mm AIO')
     : stressPower >= 150
-      ? tr(locale, 'a strong dual-tower air cooler or a 240–360 mm AIO', '中高階雙塔風冷或 240–360 mm 水冷')
+      ? tr(locale, 'a strong dual-tower air cooler or a 240–360 mm AIO', '中高階雙塔風冷或 240–360 mm 水冷', '高性能双塔空冷クーラーまたは 240–360 mm AIO', '고성능 듀얼 타워 공랭 쿨러 또는 240–360 mm AIO')
       : stressPower >= 100
-        ? tr(locale, 'a mid-range tower air cooler or a 240 mm AIO', '中階塔式風冷或 240 mm 水冷')
-        : tr(locale, 'a basic tower air cooler or a 240 mm AIO', '基本塔式風冷或 240 mm 水冷');
+        ? tr(locale, 'a mid-range tower air cooler or a 240 mm AIO', '中階塔式風冷或 240 mm 水冷', 'ミドルクラスのタワー空冷クーラーまたは 240 mm AIO', '중급 타워 공랭 쿨러 또는 240 mm AIO')
+        : tr(locale, 'a basic tower air cooler or a 240 mm AIO', '基本塔式風冷或 240 mm 水冷', 'ベーシックなタワー空冷クーラーまたは 240 mm AIO', '기본 타워 공랭 쿨러 또는 240 mm AIO');
 
   const presetCfg = sanitizeConfig({ ...changeCooler(createDefaultConfig(data), data, 'arctic_lf3_360'), cpuId: cpu.id, ambientC: 24, load: 'gaming' }, data);
   const cta = simLink(locale, encodeShareHash(presetCfg));
 
   const stats = statsHtml([
     { label: tr(locale, 'Socket', '插座'), value: cpu.socket },
-    { label: tr(locale, 'Power (gaming / stress)', '功耗（打機／滿載）'), value: `${cpu.power_w.gaming} / ${cpu.power_w.stress} W`, note: tr(locale, `idle ${cpu.power_w.idle} W`, `待機 ${cpu.power_w.idle} W`) },
+    { label: tr(locale, 'Power (gaming / stress)', '功耗（打機／滿載）'), value: `${cpu.power_w.gaming} / ${cpu.power_w.stress} W`, note: tr(locale, `idle ${cpu.power_w.idle} W`, `待機 ${cpu.power_w.idle} W`, `アイドル ${cpu.power_w.idle} W`, `아이들 ${cpu.power_w.idle} W`) },
     { label: tr(locale, 'Tj max', '溫度上限'), value: `${cpu.thermal_spec.tj_max_c}°C` },
     { label: tr(locale, 'Die → IHS resistance', '晶片至頂蓋熱阻'), value: `${cpu.thermal_spec.die_to_ihs_resistance_c_per_w} °C/W` },
     { label: tr(locale, 'Base hotspot offset', '基礎熱點偏移'), value: `${cpu.thermal_spec.base_hotspot_offset_c}°C` },
-    { label: tr(locale, '360 AIO stress temp', '360 水冷滿載估算'), value: `${round(bestAio.stress.cpu_temp_c)}°C`, note: `${bestAio.sample.label[locale === 'en' ? 0 : 1]}` },
+    { label: tr(locale, '360 AIO stress temp', '360 水冷滿載估算'), value: `${round(bestAio.stress.cpu_temp_c)}°C`, note: `${bestAio.sample.label[locale]}` },
   ]);
 
   const lead = tr(
     locale,
     `The ${cpu.name} is a ${cpu.socket} processor with a ${cpu.power_w.idle} W idle, ${cpu.power_w.gaming} W gaming and ${stressPower} W stress power profile, and a ${cpu.thermal_spec.tj_max_c}°C thermal limit. For sustained loads the model pairs it with ${reqCooler}.`,
     `${cpu.name} 係 ${cpu.socket} 平台處理器，待機功耗 ${cpu.power_w.idle} W、打機 ${cpu.power_w.gaming} W、滿載 ${stressPower} W，溫度上限 ${cpu.thermal_spec.tj_max_c}°C。長時間滿載下，模型建議配搭${reqCooler}。`,
+    `${cpu.name} は ${cpu.socket} プロセッサーで、アイドル ${cpu.power_w.idle} W、ゲーミング ${cpu.power_w.gaming} W、ストレス ${stressPower} W、熱上限 ${cpu.thermal_spec.tj_max_c}°C。長時間の高負荷には${reqCooler}が推奨されます。`,
+    `${cpu.name}은(는) ${cpu.socket} 프로세서로 아이들 ${cpu.power_w.idle} W, 게이밍 ${cpu.power_w.gaming} W, 스트레스 ${stressPower} W, 열 한계 ${cpu.thermal_spec.tj_max_c}°C입니다. 지속 부하에는 ${reqCooler}을(를) 권장합니다.`,
   );
 
   const specRows: Array<[string, string]> = [
@@ -917,7 +996,7 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 
   const coolerRows = rows.map((r) => ({
     cells: [
-      `<a href="${itemPath(locale, 'coolers', r.cooler.id)}">${esc(r.cooler.name)}</a><br><span class="small muted">${esc(r.sample.label[locale === 'en' ? 0 : 1])} · ${r.cooler.cooling_spec.max_tdp_w} W TDP</span>`,
+      `<a href="${itemPath(locale, 'coolers', r.cooler.id)}">${esc(r.cooler.name)}</a><br><span class="small muted">${esc(r.sample.label[locale])} · ${r.cooler.cooling_spec.max_tdp_w} W TDP</span>`,
       `${round(r.gaming.cpu_temp_c)}°C`,
       `${round(r.stress.cpu_temp_c)}°C`,
       tempBadge(locale, r.stress.cpu_temp_c, cpu.thermal_spec.tj_max_c, r.stress.cpu_throttled),
@@ -932,23 +1011,33 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 
   const faqs: Array<{ q: string; a: string }> = [
     {
-      q: tr(locale, `Which socket does the ${cpu.name} use?`, `${cpu.name} 用邊個插座？`),
-      a: tr(locale, `It uses the ${cpu.socket} socket. Check your motherboard and cooler mounting kit support ${cpu.socket} before buying.`, `佢使用 ${cpu.socket} 插座。購買前請確認主板同散熱器扣具支援 ${cpu.socket}。`),
+      q: tr(locale, `Which socket does the ${cpu.name} use?`, `${cpu.name} 用邊個插座？`, `${cpu.name} はどのソケットですか？`, `${cpu.name}은(는) 어떤 소켓을 사용하나요?`),
+      a: tr(
+        locale,
+        `It uses the ${cpu.socket} socket. Check your motherboard and cooler mounting kit support ${cpu.socket} before buying.`,
+        `佢使用 ${cpu.socket} 插座。購買前請確認主板同散熱器扣具支援 ${cpu.socket}。`,
+        `${cpu.socket} ソケットを使用します。購入前にマザーボードとクーラーの取り付けキットが ${cpu.socket} に対応しているか確認してください。`,
+        `${cpu.socket} 소켓을 사용합니다. 구매 전에 메인보드와 쿨러 장착 키트가 ${cpu.socket}을(를) 지원하는지 확인하세요.`,
+      ),
     },
     {
-      q: tr(locale, `How much power does the ${cpu.name} draw?`, `${cpu.name} 功耗幾多？`),
+      q: tr(locale, `How much power does the ${cpu.name} draw?`, `${cpu.name} 功耗幾多？`, `${cpu.name} の消費電力は？`, `${cpu.name}의 전력 소비는?`),
       a: tr(
         locale,
         `The model uses ${cpu.power_w.idle} W at idle, ${cpu.power_w.gaming} W for gaming and ${cpu.power_w.stress} W under a stress load. With ${stressPower} W under stress, plan for ${reqCooler}.`,
         `模型採用待機 ${cpu.power_w.idle} W、打機 ${cpu.power_w.gaming} W、滿載 ${cpu.power_w.stress} W。滿載 ${stressPower} W 之下，建議配搭${reqCooler}。`,
+        `モデルではアイドル ${cpu.power_w.idle} W、ゲーミング ${cpu.power_w.gaming} W、ストレス負荷 ${cpu.power_w.stress} W を使用します。ストレス時 ${stressPower} W には${reqCooler}を計画してください。`,
+        `모델에서는 아이들 ${cpu.power_w.idle} W, 게이밍 ${cpu.power_w.gaming} W, 스트레스 부하 ${cpu.power_w.stress} W를 사용합니다. 스트레스 시 ${stressPower} W에는 ${reqCooler}을(를) 계획하세요.`,
       ),
     },
     {
-      q: tr(locale, `What temperature will the ${cpu.name} reach with a 360 mm AIO?`, `${cpu.name} 配 360 mm 水冷會幾多度？`),
+      q: tr(locale, `What temperature will the ${cpu.name} reach with a 360 mm AIO?`, `${cpu.name} 配 360 mm 水冷會幾多度？`, `${cpu.name} は 360 mm AIO で何度になりますか？`, `360 mm AIO에서 ${cpu.name}의 온도는?`),
       a: tr(
         locale,
         `On the reference platform (${refCase.name}, RTX 5080, ${bestAio.cooler.name}, 24°C ambient) the model estimates ${round(bestAio.gaming.cpu_temp_c)}°C while gaming and ${round(bestAio.stress.cpu_temp_c)}°C under a stress load${bestAio.stress.cpu_throttled ? ' (it reaches the thermal limit and throttles)' : `, about ${fmt(cpu.thermal_spec.tj_max_c - round(bestAio.stress.cpu_temp_c))}°C below the ${cpu.thermal_spec.tj_max_c}°C limit`}.`,
         `喺參考平台（${refCase.name}、RTX 5080、${bestAio.cooler.name}、室溫 24°C）之下，模型估算打機約 ${round(bestAio.gaming.cpu_temp_c)}°C、滿載約 ${round(bestAio.stress.cpu_temp_c)}°C${bestAio.stress.cpu_throttled ? '（會觸及溫度上限並降頻）' : `，距離 ${cpu.thermal_spec.tj_max_c}°C 上限約 ${fmt(cpu.thermal_spec.tj_max_c - round(bestAio.stress.cpu_temp_c))}°C`}。`,
+        `参考プラットフォーム（${refCase.name}、RTX 5080、${bestAio.cooler.name}、室温 24°C）では、ゲーミング約 ${round(bestAio.gaming.cpu_temp_c)}°C、ストレス負荷約 ${round(bestAio.stress.cpu_temp_c)}°C と推定${bestAio.stress.cpu_throttled ? '（熱上限に達しスロットリング）' : `、${cpu.thermal_spec.tj_max_c}°C 上限まで約 ${fmt(cpu.thermal_spec.tj_max_c - round(bestAio.stress.cpu_temp_c))}°C`}。`,
+        `참고 플랫폼(${refCase.name}, RTX 5080, ${bestAio.cooler.name}, 실내 24°C)에서 게이밍 약 ${round(bestAio.gaming.cpu_temp_c)}°C, 스트레스 부하 약 ${round(bestAio.stress.cpu_temp_c)}°C로 추정${bestAio.stress.cpu_throttled ? '(열 한계에 도달해 스로틀링)' : `, ${cpu.thermal_spec.tj_max_c}°C 한계까지 약 ${fmt(cpu.thermal_spec.tj_max_c - round(bestAio.stress.cpu_temp_c))}°C`}.`,
       ),
     },
   ];
@@ -962,7 +1051,7 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   <p class="kicker">${esc(KIND_KICKER.cpus[locale])}</p>
   <h1>${esc(cpu.name)}</h1>
   <p class="lead">${esc(lead)}</p>
-  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(cpu.socket)}</span><span class="pill pill-orange">${esc(tr(locale, `${stressPower} W stress`, `滿載 ${stressPower} W`))}</span></div>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(cpu.socket)}</span><span class="pill pill-orange">${esc(tr(locale, `${stressPower} W stress`, `滿載 ${stressPower} W`, `ストレス ${stressPower} W`, `스트레스 ${stressPower} W`))}</span></div>
   <div class="cta-row">
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this CPU →', '用呢粒 CPU 開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'cpus')}">${esc(tr(locale, 'All CPUs', '所有處理器'))}</a>
@@ -982,6 +1071,8 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
           locale,
           `Reference platform: ${refCase.name}, RTX 5080, default fan profile, 24°C ambient. The same ${cpu.name} is simulated with three coolers at gaming and stress loads.`,
           `參考平台：${refCase.name}、RTX 5080、預設風扇設定、室溫 24°C。同一粒 ${cpu.name} 分別配三款散熱器，計打機同滿載兩個負載。`,
+          `参考プラットフォーム：${refCase.name}、RTX 5080、デフォルトファンプロファイル、室温 24°C。同じ ${cpu.name} を 3 種類のクーラーでゲーミング・ストレス負荷でシミュレーション。`,
+          `참고 플랫폼: ${refCase.name}, RTX 5080, 기본 팬 프로필, 실내 24°C. 동일한 ${cpu.name}을(를) 세 가지 쿨러로 게이밍·스트레스 부하에서 시뮬레이션.`,
         ),
       )}</p>
       ${coolerTable}
@@ -991,12 +1082,12 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 
   ${faqHtml(locale, faqs)}
   ${relatedGuidesHtml(locale, ['how-the-simulator-works', 'air-cooler-direction-and-clearance', 'fan-count-rpm-and-noise-tradeoff'])}
-  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${cpu.name} in the simulator`, `喺模擬器試下 ${cpu.name}`))}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${cpu.name} in the simulator`, `喺模擬器試下 ${cpu.name}`, `シミュレーターで ${cpu.name} を試す`, `시뮬레이터에서 ${cpu.name} 사용해 보기`))}
 </article>`;
 
   return JSON.stringify({
     body,
-    meta: { title: cpuTitle(locale, cpu), description: cpuDescription(locale, cpu), alt, path, name: cpu.name, brand: cpu.brand, kind: 'cpu' as const, faqs },
+    meta: { title: cpuTitle(locale, cpu), description: cpuDescription(locale, cpu), path, name: cpu.name, brand: cpu.brand, kind: 'cpu' as const, faqs },
   });
 }
 
@@ -1005,7 +1096,7 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 // ---------------------------------------------------------------------------
 
 function gpuTitle(locale: Locale, gpu: Gpu): string {
-  return tr(locale, `${gpu.name}: Length, Power & Case Fit`, `${gpu.name}：長度、功耗、機箱相容性與溫度`);
+  return tr(locale, `${gpu.name}: Length, Power & Case Fit`, `${gpu.name}：長度、功耗、機箱相容性與溫度`, `${gpu.name}：長さ・消費電力・ケース適合`, `${gpu.name}: 길이, 전력 및 케이스 호환`);
 }
 
 function gpuDescription(locale: Locale, gpu: Gpu): string {
@@ -1013,12 +1104,13 @@ function gpuDescription(locale: Locale, gpu: Gpu): string {
     locale,
     `${gpu.name} (${gpu.architecture}): ${gpu.dimensions_mm.length} mm long, ${gpu.power_w.gaming}/${gpu.power_w.stress} W gaming/stress, Tj max ${gpu.thermal_spec.tj_max_c}°C. Case fit table for 20 cases and estimated temperatures.`,
     `${gpu.name}（${gpu.architecture}）：長 ${gpu.dimensions_mm.length} mm、打機／滿載功耗 ${gpu.power_w.gaming}/${gpu.power_w.stress} W、Tj 上限 ${gpu.thermal_spec.tj_max_c}°C。20 款機箱相容表同溫度估算。`,
+    `${gpu.name}（${gpu.architecture}）：長さ ${gpu.dimensions_mm.length} mm、ゲーミング/ストレス ${gpu.power_w.gaming}/${gpu.power_w.stress} W、Tj 上限 ${gpu.thermal_spec.tj_max_c}°C。20 ケースの適合表と推定温度。`,
+    `${gpu.name} (${gpu.architecture}): 길이 ${gpu.dimensions_mm.length} mm, 게이밍/스트레스 ${gpu.power_w.gaming}/${gpu.power_w.stress} W, Tj 최대 ${gpu.thermal_spec.tj_max_c}°C. 20개 케이스 호환 표와 추정 온도.`,
   );
 }
 
 function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData, c: SimConfig) => ThermalResult, gpu: Gpu): string {
   const path = itemPath(locale, 'gpus', gpu.id);
-  const alt = alternatePath(locale, path);
   const preset = buildPreset(data, thermalOf, data.cases.find((c) => c.id === 'lian_li_o11_vision_compact')!, 'arctic_lf3_360', { gpuId: gpu.id, load: 'gaming' });
   const cta = simLink(locale, preset.hash);
   const t = preset.thermal;
@@ -1028,9 +1120,9 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   const tightCases = fitCases.filter((c) => c.clearances_mm.max_gpu_length - gpu.dimensions_mm.length < 10);
 
   const stats = statsHtml([
-    { label: tr(locale, 'Length', '長度'), value: `${gpu.dimensions_mm.length} mm`, note: tr(locale, `fits ${fitCases.length} / ${data.cases.length} cases`, `${fitCases.length} / ${data.cases.length} 款機箱裝得落`) },
+    { label: tr(locale, 'Length', '長度'), value: `${gpu.dimensions_mm.length} mm`, note: tr(locale, `fits ${fitCases.length} / ${data.cases.length} cases`, `${fitCases.length} / ${data.cases.length} 款機箱裝得落`, `${fitCases.length} / ${data.cases.length} ケースに適合`, `${fitCases.length} / ${data.cases.length}개 케이스 호환`) },
     { label: tr(locale, 'Thickness', '厚度'), value: `${fmt1(gpu.dimensions_mm.slots)} slots`, note: `${gpu.dimensions_mm.thickness_mm} mm` },
-    { label: tr(locale, 'Power (gaming)', '功耗（打機）'), value: `${gpu.power_w.gaming} W`, note: tr(locale, `stress ${gpu.power_w.stress} W · idle ${gpu.power_w.idle} W`, `滿載 ${gpu.power_w.stress} W · 待機 ${gpu.power_w.idle} W`) },
+    { label: tr(locale, 'Power (gaming)', '功耗（打機）'), value: `${gpu.power_w.gaming} W`, note: tr(locale, `stress ${gpu.power_w.stress} W · idle ${gpu.power_w.idle} W`, `滿載 ${gpu.power_w.stress} W · 待機 ${gpu.power_w.idle} W`, `ストレス ${gpu.power_w.stress} W · アイドル ${gpu.power_w.idle} W`, `스트레스 ${gpu.power_w.stress} W · 아이들 ${gpu.power_w.idle} W`) },
     { label: tr(locale, 'Tj max', '溫度上限'), value: `${gpu.thermal_spec.tj_max_c}°C` },
     { label: tr(locale, 'Flow-through share', '吹透比例'), value: `${fmt(round(gpu.thermal_spec.flow_through_ratio * 100))}%`, note: tr(locale, 'heat rising into CPU zone', '熱量升上 CPU 區') },
     { label: tr(locale, 'Rear bracket exhaust', '機尾擋板排風'), value: `${fmt(round(gpu.thermal_spec.rear_bracket_exhaust_ratio * 100))}%`, note: tr(locale, 'exits straight out the back', '直接由機尾排出') },
@@ -1040,6 +1132,8 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
     locale,
     `The ${gpu.name} is an ${gpu.architecture} graphics card measuring ${gpu.dimensions_mm.length} mm long and ${fmt1(gpu.dimensions_mm.slots)} slots thick. It draws ${gpu.power_w.gaming} W while gaming and ${gpu.power_w.stress} W under stress, with a ${gpu.thermal_spec.tj_max_c}°C limit. It fits ${fitCases.length} of our ${data.cases.length} cases, ${tightCases.length} of them with less than 10 mm to spare.`,
     `${gpu.name} 係 ${gpu.architecture} 架構顯示卡，長 ${gpu.dimensions_mm.length} mm、厚 ${fmt1(gpu.dimensions_mm.slots)} 槽；打機功耗 ${gpu.power_w.gaming} W、滿載 ${gpu.power_w.stress} W，溫度上限 ${gpu.thermal_spec.tj_max_c}°C。資料庫 20 款機箱入面有 ${fitCases.length} 款裝得落，其中 ${tightCases.length} 款剩餘空間少過 10 mm。`,
+    `${gpu.name} は ${gpu.architecture} アーキテクチャのグラフィックスカードで、長さ ${gpu.dimensions_mm.length} mm、厚さ ${fmt1(gpu.dimensions_mm.slots)} スロット。ゲーミング ${gpu.power_w.gaming} W、ストレス ${gpu.power_w.stress} W、熱上限 ${gpu.thermal_spec.tj_max_c}°C。データベースの ${data.cases.length} ケース中 ${fitCases.length} ケースに取り付け可能（うち ${tightCases.length} ケースは余裕 10 mm 未満）。`,
+    `${gpu.name}은(는) ${gpu.architecture} 아키텍처 그래픽카드로 길이 ${gpu.dimensions_mm.length} mm, 두께 ${fmt1(gpu.dimensions_mm.slots)} 슬롯입니다. 게이밍 ${gpu.power_w.gaming} W, 스트레스 ${gpu.power_w.stress} W, 열 한계 ${gpu.thermal_spec.tj_max_c}°C. 데이터베이스의 ${data.cases.length}개 케이스 중 ${fitCases.length}개에 장착 가능(이 중 ${tightCases.length}개는 여유 10 mm 미만)합니다.`,
   );
 
   const specRows: Array<[string, string]> = [
@@ -1071,29 +1165,38 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
     { label: tr(locale, 'Pressure', '氣壓'), value: pressureName(locale, tStress.pressure), note: `${tStress.pressure_pct >= 0 ? '+' : ''}${fmt1(tStress.pressure_pct)}%` },
   ]);
 
+  const firstFit = fitCases.length > 0 ? fitCases[0] : null;
+  const flowPct = fmt(round(gpu.thermal_spec.flow_through_ratio * 100));
+  const rearPct = fmt(round(gpu.thermal_spec.rear_bracket_exhaust_ratio * 100));
   const faqs: Array<{ q: string; a: string }> = [
     {
-      q: tr(locale, `How long is the ${gpu.name} and which cases fit it?`, `${gpu.name} 有幾長？邊啲機箱裝得落？`),
+      q: tr(locale, `How long is the ${gpu.name} and which cases fit it?`, `${gpu.name} 有幾長？邊啲機箱裝得落？`, `${gpu.name} の長さと対応ケースは？`, `${gpu.name}의 길이와 장착 가능한 케이스는?`),
       a: tr(
         locale,
-        `It is ${gpu.dimensions_mm.length} mm long. ${fitCases.length} of the ${data.cases.length} cases in our database have enough GPU clearance${fitCases.length > 0 ? `, from ${fitCases[0].name} (${fitCases[0].clearances_mm.max_gpu_length} mm limit) upward` : ''}. See the full table above for clearance per case.`,
-        `佢長 ${gpu.dimensions_mm.length} mm，資料庫 20 款機箱中有 ${fitCases.length} 款嘅顯示卡限長足夠${fitCases.length > 0 ? `，由 ${fitCases[0].name}（限長 ${fitCases[0].clearances_mm.max_gpu_length} mm）起` : ''}。每款機箱嘅剩餘空間可以睇上面嘅完整表格。`,
+        `It is ${gpu.dimensions_mm.length} mm long. ${fitCases.length} of the ${data.cases.length} cases in our database have enough GPU clearance${firstFit ? `, from ${firstFit.name} (${firstFit.clearances_mm.max_gpu_length} mm limit) upward` : ''}. See the full table above for clearance per case.`,
+        `佢長 ${gpu.dimensions_mm.length} mm，資料庫 20 款機箱中有 ${fitCases.length} 款嘅顯示卡限長足夠${firstFit ? `，由 ${firstFit.name}（限長 ${firstFit.clearances_mm.max_gpu_length} mm）起` : ''}。每款機箱嘅剩餘空間可以睇上面嘅完整表格。`,
+        `長さは ${gpu.dimensions_mm.length} mm。データベースの ${data.cases.length} ケース中 ${fitCases.length} ケースが十分な GPU クリアランスを確保${firstFit ? `（${firstFit.name} の ${firstFit.clearances_mm.max_gpu_length} mm 上限以上）` : ''}。各ケースの余裕は上の表を参照してください。`,
+        `길이는 ${gpu.dimensions_mm.length} mm입니다. 데이터베이스의 ${data.cases.length}개 케이스 중 ${fitCases.length}개가 충분한 GPU 간격을 확보${firstFit ? `(${firstFit.name}의 ${firstFit.clearances_mm.max_gpu_length} mm 한계 이상)` : ''}. 케이스별 여유는 위 표를 확인하세요.`,
       ),
     },
     {
-      q: tr(locale, `How much power does the ${gpu.name} use?`, `${gpu.name} 功耗係幾多？`),
+      q: tr(locale, `How much power does the ${gpu.name} use?`, `${gpu.name} 功耗係幾多？`, `${gpu.name} の消費電力は？`, `${gpu.name}의 전력 소비는?`),
       a: tr(
         locale,
-        `The model uses ${gpu.power_w.idle} W at idle, ${gpu.power_w.gaming} W while gaming and ${gpu.power_w.stress} W under a stress load. About ${fmt(round(gpu.thermal_spec.flow_through_ratio * 100))}% of its air heat rises into the CPU zone and ${fmt(round(gpu.thermal_spec.rear_bracket_exhaust_ratio * 100))}% leaves through the rear bracket.`,
-        `模型採用待機 ${gpu.power_w.idle} W、打機 ${gpu.power_w.gaming} W、滿載 ${gpu.power_w.stress} W。佢嘅空氣廢熱約 ${fmt(round(gpu.thermal_spec.flow_through_ratio * 100))}% 會升上 CPU 區，約 ${fmt(round(gpu.thermal_spec.rear_bracket_exhaust_ratio * 100))}% 經機尾擋板排出。`,
+        `The model uses ${gpu.power_w.idle} W at idle, ${gpu.power_w.gaming} W while gaming and ${gpu.power_w.stress} W under a stress load. About ${flowPct}% of its air heat rises into the CPU zone and ${rearPct}% leaves through the rear bracket.`,
+        `模型採用待機 ${gpu.power_w.idle} W、打機 ${gpu.power_w.gaming} W、滿載 ${gpu.power_w.stress} W。佢嘅空氣廢熱約 ${flowPct}% 會升上 CPU 區，約 ${rearPct}% 經機尾擋板排出。`,
+        `モデルではアイドル ${gpu.power_w.idle} W、ゲーミング ${gpu.power_w.gaming} W、ストレス負荷 ${gpu.power_w.stress} W を使用します。排熱の約 ${flowPct}% が CPU ゾーンへ上昇し、約 ${rearPct}% がリアブラケットから排出されます。`,
+        `모델에서는 아이들 ${gpu.power_w.idle} W, 게이밍 ${gpu.power_w.gaming} W, 스트레스 부하 ${gpu.power_w.stress} W를 사용합니다. 발열의 약 ${flowPct}%는 CPU 구역으로 상승하고 약 ${rearPct}%는 후면 브래킷으로 배출됩니다.`,
       ),
     },
     {
-      q: tr(locale, `What temperature will the ${gpu.name} reach?`, `${gpu.name} 會跑到幾多度？`),
+      q: tr(locale, `What temperature will the ${gpu.name} reach?`, `${gpu.name} 會跑到幾多度？`, `${gpu.name} は何度になりますか？`, `${gpu.name}의 온도는?`),
       a: tr(
         locale,
         `On the default Lian Li O11 Vision Compact build (Ryzen 7 9800X3D, Arctic Liquid Freezer III 360, default fan profile, 24°C ambient) the model estimates ${round(t.gpu_temp_c)}°C while gaming and ${round(tStress.gpu_temp_c)}°C under a stress load against a ${gpu.thermal_spec.tj_max_c}°C limit.`,
         `喺預設 Lian Li O11 Vision Compact 配置（Ryzen 7 9800X3D、Arctic Liquid Freezer III 360、預設風扇、室溫 24°C）之下，模型估算打機約 ${round(t.gpu_temp_c)}°C、滿載約 ${round(tStress.gpu_temp_c)}°C，上限 ${gpu.thermal_spec.tj_max_c}°C。`,
+        `デフォルトの Lian Li O11 Vision Compact 構成（Ryzen 7 9800X3D、Arctic Liquid Freezer III 360、デフォルトファン、室温 24°C）では、ゲーミング約 ${round(t.gpu_temp_c)}°C、ストレス負荷約 ${round(tStress.gpu_temp_c)}°C と推定（上限 ${gpu.thermal_spec.tj_max_c}°C）。`,
+        `기본 Lian Li O11 Vision Compact 구성(Ryzen 7 9800X3D, Arctic Liquid Freezer III 360, 기본 팬 프로필, 실내 24°C)에서 게이밍 약 ${round(t.gpu_temp_c)}°C, 스트레스 부하 약 ${round(tStress.gpu_temp_c)}°C로 추정(한계 ${gpu.thermal_spec.tj_max_c}°C).`,
       ),
     },
   ];
@@ -1107,7 +1210,7 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   <p class="kicker">${esc(KIND_KICKER.gpus[locale])}</p>
   <h1>${esc(gpu.name)}</h1>
   <p class="lead">${esc(lead)}</p>
-  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(gpu.architecture)}</span><span class="pill pill-orange">${esc(tr(locale, `${gpu.power_w.stress} W stress`, `滿載 ${gpu.power_w.stress} W`))}</span></div>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(gpu.architecture)}</span><span class="pill pill-orange">${esc(tr(locale, `${gpu.power_w.stress} W stress`, `滿載 ${gpu.power_w.stress} W`, `ストレス ${gpu.power_w.stress} W`, `스트레스 ${gpu.power_w.stress} W`))}</span></div>
   <div class="cta-row">
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this GPU →', '用呢張顯示卡開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'gpus')}">${esc(tr(locale, 'All GPUs', '所有顯示卡'))}</a>
@@ -1120,7 +1223,7 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   </section>
 
   <section class="section">
-    <h2 class="sec">${esc(tr(locale, `Case compatibility (${data.cases.length} cases)`, `機箱相容性（${data.cases.length} 款）`))}</h2>
+    <h2 class="sec">${esc(tr(locale, `Case compatibility (${data.cases.length} cases)`, `機箱相容性（${data.cases.length} 款）`, `ケース互換性（${data.cases.length} ケース）`, `케이스 호환성 (${data.cases.length}개)`))}</h2>
     ${caseTable}
     <p class="note">${esc(tr(locale, '✓ at least 10 mm of length clearance · △ fits with under 10 mm to spare · ✗ longer than the case allows. Thickness in slots and PCIe power clearance are not modelled — check the case and card documentation.', '✓ 剩餘 10 mm 或以上 · △ 裝得落但剩餘少過 10 mm · ✗ 長過機箱上限。槽位厚度同 PCIe 供電線空間未有建模，請查機箱同顯示卡文件。'))}</p>
   </section>
@@ -1133,6 +1236,8 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
           locale,
           `Reference configuration: Lian Li O11 Vision Compact, ${preset.cpu.name}, ${preset.cooler.name}, default fan profile, 24°C ambient — gaming and stress loads.`,
           `參考配置：Lian Li O11 Vision Compact、${preset.cpu.name}、${preset.cooler.name}、預設風扇、室溫 24°C，分別計打機同滿載負載。`,
+          `参考構成：Lian Li O11 Vision Compact、${preset.cpu.name}、${preset.cooler.name}、デフォルトファンプロファイル、室温 24°C — ゲーミングとストレス負荷。`,
+          `참고 구성: Lian Li O11 Vision Compact, ${preset.cpu.name}, ${preset.cooler.name}, 기본 팬 프로필, 실내 24°C — 게이밍 및 스트레스 부하.`,
         ),
       )}</p>
       ${tempStats}
@@ -1142,12 +1247,12 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 
   ${faqHtml(locale, faqs)}
   ${relatedGuidesHtml(locale, ['gpu-flow-through-and-case-airflow', 'case-airflow-basics', 'aio-radiator-placement'])}
-  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${gpu.name} in the simulator`, `喺模擬器試下 ${gpu.name}`))}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${gpu.name} in the simulator`, `喺模擬器試下 ${gpu.name}`, `シミュレーターで ${gpu.name} を試す`, `시뮬레이터에서 ${gpu.name} 사용해 보기`))}
 </article>`;
 
   return JSON.stringify({
     body,
-    meta: { title: gpuTitle(locale, gpu), description: gpuDescription(locale, gpu), alt, path, name: gpu.name, brand: gpu.brand, kind: 'gpu' as const, faqs },
+    meta: { title: gpuTitle(locale, gpu), description: gpuDescription(locale, gpu), path, name: gpu.name, brand: gpu.brand, kind: 'gpu' as const, faqs },
   });
 }
 
@@ -1167,7 +1272,6 @@ function guideMetaTitle(locale: Locale, guide: Guide): string {
 function guideBody(locale: Locale, data: HardwareData, guide: Guide): string {
   const g = guide[locale];
   const path = guidePath(locale, guide.slug);
-  const alt = alternatePath(locale, path);
   const cta = guideSimLink(locale, guide, data);
   const sectionsHtml = g.sections
     .map((s) => {
@@ -1193,7 +1297,7 @@ function guideBody(locale: Locale, data: HardwareData, guide: Guide): string {
   <p class="kicker">${esc(GUIDE_CATEGORY_LABEL[guide.category][locale])}</p>
   <h1>${esc(g.title)}</h1>
   <p class="lead guide-lead">${esc(g.lead)}</p>
-  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span>${esc(tr(locale, `${guide.readMinutes} min read`, `閱讀時間約 ${guide.readMinutes} 分鐘`))}</span></div>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated 25 December 2026', '最後更新：2026 年 12 月 25 日'))}</span><span class="dot"></span><span>${esc(tr(locale, `${guide.readMinutes} min read`, `閱讀時間約 ${guide.readMinutes} 分鐘`, `約 ${guide.readMinutes} 分で読了`, `약 ${guide.readMinutes}분 읽기`))}</span></div>
   <div class="cta-row">
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator →', '開啟模擬器 →'))}</a>
     <a class="btn" href="${guidesHubPath(locale)}">${esc(tr(locale, 'All guides', '所有指南'))}</a>
@@ -1206,7 +1310,7 @@ ${sectionsHtml}
   ${ctaBandHtml(locale, cta)}
 </article>`;
 
-  return JSON.stringify({ body, meta: { path, alt, title: guideMetaTitle(locale, guide), description: g.description } });
+  return JSON.stringify({ body, meta: { path, title: guideMetaTitle(locale, guide), description: g.description } });
 }
 
 function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
@@ -1217,8 +1321,8 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
         return `<a class="card" href="${itemPath(locale, 'cases', c.id)}">
         <div class="card-top"><span class="pill pill-cyan">${esc(caseCategory(locale, c.category))}</span></div>
         <h3>${esc(c.name)}</h3>
-        <p>${esc(tr(locale, `${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm · ${fmt1(c.volume_liters)} L`, `${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm · ${fmt1(c.volume_liters)} L`))}<br>${esc(tr(locale, `GPU ≤ ${c.clearances_mm.max_gpu_length} mm · Cooler ≤ ${c.clearances_mm.max_cooler_height} mm`, `顯示卡 ≤ ${c.clearances_mm.max_gpu_length} mm · 散熱器 ≤ ${c.clearances_mm.max_cooler_height} mm`))}</p>
-        <span class="card-meta">${esc(tr(locale, `${c.fan_slots.length} fan slots · ${c.radiator_mounts.length} radiator mounts →`, `${c.fan_slots.length} 個風扇槽位 · ${c.radiator_mounts.length} 個冷排安裝區 →`))}</span>
+        <p>${esc(tr(locale, `${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm · ${fmt1(c.volume_liters)} L`, `${fmt(d.depth)}×${fmt(d.width)}×${fmt(d.height)} mm · ${fmt1(c.volume_liters)} L`))}<br>${esc(tr(locale, `GPU ≤ ${c.clearances_mm.max_gpu_length} mm · Cooler ≤ ${c.clearances_mm.max_cooler_height} mm`, `顯示卡 ≤ ${c.clearances_mm.max_gpu_length} mm · 散熱器 ≤ ${c.clearances_mm.max_cooler_height} mm`, `GPU ≤ ${c.clearances_mm.max_gpu_length} mm · クーラー ≤ ${c.clearances_mm.max_cooler_height} mm`, `GPU ≤ ${c.clearances_mm.max_gpu_length} mm · 쿨러 ≤ ${c.clearances_mm.max_cooler_height} mm`))}</p>
+        <span class="card-meta">${esc(tr(locale, `${c.fan_slots.length} fan slots · ${c.radiator_mounts.length} radiator mounts →`, `${c.fan_slots.length} 個風扇槽位 · ${c.radiator_mounts.length} 個冷排安裝區 →`, `ファンスロット ${c.fan_slots.length} · ラジエーター取り付け位置 ${c.radiator_mounts.length} →`, `팬 슬롯 ${c.fan_slots.length} · 라디에이터 장착 위치 ${c.radiator_mounts.length} →`))}</span>
       </a>`;
       })
       .join('')}</div>`;
@@ -1228,13 +1332,13 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
       .map((c) => {
         const fit = data.cases.filter((pc) => cleanMountFor(data, pc, c)).length;
         const spec = c.type === 'air'
-          ? tr(locale, `${c.dimensions_mm.height_z} mm tall`, `高 ${c.dimensions_mm.height_z} mm`)
-          : tr(locale, `${c.radiator_spec.size_mm} mm rad · ${c.radiator_spec.total_thickness_mm} mm total`, `${c.radiator_spec.size_mm} mm 冷排 · 總厚 ${c.radiator_spec.total_thickness_mm} mm`);
+          ? tr(locale, `${c.dimensions_mm.height_z} mm tall`, `高 ${c.dimensions_mm.height_z} mm`, `高さ ${c.dimensions_mm.height_z} mm`, `높이 ${c.dimensions_mm.height_z} mm`)
+          : tr(locale, `${c.radiator_spec.size_mm} mm rad · ${c.radiator_spec.total_thickness_mm} mm total`, `${c.radiator_spec.size_mm} mm 冷排 · 總厚 ${c.radiator_spec.total_thickness_mm} mm`, `${c.radiator_spec.size_mm} mm ラジエーター · 合計 ${c.radiator_spec.total_thickness_mm} mm`, `${c.radiator_spec.size_mm} mm 라디에이터 · 총 ${c.radiator_spec.total_thickness_mm} mm`);
         return `<a class="card" href="${itemPath(locale, 'coolers', c.id)}">
         <div class="card-top"><span class="tag ${c.type === 'air' ? 'tag-air' : 'tag-aio'}">${esc(coolerStyle(locale, c.style))}</span></div>
         <h3>${esc(c.name)}</h3>
         <p>${esc(spec)}<br>${esc(tr(locale, `${c.cooling_spec.max_tdp_w} W TDP · ${fmtRes(c.cooling_spec.thermal_resistance_c_per_w)} °C/W`, `${c.cooling_spec.max_tdp_w} W TDP · ${fmtRes(c.cooling_spec.thermal_resistance_c_per_w)} °C/W`))}</p>
-        <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases cleanly →`, `${fit}/${data.cases.length} 款機箱完全相容 →`))}</span>
+        <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases cleanly →`, `${fit}/${data.cases.length} 款機箱完全相容 →`, `${fit}/${data.cases.length} ケースに干渉なく適合 →`, `${fit}/${data.cases.length}개 케이스에 간섭 없이 장착 →`))}</span>
       </a>`;
       })
       .join('')}</div>`;
@@ -1243,9 +1347,9 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
     return `<div class="cards">${data.cpus
       .map(
         (c) => `<a class="card" href="${itemPath(locale, 'cpus', c.id)}">
-        <div class="card-top"><span class="pill pill-cyan">${esc(c.socket)}</span><span class="pill pill-orange">${esc(tr(locale, `${c.power_w.stress} W stress`, `滿載 ${c.power_w.stress} W`))}</span></div>
+        <div class="card-top"><span class="pill pill-cyan">${esc(c.socket)}</span><span class="pill pill-orange">${esc(tr(locale, `${c.power_w.stress} W stress`, `滿載 ${c.power_w.stress} W`, `ストレス ${c.power_w.stress} W`, `스트레스 ${c.power_w.stress} W`))}</span></div>
         <h3>${esc(c.name)}</h3>
-        <p>${esc(tr(locale, `Idle ${c.power_w.idle} W · gaming ${c.power_w.gaming} W · stress ${c.power_w.stress} W. Tj max ${c.thermal_spec.tj_max_c}°C.`, `待機 ${c.power_w.idle} W · 打機 ${c.power_w.gaming} W · 滿載 ${c.power_w.stress} W；Tj 上限 ${c.thermal_spec.tj_max_c}°C。`))}</p>
+        <p>${esc(tr(locale, `Idle ${c.power_w.idle} W · gaming ${c.power_w.gaming} W · stress ${c.power_w.stress} W. Tj max ${c.thermal_spec.tj_max_c}°C.`, `待機 ${c.power_w.idle} W · 打機 ${c.power_w.gaming} W · 滿載 ${c.power_w.stress} W；Tj 上限 ${c.thermal_spec.tj_max_c}°C。`, `アイドル ${c.power_w.idle} W · ゲーミング ${c.power_w.gaming} W · ストレス ${c.power_w.stress} W。Tj 上限 ${c.thermal_spec.tj_max_c}°C。`, `아이들 ${c.power_w.idle} W · 게이밍 ${c.power_w.gaming} W · 스트레스 ${c.power_w.stress} W. Tj 최대 ${c.thermal_spec.tj_max_c}°C.`))}</p>
         <span class="card-meta">${esc(tr(locale, 'Power, cooler pairing & temps →', '功耗、散熱配對同溫度 →'))}</span>
       </a>`,
       )
@@ -1255,10 +1359,10 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
     .map((g) => {
       const fit = data.cases.filter((c) => c.clearances_mm.max_gpu_length >= g.dimensions_mm.length).length;
       return `<a class="card" href="${itemPath(locale, 'gpus', g.id)}">
-        <div class="card-top"><span class="pill pill-cyan">${esc(g.architecture)}</span><span class="pill pill-orange">${esc(tr(locale, `${g.power_w.stress} W stress`, `滿載 ${g.power_w.stress} W`))}</span></div>
+        <div class="card-top"><span class="pill pill-cyan">${esc(g.architecture)}</span><span class="pill pill-orange">${esc(tr(locale, `${g.power_w.stress} W stress`, `滿載 ${g.power_w.stress} W`, `ストレス ${g.power_w.stress} W`, `스트레스 ${g.power_w.stress} W`))}</span></div>
         <h3>${esc(g.name)}</h3>
-        <p>${esc(tr(locale, `${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} slots · ${g.power_w.gaming} W gaming`, `長 ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} 槽 · 打機 ${g.power_w.gaming} W`))}</p>
-        <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases →`, `${fit}/${data.cases.length} 款機箱裝得落 →`))}</span>
+        <p>${esc(tr(locale, `${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} slots · ${g.power_w.gaming} W gaming`, `長 ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} 槽 · 打機 ${g.power_w.gaming} W`, `長さ ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} スロット · ゲーミング ${g.power_w.gaming} W`, `길이 ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} 슬롯 · 게이밍 ${g.power_w.gaming} W`))}</p>
+        <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases →`, `${fit}/${data.cases.length} 款機箱裝得落 →`, `${fit}/${data.cases.length} ケースに適合 →`, `${fit}/${data.cases.length}개 케이스 호환 →`))}</span>
       </a>`;
     })
     .join('')}</div>`;
@@ -1268,7 +1372,7 @@ function guidesCards(locale: Locale, guides: Guide[]): string {
   return `<div class="cards">${guides
     .map(
       (g) => `<a class="card" href="${guidePath(locale, g.slug)}">
-      <div class="card-top"><span class="pill pill-cyan">${esc(GUIDE_CATEGORY_LABEL[g.category][locale])}</span><span class="pill">${esc(tr(locale, `${g.readMinutes} min`, `${g.readMinutes} 分鐘`))}</span></div>
+      <div class="card-top"><span class="pill pill-cyan">${esc(GUIDE_CATEGORY_LABEL[g.category][locale])}</span><span class="pill">${esc(tr(locale, `${g.readMinutes} min`, `${g.readMinutes} 分鐘`, `${g.readMinutes} 分`, `${g.readMinutes}분`))}</span></div>
       <h3>${esc(g[locale].title)}</h3>
       <p>${esc(g[locale].description)}</p>
       <span class="card-meta">${esc(tr(locale, 'Read guide →', '閱讀指南 →'))}</span>
@@ -1278,35 +1382,94 @@ function guidesCards(locale: Locale, guides: Guide[]): string {
 }
 
 function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
-  const info: Record<HubKind, { h1: [string, string]; lead: [string, string]; title: [string, string]; desc: [string, string] }> = {
+  const info: Record<HubKind, { h1: L4; lead: L4; title: L4; desc: L4 }> = {
     cases: {
-      title: ['PC Case Database: 20 Cases Compared', '機箱資料庫：20 款機箱風道、限高與相容性'],
-      desc: ['Browse 20 PC cases with GPU length limits, CPU cooler height clearance, fan slot counts, radiator mounts and full compatibility tables.', '瀏覽 20 款 PC 機箱嘅顯示卡限長、CPU 散熱器限高、風扇槽位、冷排安裝位同完整相容性表。'],
-      h1: ['PC Case Database', '機箱資料庫'],
-      lead: ['Every case in the simulator, from compact mATX boxes to dual-chamber showcases. Open any case for clearance tables, radiator mounts, GPU and cooler fit lists and a reference temperature estimate.', '模擬器收錄嘅所有機箱，由緊湊 mATX 到雙艙展示型都有。打開任何一款可以睇到空間表、冷排安裝位、GPU 同散熱器相容清單，以及參考溫度估算。'],
+      title: {
+        en: 'PC Case Database: 20 Cases Compared',
+        'zh-HK': '機箱資料庫：20 款機箱風道、限高與相容性',
+        ja: 'PC ケースデータベース：20 ケース比較',
+        ko: 'PC 케이스 데이터베이스: 20개 케이스 비교',
+      },
+      desc: {
+        en: 'Browse 20 PC cases with GPU length limits, CPU cooler height clearance, fan slot counts, radiator mounts and full compatibility tables.',
+        'zh-HK': '瀏覽 20 款 PC 機箱嘅顯示卡限長、CPU 散熱器限高、風扇槽位、冷排安裝位同完整相容性表。',
+        ja: 'GPU 最大長、CPU クーラー最大高、ファンスロット数、ラジエーター取り付け位置、完全な互換表を備えた 20 ケースを一覧。',
+        ko: 'GPU 길이 제한, CPU 쿨러 높이 간격, 팬 슬롯 수, 라디에이터 장착 위치, 전체 호환 표를 제공하는 20개 PC 케이스를 둘러보세요.',
+      },
+      h1: { en: 'PC Case Database', 'zh-HK': '機箱資料庫', ja: 'PC ケースデータベース', ko: 'PC 케이스 데이터베이스' },
+      lead: {
+        en: 'Every case in the simulator, from compact mATX boxes to dual-chamber showcases. Open any case for clearance tables, radiator mounts, GPU and cooler fit lists and a reference temperature estimate.',
+        'zh-HK': '模擬器收錄嘅所有機箱，由緊湊 mATX 到雙艙展示型都有。打開任何一款可以睇到空間表、冷排安裝位、GPU 同散熱器相容清單，以及參考溫度估算。',
+        ja: 'コンパクト mATX からデュアルチャンバーのショーケースまで、シミュレーター収録の全ケース。各ケースを開くとクリアランス表、ラジエーター取り付け位置、GPU・クーラー適合リスト、参考温度推定を確認できます。',
+        ko: '컴팩트 mATX부터 듀얼 챔버 쇼케이스까지 시뮬레이터의 모든 케이스. 각 케이스를 열면 간격 표, 라디에이터 장착 위치, GPU·쿨러 호환 목록, 참고 온도 추정을 볼 수 있습니다.',
+      },
     },
     coolers: {
-      title: ['CPU Cooler Database: 10 Air + 10 AIO Coolers', 'CPU 散熱器資料庫：10 風冷＋10 一體式水冷'],
-      desc: ['Compare 20 CPU coolers by TDP rating, thermal resistance, height or radiator thickness, case compatibility and estimated CPU temperatures.', '比較 20 款 CPU 散熱器嘅 TDP 評級、熱阻、高度或冷排厚度、機箱相容性同 CPU 溫度估算。'],
-      h1: ['CPU Cooler Database', 'CPU 散熱器資料庫'],
-      lead: ['Ten air coolers and ten all-in-one liquid coolers with dimensions, TDP ratings, fan specs, case fit tables and estimated temperatures on three reference CPU loads.', '十款風冷同十款一體式水冷嘅尺寸、TDP 評級、風扇規格、機箱相容表，以及三個參考 CPU 負載嘅溫度估算。'],
+      title: {
+        en: 'CPU Cooler Database: 10 Air + 10 AIO Coolers',
+        'zh-HK': 'CPU 散熱器資料庫：10 風冷＋10 一體式水冷',
+        ja: 'CPU クーラーデータベース：空冷 10 + AIO 10',
+        ko: 'CPU 쿨러 데이터베이스: 공랭 10 + AIO 10',
+      },
+      desc: {
+        en: 'Compare 20 CPU coolers by TDP rating, thermal resistance, height or radiator thickness, case compatibility and estimated CPU temperatures.',
+        'zh-HK': '比較 20 款 CPU 散熱器嘅 TDP 評級、熱阻、高度或冷排厚度、機箱相容性同 CPU 溫度估算。',
+        ja: '20 種類の CPU クーラーを TDP 定格、熱抵抗、高さ・ラジエーター厚、ケース互換性、推定 CPU 温度で比較。',
+        ko: '20종 CPU 쿨러를 TDP 등급, 열 저항, 높이·라디에이터 두께, 케이스 호환성, 추정 CPU 온도로 비교하세요.',
+      },
+      h1: { en: 'CPU Cooler Database', 'zh-HK': 'CPU 散熱器資料庫', ja: 'CPU クーラーデータベース', ko: 'CPU 쿨러 데이터베이스' },
+      lead: {
+        en: 'Ten air coolers and ten all-in-one liquid coolers with dimensions, TDP ratings, fan specs, case fit tables and estimated temperatures on three reference CPU loads.',
+        'zh-HK': '十款風冷同十款一體式水冷嘅尺寸、TDP 評級、風扇規格、機箱相容表，以及三個參考 CPU 負載嘅溫度估算。',
+        ja: '空冷 10 種と一体型水冷 10 種の寸法、TDP 定格、ファン仕様、ケース適合表、3 つの参考 CPU 負荷での推定温度。',
+        ko: '공랭 10종과 일체형 수랭 10종의 치수, TDP 등급, 팬 사양, 케이스 호환 표, 세 가지 참고 CPU 부하의 추정 온도.',
+      },
     },
     cpus: {
-      title: ['CPU Power & Cooling Database: 20 Processors', '處理器功耗與散熱資料庫：20 款 CPU'],
-      desc: ['Compare 20 CPUs by socket, idle, gaming and stress power, Tj max, and estimated temperatures with air and 360 mm AIO coolers.', '比較 20 款 CPU 嘅插座、待機／打機／滿載功耗、Tj 上限，以及配風冷同 360 mm 水冷嘅溫度估算。'],
-      h1: ['CPU Database', '處理器資料庫'],
-      lead: ['Twenty AMD and Intel processors with the power profile and thermal data the simulator uses. Open any CPU to compare estimated temperatures across budget air, premium air and 360 mm AIO coolers.', '收錄 20 款 AMD 同 Intel 處理器，以及模擬器用嘅功耗同熱力數據。打開任何一款可以比較入門風冷、高階風冷同 360 mm 水冷嘅溫度估算。'],
+      title: {
+        en: 'CPU Power & Cooling Database: 20 Processors',
+        'zh-HK': '處理器功耗與散熱資料庫：20 款 CPU',
+        ja: 'CPU 電力・冷却データベース：20 プロセッサー',
+        ko: 'CPU 전력·쿨링 데이터베이스: 20개 프로세서',
+      },
+      desc: {
+        en: 'Compare 20 CPUs by socket, idle, gaming and stress power, Tj max, and estimated temperatures with air and 360 mm AIO coolers.',
+        'zh-HK': '比較 20 款 CPU 嘅插座、待機／打機／滿載功耗、Tj 上限，以及配風冷同 360 mm 水冷嘅溫度估算。',
+        ja: '20 種 CPU をソケット、アイドル・ゲーミング・ストレス電力、Tj 上限、空冷・360 mm AIO での推定温度で比較。',
+        ko: '20개 CPU를 소켓, 아이들·게이밍·스트레스 전력, Tj 최대, 공랭·360 mm AIO 쿨러의 추정 온도로 비교하세요.',
+      },
+      h1: { en: 'CPU Database', 'zh-HK': '處理器資料庫', ja: 'CPU データベース', ko: 'CPU 데이터베이스' },
+      lead: {
+        en: 'Twenty AMD and Intel processors with the power profile and thermal data the simulator uses. Open any CPU to compare estimated temperatures across budget air, premium air and 360 mm AIO coolers.',
+        'zh-HK': '收錄 20 款 AMD 同 Intel 處理器，以及模擬器用嘅功耗同熱力數據。打開任何一款可以比較入門風冷、高階風冷同 360 mm 水冷嘅溫度估算。',
+        ja: 'シミュレーターが使う電力プロファイルと熱データを備えた AMD・Intel 20 プロセッサー。各 CPU を開くと、エントリー空冷、プレミアム空冷、360 mm AIO での推定温度を比較できます。',
+        ko: '시뮬레이터가 사용하는 전력 프로필과 열 데이터를 갖춘 AMD·Intel 20개 프로세서. 각 CPU를 열면 보급형 공랭, 프리미엄 공랭, 360 mm AIO의 추정 온도를 비교할 수 있습니다.',
+      },
     },
     gpus: {
-      title: ['Graphics Card Database: Length, Power & Case Fit', '顯示卡資料庫：長度、功耗與機箱相容性'],
-      desc: ['Compare 20 graphics cards by length, thickness, gaming and stress power, flow-through ratio and a live fit table for 20 PC cases.', '比較 20 款顯示卡嘅長度、厚度、打機同滿載功耗、吹透比例，以及 20 款機箱嘅即時相容表。'],
-      h1: ['Graphics Card Database', '顯示卡資料庫'],
-      lead: ['From 2-slot 1080p cards to 355 mm flagship models. Every GPU page lists dimensions, power, flow-through heat and which of the 20 cases fit with how much clearance.', '由兩槽 1080p 卡到 355 mm 旗艦型號，每張顯示卡頁面都列出尺寸、功耗、吹透熱比例，以及 20 款機箱邊款裝得落、仲剩幾多空間。'],
+      title: {
+        en: 'Graphics Card Database: Length, Power & Case Fit',
+        'zh-HK': '顯示卡資料庫：長度、功耗與機箱相容性',
+        ja: 'グラフィックスカードデータベース：長さ・消費電力・ケース適合',
+        ko: '그래픽카드 데이터베이스: 길이, 전력, 케이스 호환',
+      },
+      desc: {
+        en: 'Compare 20 graphics cards by length, thickness, gaming and stress power, flow-through ratio and a live fit table for 20 PC cases.',
+        'zh-HK': '比較 20 款顯示卡嘅長度、厚度、打機同滿載功耗、吹透比例，以及 20 款機箱嘅即時相容表。',
+        ja: '20 種のグラフィックスカードを長さ、厚さ、ゲーミング・ストレス電力、フロースルー比率、20 ケースの適合表で比較。',
+        ko: '20개 그래픽카드를 길이, 두께, 게이밍·스트레스 전력, 플로스루 비율, 20개 케이스 호환 표로 비교하세요.',
+      },
+      h1: { en: 'Graphics Card Database', 'zh-HK': '顯示卡資料庫', ja: 'グラフィックスカードデータベース', ko: '그래픽카드 데이터베이스' },
+      lead: {
+        en: 'From 2-slot 1080p cards to 355 mm flagship models. Every GPU page lists dimensions, power, flow-through heat and which of the 20 cases fit with how much clearance.',
+        'zh-HK': '由兩槽 1080p 卡到 355 mm 旗艦型號，每張顯示卡頁面都列出尺寸、功耗、吹透熱比例，以及 20 款機箱邊款裝得落、仲剩幾多空間。',
+        ja: '2 スロットの 1080p カードから 355 mm のフラッグシップまで。各 GPU ページに寸法、消費電力、フロースルー排熱、20 ケースの適合と余裕を掲載。',
+        ko: '2슬롯 1080p 카드부터 355 mm 플래그십까지. 모든 GPU 페이지에 치수, 전력, 플로스루 폐열, 20개 케이스의 장착 여부와 여유를 정리했습니다.',
+      },
     },
   };
   const meta = info[kind];
   const path = hubPath(locale, kind);
-  const alt = alternatePath(locale, path);
   const defaultHash = encodeShareHash(createDefaultConfig(data));
   const cta = simLink(locale, defaultHash);
   const body = `${crumbsHtml([
@@ -1315,8 +1478,8 @@ function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
   ])}
 <article>
   <p class="kicker">${esc(KIND_LABEL[kind][locale])}</p>
-  <h1>${esc(meta.h1[locale === 'en' ? 0 : 1])}</h1>
-  <p class="lead">${esc(meta.lead[locale === 'en' ? 0 : 1])}</p>
+  <h1>${esc(meta.h1[locale])}</h1>
+  <p class="lead">${esc(meta.lead[locale])}</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator →', '開啟模擬器 →'))}</a>
     <a class="btn" href="${guidesHubPath(locale)}">${esc(tr(locale, 'Read the guides', '睇指南文章'))}</a>
@@ -1326,45 +1489,44 @@ function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
   </section>
   ${ctaBandHtml(locale, cta)}
 </article>`;
-  return JSON.stringify({ body, meta: { path, alt, title: `${meta.title[locale === 'en' ? 0 : 1]} · ${brandName(locale)}`, description: meta.desc[locale === 'en' ? 0 : 1] } });
+  return JSON.stringify({ body, meta: { path, title: `${meta.title[locale]} · ${brandName(locale)}`, description: meta.desc[locale] } });
 }
 
 function guidesHubBody(locale: Locale): string {
   const path = guidesHubPath(locale);
-  const alt = alternatePath(locale, path);
   const title = tr(locale, 'PC Airflow & Cooling Guides', 'PC 風道與散熱指南');
   const desc = tr(
     locale,
     'Practical guides to PC case airflow, positive and negative pressure, AIO radiator placement, air-cooler direction, GPU flow-through heat and how the simulator works.',
     '實用 PC 風道同散熱指南：氣壓、正負壓、水冷冷排位置、風冷方向、GPU 吹透散熱，以及模擬器方法同限制。',
   );
-  const categories: Array<{ id: Guide['category']; en: string; zh: string }> = [
-    { id: 'basics', en: 'Airflow basics', zh: '風道入門' },
-    { id: 'cooling', en: 'Cooling hardware', zh: '散熱硬件' },
-    { id: 'method', en: 'Methodology', zh: '模型方法' },
+  const categories: Array<{ id: Guide['category']; label: L4 }> = [
+    { id: 'basics', label: { en: 'Airflow basics', 'zh-HK': '風道入門', ja: 'エアフロー入門', ko: '공기흐름 기초' } },
+    { id: 'cooling', label: { en: 'Cooling hardware', 'zh-HK': '散熱硬件', ja: '冷却ハードウェア', ko: '쿨링 하드웨어' } },
+    { id: 'method', label: { en: 'Methodology', 'zh-HK': '模型方法', ja: 'モデル手法', ko: '모델 방법론' } },
   ];
   const groups = categories
     .map((cat) => {
       const list = GUIDES.filter((g) => g.category === cat.id);
       if (list.length === 0) return '';
       return `<section class="section">
-    <h2 class="sec">${esc(tr(locale, cat.en, cat.zh))} <span class="sub">${list.length}</span></h2>
+    <h2 class="sec">${esc(cat.label[locale])} <span class="sub">${list.length}</span></h2>
     ${guidesCards(locale, list)}
   </section>`;
     })
     .join('\n');
   const body = `${crumbsHtml([
     { label: tr(locale, 'Home', '首頁'), href: homePath(locale) },
-    { label: tr(locale, 'Guides', '指南') },
+    { label: tr(locale, 'Guides', '指南', 'ガイド', '가이드') },
   ])}
 <article>
-  <p class="kicker">${esc(tr(locale, 'Guides', '指南文章'))}</p>
+  <p class="kicker">${esc(tr(locale, 'Guides', '指南文章', 'ガイド', '가이드'))}</p>
   <h1>${esc(title)}</h1>
   <p class="lead">${esc(desc)}</p>
   ${groups}
   ${ctaBandHtml(locale, simPath(locale))}
 </article>`;
-  return JSON.stringify({ body, meta: { path, alt, title: `${title} · ${brandName(locale)}`, description: desc } });
+  return JSON.stringify({ body, meta: { path, title: `${title} · ${brandName(locale)}`, description: desc } });
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,7 +1541,8 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
 
   const files = new Map<string, string>();
   const pages: GeneratedPage[] = [];
-  const sitemapEntries: Array<{ zhPath: string; enPath: string; changefreq: string; priority: string; lastmod: string }> = [];
+  /** One entry per logical page group; expands to one sitemap <url> per locale. */
+  const sitemapEntries: Array<{ enPath: string; changefreq: string; priority: string; lastmod: string }> = [];
 
   const fileFor = (urlPath: string): string => {
     const clean = urlPath.replace(/^\/+|\/+$/g, '');
@@ -1389,34 +1552,18 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     files.set(fileFor(urlPath), html);
     pages.push({ path: urlPath, locale, html });
   };
-  const addPair = (
-    zhPath: string,
-    enPath: string,
-    zhHtml: string,
-    enHtml: string,
-    changefreq: string,
-    priority: string,
-    lastmod: string = builtAt,
-  ): void => {
-    addRawPage('zh-HK', zhPath, zhHtml);
-    addRawPage('en', enPath, enHtml);
-    sitemapEntries.push({ zhPath, enPath, changefreq, priority, lastmod });
-  };
-
-  const titleSuffix = (locale: Locale, title: string): string => `${title} ${tr(locale, '·', '·')} ${brandName(locale)}`;
 
   /**
    * Render an item page from its parsed JSON payload (the body builders return a JSON string so
    * locale-specific metadata, FAQs and JSON-LD stay together in one place).
    */
-  const addItemPage = (
+  const renderItemPage = (
     locale: Locale,
     parsed: {
       body: string;
       meta: {
         title: string;
         description: string;
-        alt: string;
         path: string;
         kind: 'case' | 'cooler' | 'cpu' | 'gpu';
         name: string;
@@ -1458,8 +1605,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     return renderPage({
       locale,
       path: m.path,
-      altPath: m.alt,
-      title: titleSuffix(locale, m.title),
+      title: `${m.title} · ${brandName(locale)}`,
       description: m.description,
       ogType: 'article',
       jsonLd: graph,
@@ -1468,36 +1614,29 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     });
   };
 
-  // ---- Hardware item pages ---------------------------------------------------
+  // ---- Hardware item pages (80 items × 4 locales) ----------------------------
   for (const kind of HUB_KINDS) {
     const list: Array<PcCase | Cooler | Cpu | Gpu> =
       kind === 'cases' ? data.cases : kind === 'coolers' ? data.coolers : kind === 'cpus' ? data.cpus : data.gpus;
     for (const item of list) {
-      const zhParsed = JSON.parse(
-        kind === 'cases'
-          ? caseBody('zh-HK', data, thermalOf, item as PcCase)
-          : kind === 'coolers'
-            ? coolerBody('zh-HK', data, thermalOf, item as Cooler)
-            : kind === 'cpus'
-              ? cpuBody('zh-HK', data, thermalOf, item as Cpu)
-              : gpuBody('zh-HK', data, thermalOf, item as Gpu),
-      );
-      const enParsed = JSON.parse(
-        kind === 'cases'
-          ? caseBody('en', data, thermalOf, item as PcCase)
-          : kind === 'coolers'
-            ? coolerBody('en', data, thermalOf, item as Cooler)
-            : kind === 'cpus'
-              ? cpuBody('en', data, thermalOf, item as Cpu)
-              : gpuBody('en', data, thermalOf, item as Gpu),
-      );
-      const zhHtml = addItemPage('zh-HK', zhParsed, siteUrl);
-      const enHtml = addItemPage('en', enParsed, siteUrl);
-      addPair(itemPath('zh-HK', kind, item.id), itemPath('en', kind, item.id), zhHtml, enHtml, 'monthly', '0.7');
+      for (const locale of LOCALES) {
+        const parsed = JSON.parse(
+          kind === 'cases'
+            ? caseBody(locale, data, thermalOf, item as PcCase)
+            : kind === 'coolers'
+              ? coolerBody(locale, data, thermalOf, item as Cooler)
+              : kind === 'cpus'
+                ? cpuBody(locale, data, thermalOf, item as Cpu)
+                : gpuBody(locale, data, thermalOf, item as Gpu),
+        );
+        const html = renderItemPage(locale, parsed, siteUrl);
+        addRawPage(locale, itemPath(locale, kind, item.id), html);
+      }
+      sitemapEntries.push({ enPath: itemPath('en', kind, item.id), changefreq: 'monthly', priority: '0.7', lastmod: builtAt });
     }
   }
 
-  // ---- Guides -----------------------------------------------------------------
+  // ---- Guides (8 guides × 4 locales) -----------------------------------------
   for (const guide of GUIDES) {
     for (const locale of LOCALES) {
       const parsed = JSON.parse(guideBody(locale, data, guide));
@@ -1509,7 +1648,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
           '@type': 'Article',
           headline: guide[locale].title,
           description: guide[locale].description,
-          inLanguage: locale === 'en' ? 'en' : 'zh-HK',
+          inLanguage: LOCALE_HTML_LANG[locale],
           datePublished: guide.updated,
           dateModified: guide.updated,
           author: { '@type': 'Organization', name: brandName(locale), url: siteUrl + homePath(locale) },
@@ -1519,7 +1658,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         },
         breadcrumbJsonLd([
           { name: brandName(locale), url: siteUrl + homePath(locale) },
-          { name: tr(locale, 'Guides', '指南'), url: siteUrl + guidesHubPath(locale) },
+          { name: tr(locale, 'Guides', '指南', 'ガイド', '가이드'), url: siteUrl + guidesHubPath(locale) },
           { name: guide[locale].title, url: canonical },
         ]),
         faqJsonLd(guide[locale].faqs, locale),
@@ -1530,7 +1669,6 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         renderPage({
           locale,
           path: m.path,
-          altPath: m.alt,
           title: m.title,
           description: m.description,
           ogType: 'article',
@@ -1540,103 +1678,81 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         }),
       );
     }
-    sitemapEntries.push({
-      zhPath: guidePath('zh-HK', guide.slug),
-      enPath: guidePath('en', guide.slug),
-      changefreq: 'monthly',
-      priority: '0.8',
-      lastmod: guide.updated > builtAt ? builtAt : builtAt,
-    });
+    sitemapEntries.push({ enPath: guidePath('en', guide.slug), changefreq: 'monthly', priority: '0.8', lastmod: guide.updated > builtAt ? builtAt : builtAt });
   }
 
-  // ---- Hubs (cases / coolers / cpus / gpus / guides, zh-HK + en) --------------
+  // ---- Hubs (cases / coolers / cpus / gpus / guides × 4 locales) --------------
   for (const kind of HUB_KINDS) {
-    const zh = JSON.parse(hubBody('zh-HK', data, kind));
-    const en = JSON.parse(hubBody('en', data, kind));
-    const hubLd = (locale: Locale, path: string) => [
-      breadcrumbJsonLd([
-        { name: brandName(locale), url: siteUrl + homePath(locale) },
-        { name: KIND_LABEL[kind][locale], url: siteUrl + path },
-      ]),
-    ];
-    const zhHtml = renderPage({
-      locale: 'zh-HK',
-      path: zh.meta.path,
-      altPath: zh.meta.alt,
-      title: zh.meta.title,
-      description: zh.meta.description,
-      ogType: 'website',
-      jsonLd: hubLd('zh-HK', zh.meta.path),
-      body: zh.body,
-      siteUrl,
-    });
-    const enHtml = renderPage({
-      locale: 'en',
-      path: en.meta.path,
-      altPath: en.meta.alt,
-      title: en.meta.title,
-      description: en.meta.description,
-      ogType: 'website',
-      jsonLd: hubLd('en', en.meta.path),
-      body: en.body,
-      siteUrl,
-    });
-    addPair(hubPath('zh-HK', kind), hubPath('en', kind), zhHtml, enHtml, 'weekly', '0.8');
+    for (const locale of LOCALES) {
+      const hub = JSON.parse(hubBody(locale, data, kind));
+      const html = renderPage({
+        locale,
+        path: hub.meta.path,
+        title: hub.meta.title,
+        description: hub.meta.description,
+        ogType: 'website',
+        jsonLd: [
+          breadcrumbJsonLd([
+            { name: brandName(locale), url: siteUrl + homePath(locale) },
+            { name: KIND_LABEL[kind][locale], url: siteUrl + hub.meta.path },
+          ]),
+        ],
+        body: hub.body,
+        siteUrl,
+      });
+      addRawPage(locale, hub.meta.path, html);
+    }
+    sitemapEntries.push({ enPath: hubPath('en', kind), changefreq: 'weekly', priority: '0.8', lastmod: builtAt });
   }
   {
-    const zh = JSON.parse(guidesHubBody('zh-HK'));
-    const en = JSON.parse(guidesHubBody('en'));
-    const zhHtml = renderPage({
-      locale: 'zh-HK',
-      path: zh.meta.path,
-      altPath: zh.meta.alt,
-      title: zh.meta.title,
-      description: zh.meta.description,
-      ogType: 'website',
-      jsonLd: [breadcrumbJsonLd([{ name: brandName('zh-HK'), url: `${siteUrl}/` }, { name: '指南', url: `${siteUrl}/guides/` }])],
-      body: zh.body,
-      siteUrl,
-    });
-    const enHtml = renderPage({
-      locale: 'en',
-      path: en.meta.path,
-      altPath: en.meta.alt,
-      title: en.meta.title,
-      description: en.meta.description,
-      ogType: 'website',
-      jsonLd: [breadcrumbJsonLd([{ name: brandName('en'), url: `${siteUrl}/en/` }, { name: 'Guides', url: `${siteUrl}/en/guides/` }])],
-      body: en.body,
-      siteUrl,
-    });
-    addPair(guidesHubPath('zh-HK'), guidesHubPath('en'), zhHtml, enHtml, 'weekly', '0.8');
+    for (const locale of LOCALES) {
+      const hub = JSON.parse(guidesHubBody(locale));
+      const html = renderPage({
+        locale,
+        path: hub.meta.path,
+        title: hub.meta.title,
+        description: hub.meta.description,
+        ogType: 'website',
+        jsonLd: [
+          breadcrumbJsonLd([
+            { name: brandName(locale), url: siteUrl + homePath(locale) },
+            { name: tr(locale, 'Guides', '指南', 'ガイド', '가이드'), url: siteUrl + guidesHubPath(locale) },
+          ]),
+        ],
+        body: hub.body,
+        siteUrl,
+      });
+      addRawPage(locale, hub.meta.path, html);
+    }
+    sitemapEntries.push({ enPath: guidesHubPath('en'), changefreq: 'weekly', priority: '0.8', lastmod: builtAt });
   }
-  // Both home pages are the simulator SPA: `/` (zh-HK, built from index.html) and `/en/` (English,
-  // built from en/index.html by Vite). They are listed first in the sitemap as one hreflang pair.
-  sitemapEntries.unshift({ zhPath: '/', enPath: '/en/', changefreq: 'weekly', priority: '1.0', lastmod: builtAt });
+  // The four simulator homes are SPA HTML files built by Vite: `/` (English, default), `/zh-HK/`,
+  // `/ja/`, `/ko/`. They are listed first in the sitemap as one 4-locale hreflang group.
+  sitemapEntries.unshift({ enPath: '/', changefreq: 'weekly', priority: '1.0', lastmod: builtAt });
 
   // ---- sitemap.xml (with hreflang alternates) & robots.txt --------------------
-  const altLinks = (zhUrl: string, enUrl: string): string =>
+  const altLinks = (enPath: string): string =>
     [
-      `    <xhtml:link rel="alternate" hreflang="zh-HK" href="${esc(zhUrl)}" />`,
-      `    <xhtml:link rel="alternate" hreflang="en" href="${esc(enUrl)}" />`,
-      `    <xhtml:link rel="alternate" hreflang="x-default" href="${esc(zhUrl)}" />`,
+      ...LOCALES.map(
+        (loc) => `    <xhtml:link rel="alternate" hreflang="${LOCALE_HTML_LANG[loc]}" href="${esc(`${siteUrl}${localePath(enPath, loc)}`)}" />`,
+      ),
+      `    <xhtml:link rel="alternate" hreflang="x-default" href="${esc(`${siteUrl}${enPath}`)}" />`,
     ].join('\n');
-  const urlBlock = (loc: string, d: (typeof sitemapEntries)[number], zhUrl: string, enUrl: string): string =>
+  const urlBlock = (loc: string, d: (typeof sitemapEntries)[number]): string =>
     [
       '  <url>',
       `    <loc>${esc(loc)}</loc>`,
       `    <lastmod>${d.lastmod}</lastmod>`,
       `    <changefreq>${d.changefreq}</changefreq>`,
       `    <priority>${d.priority}</priority>`,
-      altLinks(zhUrl, enUrl),
+      altLinks(d.enPath),
       '  </url>',
     ].join('\n');
   const sitemapParts: string[] = [];
   for (const e of sitemapEntries) {
-    const zhUrl = `${siteUrl}${e.zhPath}`;
-    const enUrl = `${siteUrl}${e.enPath}`;
-    sitemapParts.push(urlBlock(zhUrl, e, zhUrl, enUrl));
-    sitemapParts.push(urlBlock(enUrl, e, zhUrl, enUrl));
+    for (const loc of LOCALES) {
+      sitemapParts.push(urlBlock(`${siteUrl}${localePath(e.enPath, loc)}`, e));
+    }
   }
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapParts.join('\n')}\n</urlset>\n`;
   const robots = `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`;
@@ -1644,14 +1760,14 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
   files.set('sitemap.xml', sitemap);
   files.set('robots.txt', robots);
 
-  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length) * 2;
-  const hubs = HUB_KINDS.length * 2 + 2; // 4 hubs ×2 langs + guides hubs ×2 (the two simulator homes are separate SPA HTML files)
+  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length) * LOCALES.length;
+  const hubs = (HUB_KINDS.length + 1) * LOCALES.length; // 4 hubs + guides hub, per locale
   return {
     pages,
     files,
     sitemap,
     robots,
-    stats: { pages: pages.length, items, guides: GUIDES.length * 2, hubs },
+    stats: { pages: pages.length, items, guides: GUIDES.length * LOCALES.length, hubs },
   };
 }
 

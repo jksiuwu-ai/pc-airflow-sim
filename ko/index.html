@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#050912" />
+    <title>PC 공기흐름·열 시뮬레이터 — 실시간 2D CFD 공기흐름·쿨링·간섭 검사</title>
+    <meta
+      name="description"
+      content="무료 인터랙티브 PC 공기흐름 시뮬레이터: 실시간 2D CFD 히트맵, 팬 레이아웃 어드바이저, 20개 케이스·쿨러·CPU·GPU의 온도 및 간섭 추정치."
+    />
+    <meta
+      name="keywords"
+      content="PC 공기흐름 시뮬레이터, PC 케이스 공기흐름, 팬 레이아웃, AIO 라디에이터, CPU 쿨러 높이, GPU 길이, CFD, Lattice-Boltzmann, PC 빌드"
+    />
+    <meta name="robots" content="index,follow" />
+    <meta name="application-name" content="PC Airflow & Thermal Simulator" />
+    <meta name="apple-mobile-web-app-title" content="PC Airflow" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="canonical" href="%SITE_URL%/ko/" />
+    <link rel="alternate" hreflang="en" href="%SITE_URL%/" />
+    <link rel="alternate" hreflang="zh-HK" href="%SITE_URL%/zh-HK/" />
+    <link rel="alternate" hreflang="ja" href="%SITE_URL%/ja/" />
+    <link rel="alternate" hreflang="ko" href="%SITE_URL%/ko/" />
+    <link rel="alternate" hreflang="x-default" href="%SITE_URL%/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph / social preview. %SITE_URL% comes from src/config/site.ts via vite.config.ts. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PC Airflow & Thermal Simulator" />
+    <meta property="og:title" content="PC 공기흐름·열 시뮬레이터 — 실시간 2D CFD 공기흐름·쿨링·간섭 검사" />
+    <meta
+      property="og:description"
+      content="무료 인터랙티브 PC 공기흐름 시뮬레이터: 실시간 2D CFD 히트맵, 팬 레이아웃 어드바이저, 80개 하드웨어 항목의 온도·간섭 추정치."
+    />
+    <meta property="og:url" content="%SITE_URL%/ko/" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PC Airflow &amp; Thermal Simulator — real-time 2D CFD airflow heatmap with PC case hardware" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_HK" />
+    <meta property="og:locale:alternate" content="ja_JP" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PC 공기흐름·열 시뮬레이터 — 실시간 2D CFD 공기흐름·쿨링·간섭 검사" />
+    <meta name="twitter:description" content="무료 인터랙티브 PC 공기흐름 시뮬레이터: 실시간 2D CFD 히트맵, 팬 레이아웃 어드바이저, 80개 하드웨어 항목의 온도·간섭 추정치." />
+    <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
+    <meta name="twitter:image:alt" content="PC Airflow & Thermal Simulator — real-time 2D CFD airflow heatmap" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "PC Airflow & Thermal Simulator",
+        "alternateName": "PC 공기흐름·열 시뮬레이터",
+        "url": "%SITE_URL%/ko/",
+        "description": "실시간 2D Lattice-Boltzmann CFD, 팬 레이아웃 어드바이저, 20개 케이스·20개 쿨러·20개 CPU·20개 GPU의 온도 및 간섭 추정치를 제공하는 인터랙티브 PC 케이스 공기흐름·열 시뮬레이터.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript. WebGPU optional — falls back to a Web Worker.",
+        "inLanguage": ["ko", "en", "zh-HK", "ja"],
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "실시간 2D CFD (D2Q9 Lattice-Boltzmann 유동 + D2Q5 온도)",
+          "WebGPU 연산 + 자동 CPU Web Worker 폴백",
+          "팬 구성 어드바이저",
+          "케이스·쿨러·GPU·CPU 간격 검사",
+          "CPU·GPU·RAM·케이스 온도 추정",
+          "공유 가능한 설정 링크와 PNG 진단 카드 내보내기"
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <div style="max-width: 720px; margin: 48px auto; padding: 0 20px; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif; line-height: 1.65; color: #cbd5e1">
+        <h1 style="font-size: 22px; color: #f8fafc">PC 공기흐름·열 시뮬레이터</h1>
+        <p>이 인터랙티브 시뮬레이터는 JavaScript가 필요합니다. JavaScript를 활성화한 후 페이지를 새로고침하세요.</p>
+        <p lang="en"><strong>PC Airflow &amp; Thermal Simulator</strong> — an interactive PC case airflow, 2D CFD heatmap, fan-layout advisor and clearance checker covering 20 cases, 20 coolers, 20 CPUs and 20 GPUs. Please enable JavaScript to run the simulator.</p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -14,5 +14,5 @@ writeSite(site, outDir);
 const sitemapUrls = (site.sitemap.match(/<loc>/g) ?? []).length;
 const ms = Math.round(performance.now() - t0);
 console.log(
-  `content: ${site.stats.pages} static pages (${site.stats.items} hardware, ${site.stats.guides} guides, ${site.stats.hubs} hubs) + sitemap.xml (${sitemapUrls} URLs incl. / and /en/ simulator homes) + robots.txt → dist/ in ${ms} ms`,
+  `content: ${site.stats.pages} static pages (${site.stats.items} hardware, ${site.stats.guides} guides, ${site.stats.hubs} hubs) + sitemap.xml (${sitemapUrls} URLs incl. /, /zh-HK/, /ja/ and /ko/ simulator homes) + robots.txt → dist/ in ${ms} ms`,
 );

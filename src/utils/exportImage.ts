@@ -10,6 +10,7 @@ import type {
   ThermalResult,
 } from '../types/hardware';
 import { formatNumber, shortName, translate } from '../i18n/translations';
+import { INTL_LOCALE } from '../i18n/locales';
 import { SITE_HOST } from '../config/site';
 
 export interface ExportCardInput {
@@ -185,7 +186,7 @@ export function renderDiagnosticCard(input: ExportCardInput): HTMLCanvasElement 
   ctx.fillText(fitText(ctx, subLine, 920), 120, 103);
 
   const now = new Date();
-  const dateStr = now.toLocaleString(locale === 'zh-HK' ? 'zh-HK' : 'en-GB', {
+  const dateStr = now.toLocaleString(INTL_LOCALE[locale], {
     year: 'numeric',
     month: 'short',
     day: '2-digit',

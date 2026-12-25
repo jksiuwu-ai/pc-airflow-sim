@@ -1,5 +1,7 @@
 import type { FanZone, Locale } from '../types/hardware';
 import { SITE_HOST } from '../config/site';
+import { ja } from './ja';
+import { ko } from './ko';
 
 type Dict = Record<string, string>;
 
@@ -619,7 +621,7 @@ const zhHK: Dict = {
   'export.more': '另有 {n} 項診斷',
 };
 
-export const translations: Record<Locale, Dict> = { en, 'zh-HK': zhHK };
+export const translations: Record<Locale, Dict> = { en, 'zh-HK': zhHK, ja, ko };
 
 /** Translate a key, interpolating {placeholders}. `zone` placeholders are localised automatically. */
 export function translate(locale: Locale, key: string, params?: Record<string, string | number>): string {
@@ -637,19 +639,18 @@ export function translate(locale: Locale, key: string, params?: Record<string, s
   return str;
 }
 
-const ZONE_NAMES_EN: Record<FanZone, string> = {
-  top: 'Top',
-  side: 'Side',
-  bottom: 'Bottom',
-  front: 'Front',
-  rear: 'Rear',
+const ZONE_NAMES: Record<Locale, Record<FanZone, string>> = {
+  en: { top: 'Top', side: 'Side', bottom: 'Bottom', front: 'Front', rear: 'Rear' },
+  'zh-HK': { top: '頂', side: '側', bottom: '底', front: '前', rear: '後' },
+  ja: { top: '上部', side: 'サイド', bottom: '下部', front: '前面', rear: '背面' },
+  ko: { top: '상단', side: '측면', bottom: '하단', front: '전면', rear: '후면' },
 };
 
-/** Fan slot display name: JSON label in zh-HK, localised zone + index in English. */
+/** Fan slot display name: JSON label in zh-HK, localised zone + index in other languages. */
 export function fanLabel(locale: Locale, slot: { id: string; zone: FanZone; label: string }): string {
   if (locale === 'zh-HK') return slot.label;
   const suffix = slot.id.split('_')[1];
-  return suffix ? `${ZONE_NAMES_EN[slot.zone]} ${suffix}` : slot.label;
+  return suffix ? `${ZONE_NAMES[locale][slot.zone]} ${suffix}` : slot.label;
 }
 
 /** Shorten a hardware name by stripping the brand prefix. */

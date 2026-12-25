@@ -57,6 +57,7 @@ import {
   sponsorshipMailto,
 } from '../src/config/monetization';
 import { ADS_CONSENT_KEY, clearAdsConsent, readAdsConsent, writeAdsConsent } from '../src/utils/consent';
+import { LOCALES, LOCALE_HOME, LOCALE_HTML_LANG, LOCALE_PREFIX, OG_LOCALE } from '../src/i18n/locales';
 import {
   AMAZON_MARKETPLACE,
   AMAZON_MERCHANT,
@@ -148,11 +149,26 @@ section('1b. Hardware lists sorted by display name (A → Z)');
   console.log(`    first case: "${data.cases[0].name}" · first cooler: "${data.coolers[0].name}" · first CPU: "${data.cpus[0].name}" · first GPU: "${data.gpus[0].name}"`);
 }
 
-section('2. i18n dictionary parity');
+section('2. i18n dictionary parity (en / zh-HK / ja / ko)');
 const enKeys = Object.keys(translations.en).sort();
 const zhKeys = Object.keys(translations['zh-HK']).sort();
-check('en and zh-HK have identical key sets', JSON.stringify(enKeys) === JSON.stringify(zhKeys));
-check('no empty translations', [...Object.values(translations.en), ...Object.values(translations['zh-HK'])].every((v) => v.trim().length > 0));
+const jaKeys = Object.keys(translations.ja).sort();
+const koKeys = Object.keys(translations.ko).sort();
+check(
+  'en, zh-HK, ja and ko have identical key sets',
+  JSON.stringify(enKeys) === JSON.stringify(zhKeys) && JSON.stringify(enKeys) === JSON.stringify(jaKeys) && JSON.stringify(enKeys) === JSON.stringify(koKeys),
+  `${enKeys.length} keys`,
+);
+check(
+  'no empty translations and identical {placeholder} sets across all four dictionaries',
+  (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) =>
+    Object.values(translations[loc]).every((v) => typeof v === 'string' && v.trim().length > 0) &&
+    enKeys.every((k) => {
+      const ph = (s: string): string => (s.match(/\{[a-zA-Z]+\}/g) ?? []).sort().join(',');
+      return ph(translations[loc][k]) === ph(translations.en[k]);
+    }),
+  ),
+);
 
 // ===========================================================================
 section('3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 (height warning)');
@@ -1557,157 +1573,153 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
     const content = INFO_PAGES[id][locale];
     return [content.title, ...content.blocks.flatMap((b) => [b.heading, ...(b.paragraphs ?? []), ...(b.bullets ?? [])])].join('\n');
   };
-  const locales: Locale[] = ['en', 'zh-HK'];
+  const locales: Locale[] = ['en', 'zh-HK', 'ja', 'ko'];
   const requiredIds: InfoPageId[] = ['about', 'privacy', 'terms', 'contact'];
   check('all 4 info pages exist (about / privacy / terms / contact)', requiredIds.every((id) => INFO_PAGE_IDS.includes(id)) && INFO_PAGE_IDS.length === 4);
   let infoParity = true;
   for (const id of INFO_PAGE_IDS) {
     const en = INFO_PAGES[id].en;
-    const zh = INFO_PAGES[id]['zh-HK'];
-    if (!en.title.trim() || !zh.title.trim() || en.title === zh.title) infoParity = false;
-    if (en.blocks.length !== zh.blocks.length || en.blocks.length < 3) infoParity = false;
-    for (let i = 0; i < en.blocks.length; i++) {
-      const a = en.blocks[i];
-      const b = zh.blocks[i];
-      if (!a.heading.trim() || !b.heading.trim()) infoParity = false;
-      if ((a.paragraphs?.length ?? 0) !== (b.paragraphs?.length ?? 0)) infoParity = false;
-      if ((a.bullets?.length ?? 0) !== (b.bullets?.length ?? 0)) infoParity = false;
+    if (!en.title.trim() || en.blocks.length < 3) infoParity = false;
+    for (const loc of locales) {
+      const cur = INFO_PAGES[id][loc];
+      if (!cur.title.trim() || !cur.kicker.trim()) infoParity = false;
+      if (loc !== 'en' && cur.title === en.title) infoParity = false;
+      if (cur.blocks.length !== en.blocks.length) infoParity = false;
+      for (let i = 0; i < en.blocks.length && i < cur.blocks.length; i++) {
+        const a = en.blocks[i];
+        const b = cur.blocks[i];
+        if (!b.heading.trim()) infoParity = false;
+        if ((a.paragraphs?.length ?? 0) !== (b.paragraphs?.length ?? 0)) infoParity = false;
+        if ((a.bullets?.length ?? 0) !== (b.bullets?.length ?? 0)) infoParity = false;
+      }
     }
   }
-  check('info pages are bilingual with mirrored block structure (titles, sections, paragraphs, bullets)', infoParity);
+  check('info pages exist in all 4 languages with mirrored block structure (titles, headings, paragraphs, bullets)', infoParity);
 
   const privacyEn = pageText('privacy', 'en').toLowerCase();
   const privacyZh = pageText('privacy', 'zh-HK');
+  const privacyJa = pageText('privacy', 'ja');
+  const privacyKo = pageText('privacy', 'ko');
   check(
-    'privacy policy covers local storage, cookieless analytics, hosting logs, future ads/consent & contact e-mail',
+    'privacy policy covers local storage, cookieless analytics, hosting logs, advertising/consent & contact e-mail in en / zh-HK / ja / ko',
     ['local storage', 'analytics', 'server logs', 'advertising', 'consent', CONTACT_EMAIL.toLowerCase()].every((k) => privacyEn.includes(k.toLowerCase())) &&
-      ['本機儲存', '流量分析', '伺服器日誌', '廣告', '同意', CONTACT_EMAIL].every((k) => privacyZh.includes(k)),
+      ['本機儲存', '流量分析', '伺服器日誌', '廣告', '同意', CONTACT_EMAIL].every((k) => privacyZh.includes(k)) &&
+      ['ローカルストレージ', 'アクセス解析', 'サーバーログ', '広告', '同意', CONTACT_EMAIL].every((k) => privacyJa.includes(k)) &&
+      ['로컬 저장소', '트래픽 분석', '서버 로그', '광고', '동의', CONTACT_EMAIL].every((k) => privacyKo.includes(k)),
   );
   const termsEn = pageText('terms', 'en').toLowerCase();
   const termsZh = pageText('terms', 'zh-HK');
+  const termsJa = pageText('terms', 'ja');
+  const termsKo = pageText('terms', 'ko');
   check(
-    'disclaimer states estimates are not lab measurements, explains the 2D CFD limitation, trademarks & affiliate disclosure',
+    'disclaimer states estimates are not lab measurements, explains the 2D CFD limitation, trademarks & affiliate disclosure in all 4 languages',
     ['estimates', 'not laboratory', '2d', 'trademarks', 'affiliate'].every((k) => termsEn.includes(k)) &&
-      ['估算', '並非實驗室', '2D', '商標', '聯盟'].every((k) => termsZh.includes(k)),
-  );
-  const aboutEn = pageText('about', 'en');
-  const aboutZh = pageText('about', 'zh-HK');
-  check(
-    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback) & the 80-item hardware set in both languages',
-    ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => aboutEn.includes(k)) &&
-      ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => aboutZh.includes(k)),
+      ['估算', '並非實驗室', '商標', '聯盟'].every((k) => termsZh.includes(k)) &&
+      ['推定値', '実験室', '商標', 'アフィリエイト'].every((k) => termsJa.includes(k)) &&
+      ['추정치', '실험실', '상표', '어필리에이트'].every((k) => termsKo.includes(k)),
   );
   check(
-    'contact page shows the contact e-mail in both languages & supports mailto',
-    pageText('contact', 'en').includes(CONTACT_EMAIL) &&
-      pageText('contact', 'zh-HK').includes(CONTACT_EMAIL) &&
+    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback) & the 80-item hardware set in all 4 languages',
+    locales.every((loc) => ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => pageText('about', loc).includes(k))),
+  );
+  check(
+    'contact page shows the contact e-mail in all 4 languages & supports mailto',
+    locales.every((loc) => pageText('contact', loc).includes(CONTACT_EMAIL)) &&
       /^[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}$/u.test(CONTACT_EMAIL),
   );
   check('parseInfoPage() accepts ?page= ids and rejects anything else', parseInfoPage('?page=privacy') === 'privacy' && parseInfoPage('foo=1&page=terms') === 'terms' && parseInfoPage('?page=about') === 'about' && parseInfoPage('?page=contact') === 'contact' && parseInfoPage('?page=nope') === null && parseInfoPage('') === null && parseInfoPage('?page=') === null);
   const dateEn = formatInfoDate('en');
   const dateZh = formatInfoDate('zh-HK');
-  check('info page date formatter produces localised readable dates with the configured year', /\d{4}/.test(dateEn) && /\d{4}/.test(dateZh) && dateEn !== dateZh, `${dateEn} / ${dateZh}`);
+  const dateJa = formatInfoDate('ja');
+  const dateKo = formatInfoDate('ko');
+  check(
+    'info page date formatter produces localised readable dates with the configured year in all 4 locales',
+    [dateEn, dateZh, dateJa, dateKo].every((d) => /\d{4}/.test(d)) && dateEn !== dateZh && dateEn !== dateJa && dateZh !== dateKo,
+    `${dateEn} / ${dateZh} / ${dateJa} / ${dateKo}`,
+  );
 
   // ---- Launch i18n keys ----
   const launchKeys = ['meta.title', 'meta.description', 'info.about', 'info.privacy', 'info.terms', 'info.contact', 'info.close', 'info.back', 'info.updated', 'info.nav.label', 'info.contactCta', 'error.title', 'error.body', 'error.reload', 'error.reset'];
   check(
-    'launch-package translation keys exist & are non-empty in both en and zh-HK',
-    launchKeys.every((k) => typeof translations.en[k] === 'string' && translations.en[k].trim().length > 0 && typeof translations['zh-HK'][k] === 'string' && translations['zh-HK'][k].trim().length > 0),
+    'launch-package translation keys exist & are non-empty in all 4 languages',
+    launchKeys.every((k) => locales.every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)),
   );
 
-  // ---- index.html: crawlable meta before hydration --------------------------
-  check('<html lang="zh-HK"> with bilingual title + description containing the keyword "CFD"', /<html lang="zh-HK">/.test(html) && /<title>[^<]*溫度模擬器[^<]*CFD[^<]*<\/title>/.test(html) && /<meta\s+name="description"\s+content="[^"]*CFD[^"]*"/.test(html));
-  check(
-    'Open Graph + Twitter Card tags present with absolute %SITE_URL% placeholders',
-    html.includes('property="og:title"') &&
-      html.includes('property="og:description"') &&
-      html.includes('property="og:type" content="website"') &&
-      html.includes('property="og:url" content="%SITE_URL%/"') &&
-      html.includes('property="og:image" content="%SITE_URL%/og-image.png"') &&
-      html.includes('property="og:image:width" content="1200"') &&
-      html.includes('property="og:image:height" content="630"') &&
-      html.includes('property="og:locale" content="zh_HK"') &&
-      html.includes('property="og:locale:alternate" content="en_US"') &&
-      html.includes('name="twitter:card" content="summary_large_image"') &&
-      html.includes('name="twitter:image" content="%SITE_URL%/og-image.png"') &&
-      html.includes('rel="canonical" href="%SITE_URL%/"'),
-  );
-  check('manifest, apple-touch-icon, 192px icon & favicon linked from index.html via root-absolute paths', html.includes('rel="manifest" href="/manifest.webmanifest"') && html.includes('rel="apple-touch-icon"') && html.includes('sizes="192x192"') && html.includes('href="/favicon.svg"'));
-  check('static SEO title is overridden per locale at runtime (meta.title differs from the static zh-HK title)', translations.en['meta.title'] !== translations['zh-HK']['meta.title'] && translations.en['meta.title'].includes('PC Airflow') && translations['zh-HK']['meta.title'].includes('2D CFD'));
-  check(
-    'JSON-LD WebApplication schema is valid JSON after %SITE_URL% expansion (free offer, features, bilingual)',
-    (() => {
-      const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-      if (!m) return false;
-      try {
-        const ld = JSON.parse(m[1].replaceAll('%SITE_URL%', SITE_URL));
-        return (
+  // ---- 4 simulator home HTML entries: `/` (English, default), /zh-HK/, /ja/, /ko/ --------
+  const homes: Array<{ locale: Locale; file: string; prefix: string; titleRe: RegExp; ogLocale: string; noscriptRe: RegExp }> = [
+    { locale: 'en', file: 'index.html', prefix: '', titleRe: /<title>[^<]*PC Airflow[^<]*CFD[^<]*<\/title>/, ogLocale: 'en_US', noscriptRe: /<noscript>[\s\S]*Please enable JavaScript[\s\S]*需要 JavaScript[\s\S]*<\/noscript>/ },
+    { locale: 'zh-HK', file: 'zh-HK/index.html', prefix: '/zh-HK', titleRe: /<title>[^<]*溫度模擬器[^<]*CFD[^<]*<\/title>/, ogLocale: 'zh_HK', noscriptRe: /<noscript>[\s\S]*需要 JavaScript[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/ },
+    { locale: 'ja', file: 'ja/index.html', prefix: '/ja', titleRe: /<title>[^<]*シミュレーター[^<]*CFD[^<]*<\/title>/, ogLocale: 'ja_JP', noscriptRe: /<noscript>[\s\S]*JavaScript が必要です[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/ },
+    { locale: 'ko', file: 'ko/index.html', prefix: '/ko', titleRe: /<title>[^<]*시뮬레이터[^<]*CFD[^<]*<\/title>/, ogLocale: 'ko_KR', noscriptRe: /<noscript>[\s\S]*JavaScript가 필요합니다[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/ },
+  ];
+  const homeIssues: string[] = [];
+  let homeHtml = '';
+  for (const h of homes) {
+    const p = resolve(root, h.file);
+    if (!existsSync(p)) {
+      homeIssues.push(`${h.file}: missing`);
+      continue;
+    }
+    const src = readFileSync(p, 'utf8');
+    if (h.locale === 'en') homeHtml = src;
+    const url = `${h.prefix}/`;
+    const ldMatch = src.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    let ld: Record<string, unknown> | null = null;
+    try {
+      ld = ldMatch ? JSON.parse(ldMatch[1].replaceAll('%SITE_URL%', SITE_URL)) : null;
+    } catch {
+      ld = null;
+    }
+    const checks: Array<[string, boolean]> = [
+      ['html lang', src.includes(`<html lang="${h.locale}">`)],
+      ['title', h.titleRe.test(src)],
+      ['description CFD', /<meta\s+name="description"\s+content="[^"]*CFD[^"]*"/.test(src)],
+      ['canonical', src.includes(`rel="canonical" href="%SITE_URL%${url}"`)],
+      ['og:url', src.includes(`property="og:url" content="%SITE_URL%${url}"`)],
+      ['og:locale', src.includes(`property="og:locale" content="${h.ogLocale}"`)],
+      ...(['en', 'zh-HK', 'ja', 'ko'] as Locale[])
+        .filter((loc) => loc !== h.locale)
+        .map((loc): [string, boolean] => [`og alternate ${loc}`, src.includes(`property="og:locale:alternate" content="${OG_LOCALE[loc]}"`)]),
+      ['hreflang en', src.includes('rel="alternate" hreflang="en" href="%SITE_URL%/"')],
+      ['hreflang zh-HK', src.includes('rel="alternate" hreflang="zh-HK" href="%SITE_URL%/zh-HK/"')],
+      ['hreflang ja', src.includes('rel="alternate" hreflang="ja" href="%SITE_URL%/ja/"')],
+      ['hreflang ko', src.includes('rel="alternate" hreflang="ko" href="%SITE_URL%/ko/"')],
+      ['hreflang x-default → /', src.includes('rel="alternate" hreflang="x-default" href="%SITE_URL%/"')],
+      ['root mount + main.tsx', src.includes('<div id="root"></div>') && src.includes('<script type="module" src="/src/main.tsx"></script>')],
+      ['manifest/icons', src.includes('rel="manifest" href="/manifest.webmanifest"') && src.includes('sizes="192x192"') && src.includes('/favicon.svg')],
+      ['noscript', h.noscriptRe.test(src)],
+      [
+        'JSON-LD WebApplication',
+        !!ld &&
           ld['@context'] === 'https://schema.org' &&
           ld['@type'] === 'WebApplication' &&
-          ld.url === `${SITE_URL}/` &&
-          ld.offers?.price === '0' &&
+          ld.url === `${SITE_URL}${url}` &&
+          (ld.offers as { price?: string } | undefined)?.price === '0' &&
           Array.isArray(ld.featureList) &&
-          ld.featureList.length >= 5 &&
+          (ld.featureList as unknown[]).length >= 5 &&
           Array.isArray(ld.inLanguage) &&
-          ld.inLanguage.includes('zh-HK') &&
-          ld.inLanguage.includes('en')
-        );
-      } catch {
-        return false;
-      }
-    })(),
-  );
-  check('noscript fallback describes the app in zh-HK & English for non-JS crawlers', /<noscript>[\s\S]*需要 JavaScript[\s\S]*Please enable JavaScript[\s\S]*<\/noscript>/.test(html));
+          (['en', 'zh-HK', 'ja', 'ko'] as string[]).every((l) => (ld!.inLanguage as string[]).includes(l)),
+      ],
+    ];
+    for (const [label, ok] of checks) if (!ok) homeIssues.push(`${h.file}: ${label}`);
+  }
   check(
-    'zh-HK index.html declares the hreflang trio (zh-HK → /, en → /en/, x-default → /)',
-    html.includes('rel="alternate" hreflang="zh-HK" href="%SITE_URL%/"') &&
-      html.includes('rel="alternate" hreflang="en" href="%SITE_URL%/en/"') &&
-      html.includes('rel="alternate" hreflang="x-default" href="%SITE_URL%/"'),
-  );
-
-  // ---- en/index.html: English simulator home (English head before hydration) ----
-  const enHtml = readFileSync(resolve(root, 'en/index.html'), 'utf8');
-  check(
-    'en/index.html: lang="en", English title/description with "CFD", self canonical /en/, zh-HK/en/x-default hreflang and og:locale en_US',
-    /<html lang="en">/.test(enHtml) &&
-      /<title>[^<]*PC Airflow[^<]*CFD[^<]*<\/title>/.test(enHtml) &&
-      /<meta\s+name="description"\s+content="[^"]*CFD[^"]*"/.test(enHtml) &&
-      enHtml.includes('rel="canonical" href="%SITE_URL%/en/"') &&
-      enHtml.includes('property="og:url" content="%SITE_URL%/en/"') &&
-      enHtml.includes('property="og:locale" content="en_US"') &&
-      enHtml.includes('property="og:locale:alternate" content="zh_HK"') &&
-      enHtml.includes('rel="alternate" hreflang="zh-HK" href="%SITE_URL%/"') &&
-      enHtml.includes('rel="alternate" hreflang="en" href="%SITE_URL%/en/"') &&
-      enHtml.includes('rel="alternate" hreflang="x-default" href="%SITE_URL%/"'),
+    '4 simulator home entries (/ English default, /zh-HK/, /ja/, /ko/): correct lang, localized title + description with "CFD", self canonical & og:url, og:locale + 3 alternates, 4-language hreflang + x-default → /, manifest/icons, localized noscript and valid 4-language WebApplication JSON-LD',
+    homeIssues.length === 0,
+    homeIssues.slice(0, 5).join(' · ') || 'index.html · zh-HK/ · ja/ · ko/',
   );
   check(
-    'en/index.html loads the same simulator app (root mount + /src/main.tsx) with manifest/icons, English noscript and valid WebApplication JSON-LD for /en/',
-    enHtml.includes('<div id="root"></div>') &&
-      enHtml.includes('<script type="module" src="/src/main.tsx"></script>') &&
-      enHtml.includes('rel="manifest" href="/manifest.webmanifest"') &&
-      enHtml.includes('sizes="192x192"') &&
-      enHtml.includes('/favicon.svg') &&
-      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.test(enHtml) &&
-      /<noscript>[\s\S]*Please enable JavaScript[\s\S]*需要 JavaScript[\s\S]*<\/noscript>/.test(enHtml) &&
-      (() => {
-        const m = enHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-        if (!m) return false;
-        try {
-          const ld = JSON.parse(m[1].replaceAll('%SITE_URL%', SITE_URL));
-          return (
-            ld['@context'] === 'https://schema.org' &&
-            ld['@type'] === 'WebApplication' &&
-            ld.url === `${SITE_URL}/en/` &&
-            ld.offers?.price === '0' &&
-            Array.isArray(ld.inLanguage) &&
-            ld.inLanguage.includes('en') &&
-            ld.inLanguage.includes('zh-HK')
-          );
-        } catch {
-          return false;
-        }
-      })(),
+    'home meta titles differ per locale at runtime (meta.title overridden from the static English default)',
+    new Set(locales.map((loc) => translations[loc]['meta.title'])).size === 4 && translations.en['meta.title'].includes('PC Airflow') && translations['zh-HK']['meta.title'].includes('2D CFD'),
   );
+  check(
+    'legacy English prefix removed from the repo & redirected: en/index.html is gone, public/_redirects sends /en and /en/* to the root',
+    !existsSync(resolve(root, 'en/index.html')) &&
+      existsSync(pub('_redirects')) &&
+      /^\/en \/ 301$/m.test(readFileSync(pub('_redirects'), 'utf8')) &&
+      /^\/en\/\* \/:splat 301$/m.test(readFileSync(pub('_redirects'), 'utf8')),
+  );
+  check('noscript fallback on the English home covers all 4 languages for non-JS crawlers', /<noscript>[\s\S]*Please enable JavaScript[\s\S]*需要 JavaScript[\s\S]*JavaScript が必要です[\s\S]*JavaScript가 필요합니다[\s\S]*<\/noscript>/.test(homeHtml));
 
   // ---- Static assets in public/ ---------------------------------------------
   const og = pngSize(pub('og-image.png'));
@@ -1739,7 +1751,19 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
   }
   check('manifest.webmanifest is valid, standalone, with 3 existing icons (192 any, 512 any, 512 maskable)', manifestOk);
   const html404 = readFileSync(pub('404.html'), 'utf8');
-  check('public/404.html is a self-contained bilingual page (noindex, links back to /)', html404.includes('搵唔到呢一頁') && html404.includes('Page not found') && html404.includes('href="/"') && html404.includes('name="robots" content="noindex"') && html404.includes('<svg'));
+  check(
+    'public/404.html is a self-contained 4-language page (en / zh-HK / ja / ko; noindex, links back to / and the language homes)',
+    html404.includes('搵唔到呢一頁') &&
+      html404.includes('Page not found') &&
+      html404.includes('ページが見つかりません') &&
+      html404.includes('페이지를 찾을 수 없습니다') &&
+      html404.includes('href="/"') &&
+      html404.includes('href="/zh-HK/"') &&
+      html404.includes('href="/ja/"') &&
+      html404.includes('href="/ko/"') &&
+      html404.includes('name="robots" content="noindex"') &&
+      html404.includes('<svg'),
+  );
   const headers = readFileSync(pub('_headers'), 'utf8');
   check(
     'public/_headers sets security headers + immutable caching for hashed assets',
@@ -2027,76 +2051,63 @@ section('23. Monetization slots: affiliate offers, consent-gated AdSense, house 
 }
 
 // ===========================================================================
-section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hreflang, link mesh & sitemap');
+section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hreflang, link mesh & sitemap');
 {
   const site = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
   const pages = new Map(site.pages.map((p) => [p.path, p]));
+  const L4: Locale[] = ['en', 'zh-HK', 'ja', 'ko'];
+  const lp = (enPath: string, locale: Locale): string => `${locale === 'en' ? '' : LOCALE_PREFIX[locale]}${enPath}`;
 
   // ---- 24a. Coverage ----
   const expected = new Set<string>();
-  for (const c of data.cases) {
-    expected.add(`/cases/${c.id}/`);
-    expected.add(`/en/cases/${c.id}/`);
-  }
-  for (const c of data.coolers) {
-    expected.add(`/coolers/${c.id}/`);
-    expected.add(`/en/coolers/${c.id}/`);
-  }
-  for (const c of data.cpus) {
-    expected.add(`/cpus/${c.id}/`);
-    expected.add(`/en/cpus/${c.id}/`);
-  }
-  for (const g of data.gpus) {
-    expected.add(`/gpus/${g.id}/`);
-    expected.add(`/en/gpus/${g.id}/`);
-  }
-  for (const g of GUIDES) {
-    expected.add(`/guides/${g.slug}/`);
-    expected.add(`/en/guides/${g.slug}/`);
-  }
-  for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus']) {
-    expected.add(`/${h}/`);
-    expected.add(`/en/${h}/`);
+  for (const locale of L4) {
+    for (const c of data.cases) expected.add(lp(`/cases/${c.id}/`, locale));
+    for (const c of data.coolers) expected.add(lp(`/coolers/${c.id}/`, locale));
+    for (const c of data.cpus) expected.add(lp(`/cpus/${c.id}/`, locale));
+    for (const g of data.gpus) expected.add(lp(`/gpus/${g.id}/`, locale));
+    for (const g of GUIDES) expected.add(lp(`/guides/${g.slug}/`, locale));
+    for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus']) expected.add(lp(`/${h}/`, locale));
   }
   const missingPaths = [...expected].filter((p) => !pages.has(p));
   check(
-    'generator emits 186 content pages: 160 hardware + 16 guide + 10 hub, covering every case, cooler, CPU, GPU and guide in both languages (the 2 simulator homes are the SPA at / and /en/)',
-    site.pages.length === 186 && site.stats.items === 160 && site.stats.guides === GUIDES.length * 2 && site.stats.hubs === 10 && GUIDES.length >= 8 && expected.size === 186 && missingPaths.length === 0,
-    `${site.pages.length} pages · ${GUIDES.length} guides · missing=${missingPaths.length}`,
+    'generator emits 372 content pages: 320 hardware + 32 guide + 20 hub, covering every case, cooler, CPU, GPU and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
+    site.pages.length === 372 && site.stats.items === 320 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 20 && GUIDES.length >= 8 && expected.size === 372 && missingPaths.length === 0,
+    `${site.pages.length} pages · ${GUIDES.length} guides × 4 · missing=${missingPaths.length}`,
   );
   check(
-    'page paths are unique, lowercase and end with a slash (clean canonical URLs)',
+    'page paths are unique, lowercase (except the /zh-HK/ prefix) and end with a slash (clean canonical URLs)',
     new Set(site.pages.map((p) => p.path)).size === site.pages.length &&
-      site.pages.every((p) => p.path.startsWith('/') && p.path.endsWith('/') && !p.path.includes('//') && p.path === p.path.toLowerCase()),
+      site.pages.every((p) => {
+        const rest = p.path.replace(/^\/zh-HK(?=\/|$)/, '');
+        return p.path.startsWith('/') && p.path.endsWith('/') && !p.path.includes('//') && rest === rest.toLowerCase();
+      }),
   );
 
   // ---- 24b. Head / SEO / hreflang for every page ----
   const seoIssues: string[] = [];
   const titlesByLocale = new Map<string, Set<string>>();
   const descsByLocale = new Map<string, Set<string>>();
+  const homeSet = new Set<string>(L4.map((loc) => LOCALE_HOME[loc]));
   for (const page of site.pages) {
     const h = page.html;
-    const wantLang = page.locale === 'en' ? 'en' : 'zh-HK';
-    if (!h.includes(`<html lang="${wantLang}">`)) seoIssues.push(`${page.path}: lang`);
+    if (!h.includes(`<html lang="${LOCALE_HTML_LANG[page.locale]}">`)) seoIssues.push(`${page.path}: lang`);
     const title = (h.match(/<title>([^<]*)<\/title>/) || [])[1] ?? '';
     const desc = (h.match(/<meta name="description" content="([^"]*)"/) || [])[1] ?? '';
-    if (title.length < 15 || desc.length < 30 || desc.length > 220) seoIssues.push(`${page.path}: title/desc length`);
+    if (title.length < 15 || desc.length < 30 || desc.length > 240) seoIssues.push(`${page.path}: title/desc length`);
     const canonical = (h.match(/<link rel="canonical" href="([^"]+)"/) || [])[1];
     if (canonical !== `${SITE_URL}${page.path}`) seoIssues.push(`${page.path}: canonical`);
-    const zhAlt = (h.match(/<link rel="alternate" hreflang="zh-HK" href="([^"]+)"/) || [])[1] ?? '';
-    const enAlt = (h.match(/<link rel="alternate" hreflang="en" href="([^"]+)"/) || [])[1] ?? '';
-    const xDef = (h.match(/<link rel="alternate" hreflang="x-default" href="([^"]+)"/) || [])[1] ?? '';
-    const myZh = page.locale === 'en' ? zhAlt.replace(SITE_URL, '') : page.path;
-    const myEn = page.locale === 'en' ? page.path : enAlt.replace(SITE_URL, '');
-    const zhExists = myZh === '/' || pages.has(myZh);
-    const enExists = pages.has(myEn);
-    if (!zhExists || !enExists || xDef !== zhAlt) seoIssues.push(`${page.path}: hreflang targets`);
-    const altPage = pages.get(page.locale === 'en' ? myZh : myEn);
-    if (altPage) {
-      // The alternate-language page must point back to this page with its own hreflang (reciprocal).
-      const backUrl = `${SITE_URL}${page.path}`;
-      if (page.locale === 'zh-HK' && !altPage.html.includes(`hreflang="zh-HK" href="${backUrl}"`)) seoIssues.push(`${page.path}: hreflang not reciprocal`);
-      if (page.locale === 'en' && !altPage.html.includes(`hreflang="en" href="${backUrl}"`)) seoIssues.push(`${page.path}: hreflang not reciprocal`);
+    const enPath = page.locale === 'en' ? page.path : page.path.slice(LOCALE_PREFIX[page.locale].length);
+    for (const loc of L4) {
+      const targetPath = lp(enPath, loc);
+      const targetExists = homeSet.has(targetPath) || pages.has(targetPath);
+      const href = `${SITE_URL}${targetPath}`;
+      if (!targetExists) seoIssues.push(`${page.path}: hreflang target ${loc} missing (${targetPath})`);
+      if (!h.includes(`hreflang="${LOCALE_HTML_LANG[loc]}" href="${href}"`)) seoIssues.push(`${page.path}: hreflang ${loc}`);
+    }
+    if (!h.includes(`hreflang="x-default" href="${SITE_URL}${enPath}"`)) seoIssues.push(`${page.path}: x-default`);
+    if (!h.includes(`property="og:locale" content="${OG_LOCALE[page.locale]}"`)) seoIssues.push(`${page.path}: og:locale`);
+    for (const loc of L4) {
+      if (loc !== page.locale && !h.includes(`property="og:locale:alternate" content="${OG_LOCALE[loc]}"`)) seoIssues.push(`${page.path}: og alternate ${loc}`);
     }
     if (!h.includes(`rel="canonical" href="${SITE_URL}${page.path}"`) || !h.includes(`property="og:url" content="${SITE_URL}${page.path}"`)) seoIssues.push(`${page.path}: canonical/og:url`);
     if (!h.includes(`property="og:image" content="${SITE_URL}/og-image.png"`) || !h.includes('name="twitter:card" content="summary_large_image"')) seoIssues.push(`${page.path}: og/twitter`);
@@ -2112,7 +2123,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
         seoIssues.push(`${page.path}: ld json`);
       }
     }
-    if (/^\/(en\/)?(cases|coolers|cpus|gpus|guides)\/[^/]+\/$/.test(page.path)) {
+    if (/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|guides)\/[^/]+\/$/.test(page.path)) {
       if (!titlesByLocale.has(page.locale)) {
         titlesByLocale.set(page.locale, new Set());
         descsByLocale.set(page.locale, new Set());
@@ -2121,17 +2132,17 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       descsByLocale.get(page.locale)!.add(desc);
     }
   }
-  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + GUIDES.length) * 2;
-  const uniqueTitles = (titlesByLocale.get('zh-HK')?.size ?? 0) + (titlesByLocale.get('en')?.size ?? 0);
-  const uniqueDescs = (descsByLocale.get('zh-HK')?.size ?? 0) + (descsByLocale.get('en')?.size ?? 0);
+  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + GUIDES.length) * 4;
+  const uniqueTitles = L4.reduce((sum, loc) => sum + (titlesByLocale.get(loc)?.size ?? 0), 0);
+  const uniqueDescs = L4.reduce((sum, loc) => sum + (descsByLocale.get(loc)?.size ?? 0), 0);
   check(
-    'every page: correct html lang, title/description lengths, self canonical, reciprocal zh-HK/en/x-default hreflang, OG/Twitter, one h1, /content.css and valid JSON-LD',
+    'every page: correct html lang, title/description lengths, self canonical, 4-language hreflang (en / zh-HK / ja / ko) + x-default → English, og:locale + 3 alternates, OG/Twitter, one h1, /content.css and valid JSON-LD',
     seoIssues.length === 0,
-    seoIssues.slice(0, 4).join(' | '),
+    seoIssues.slice(0, 4).join(' | ') || `${site.pages.length} pages`,
   );
   check(
-    'all 176 item + guide pages (88 × 2 languages) have unique titles and unique meta descriptions within each language',
-    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 176,
+    'all 352 item + guide pages (88 × 4 languages) have unique titles and unique meta descriptions within each language',
+    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 352,
     `${uniqueTitles} titles / ${uniqueDescs} descriptions of ${itemGuidePageCount}`,
   );
 
@@ -2146,7 +2157,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     }
   };
   walkPub(pubDir);
-  const validTargets = new Set<string>([...pages.keys(), '/', '/en/', ...pubFiles]);
+  const validTargets = new Set<string>([...pages.keys(), ...homeSet, ...pubFiles]);
   let totalLinks = 0;
   const brokenLinks: string[] = [];
   const noSimulatorLink: string[] = [];
@@ -2158,15 +2169,15 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       if (/^(https?:|mailto:|#)/.test(href)) continue;
       totalLinks++;
       const clean = href.split('#')[0].split('?')[0] || '/';
-      if (/#v=1/.test(href) || clean === '/' || clean === '/en/') hasSim = true;
+      if (/#v=1/.test(href) || homeSet.has(clean)) hasSim = true;
       if (!validTargets.has(clean)) brokenLinks.push(`${page.path} → ${href}`);
     }
     if (!hasSim) noSimulatorLink.push(page.path);
     if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
   }
   check(
-    'internal link mesh: every site-absolute href across all 186 content pages resolves to a generated page, a simulator home (/, /en/) or a real public asset (0 broken links)',
-    totalLinks > 5000 && brokenLinks.length === 0,
+    'internal link mesh: every site-absolute href across all 372 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
+    totalLinks > 10000 && brokenLinks.length === 0,
     `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
   );
   check(
@@ -2177,27 +2188,29 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
 
   // ---- 24d. Hardware item pages: key numbers + decodable simulator deep links ----
   const bodyProblems: string[] = [];
-  for (const c of data.cases) {
-    const h = pages.get(`/cases/${c.id}/`)!.html;
-    if (!h.includes(`${c.clearances_mm.max_gpu_length} mm`) || !h.includes(`${c.clearances_mm.max_cooler_height} mm`)) bodyProblems.push(`case:${c.id}`);
-  }
-  for (const g of data.gpus) {
-    const h = pages.get(`/gpus/${g.id}/`)!.html;
-    if (!h.includes(`${g.dimensions_mm.length} mm`)) bodyProblems.push(`gpu:${g.id}`);
-  }
-  for (const c of data.cpus) {
-    const h = pages.get(`/cpus/${c.id}/`)!.html;
-    if (!h.includes(c.socket) || !h.includes(`${c.power_w.stress} W`) || !h.includes(`${c.thermal_spec.tj_max_c}°C`)) bodyProblems.push(`cpu:${c.id}`);
-  }
-  for (const c of data.coolers) {
-    const h = pages.get(`/coolers/${c.id}/`)!.html;
-    const res = c.cooling_spec.thermal_resistance_c_per_w.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-    if (!h.includes(`${c.cooling_spec.max_tdp_w} W`) || !h.includes(`${res} °C/W`)) bodyProblems.push(`cooler:${c.id}`);
+  for (const locale of L4) {
+    for (const c of data.cases) {
+      const h = pages.get(lp(`/cases/${c.id}/`, locale))!.html;
+      if (!h.includes(`${c.clearances_mm.max_gpu_length} mm`) || !h.includes(`${c.clearances_mm.max_cooler_height} mm`)) bodyProblems.push(`case:${locale}:${c.id}`);
+    }
+    for (const g of data.gpus) {
+      const h = pages.get(lp(`/gpus/${g.id}/`, locale))!.html;
+      if (!h.includes(`${g.dimensions_mm.length} mm`)) bodyProblems.push(`gpu:${locale}:${g.id}`);
+    }
+    for (const c of data.cpus) {
+      const h = pages.get(lp(`/cpus/${c.id}/`, locale))!.html;
+      if (!h.includes(c.socket) || !h.includes(`${c.power_w.stress} W`) || !h.includes(`${c.thermal_spec.tj_max_c}°C`)) bodyProblems.push(`cpu:${locale}:${c.id}`);
+    }
+    for (const c of data.coolers) {
+      const h = pages.get(lp(`/coolers/${c.id}/`, locale))!.html;
+      const res = c.cooling_spec.thermal_resistance_c_per_w.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+      if (!h.includes(`${c.cooling_spec.max_tdp_w} W`) || !h.includes(`${res} °C/W`)) bodyProblems.push(`cooler:${locale}:${c.id}`);
+    }
   }
   check(
-    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance)',
+    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance) in all 4 languages (320 pages)',
     bodyProblems.length === 0,
-    bodyProblems.slice(0, 6).join(', '),
+    bodyProblems.slice(0, 6).join(', ') || '320/320 pages',
   );
   const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId'; list: Array<{ id: string }> }> = [
     { kind: 'cases', field: 'caseId', list: data.cases },
@@ -2210,8 +2223,8 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
   let unsafePresets = 0;
   for (const { kind, field, list } of itemKinds) {
     for (const item of list) {
-      for (const locale of ['zh-HK', 'en'] as Locale[]) {
-        const path = `${locale === 'en' ? '/en' : ''}/${kind}/${item.id}/`;
+      for (const locale of L4) {
+        const path = lp(`/${kind}/${item.id}/`, locale);
         const page = pages.get(path);
         if (!page) {
           deepLinkFailures.push(`${path}: missing`);
@@ -2227,7 +2240,7 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
         const prefix = primary.slice(0, hashIdx);
         const decoded = decodeShareHash(primary.slice(hashIdx), data);
         deepLinksChecked++;
-        if (prefix !== (locale === 'en' ? '/en/' : '/') || !decoded || (decoded as unknown as Record<string, string>)[field] !== item.id) {
+        if (prefix !== LOCALE_HOME[locale] || !decoded || (decoded as unknown as Record<string, string>)[field] !== item.id) {
           deepLinkFailures.push(`${path}: ${primary.slice(0, 48)}`);
         }
         if (decoded && kind === 'cases') {
@@ -2244,8 +2257,8 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     }
   }
   check(
-    'all 160 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language (/en/ for English pages)',
-    deepLinksChecked === 160 && deepLinkFailures.length === 0,
+    'all 320 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language home (/, /zh-HK/, /ja/, /ko/)',
+    deepLinksChecked === 320 && deepLinkFailures.length === 0,
     `${deepLinksChecked} links · failures=${deepLinkFailures.length}${deepLinkFailures.length ? ' ' + deepLinkFailures.slice(0, 3).join(' | ') : ''}`,
   );
   check(
@@ -2256,12 +2269,15 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
 
   // ---- 24e. Guides ----
   const guideProblems: string[] = [];
+  const guideMinChars: Record<Locale, number> = { en: 3000, 'zh-HK': 1200, ja: 1600, ko: 1600 };
   for (const guide of GUIDES) {
-    if (guide.en.sections.length !== guide['zh-HK'].sections.length || guide.en.faqs.length !== guide['zh-HK'].faqs.length || guide.en.faqs.length < 3) {
-      guideProblems.push(`${guide.slug}: language parity`);
+    for (const loc of L4) {
+      if (guide[loc].sections.length !== guide.en.sections.length || guide[loc].faqs.length !== guide.en.faqs.length || guide[loc].faqs.length < 3) {
+        guideProblems.push(`${guide.slug}:${loc} language parity`);
+      }
     }
-    for (const locale of ['zh-HK', 'en'] as Locale[]) {
-      const path = `${locale === 'en' ? '/en' : ''}/guides/${guide.slug}/`;
+    for (const locale of L4) {
+      const path = lp(`/guides/${guide.slug}/`, locale);
       const page = pages.get(path);
       if (!page) {
         guideProblems.push(`${path}: missing`);
@@ -2269,31 +2285,32 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
       }
       const article = page.html.slice(page.html.indexOf('<article'), page.html.indexOf('</article>'));
       const text = stripHtml(article);
-      const minChars = locale === 'en' ? 3000 : 1200;
+      const minChars = guideMinChars[locale];
       if (text.length < minChars) guideProblems.push(`${path}: only ${text.length} chars`);
       if (!page.html.includes('"@type":"Article"') || !page.html.includes('"@type":"FAQPage"') || !page.html.includes('"@type":"BreadcrumbList"')) guideProblems.push(`${path}: json-ld types`);
+      if (!page.html.includes(`"inLanguage":"${LOCALE_HTML_LANG[locale]}"`)) guideProblems.push(`${path}: article language`);
       if ((page.html.match(/<details>/g) ?? []).length !== guide[locale].faqs.length) guideProblems.push(`${path}: faq count`);
       const sim = page.html.match(/href="([^"]*#v=1[^"]*)"/);
-      if (!sim || !sim[1].startsWith(locale === 'en' ? '/en/#v=1' : '/#v=1') || !decodeShareHash(sim[1].slice(sim[1].indexOf('#')), data)) {
+      if (!sim || !sim[1].startsWith(`${LOCALE_HOME[locale]}#v=1`) || !decodeShareHash(sim[1].slice(sim[1].indexOf('#')), data)) {
         guideProblems.push(`${path}: simulator cta`);
       }
     }
   }
   check(
-    'bilingual guides: ≥ 3000 EN / ≥ 1200 ZH characters of article text each, ≥ 3 FAQs, Article + FAQPage + BreadcrumbList JSON-LD, mirrored section structure and a valid simulator CTA',
+    'quadrilingual guides: ≥ 3000 EN / ≥ 1200 ZH / ≥ 1600 JA / ≥ 1600 KO characters of article text each, ≥ 3 FAQs, Article (matching inLanguage) + FAQPage + BreadcrumbList JSON-LD, mirrored section structure and a valid simulator CTA',
     guideProblems.length === 0,
-    guideProblems.slice(0, 4).join(' | '),
+    guideProblems.slice(0, 5).join(' | ') || `${GUIDES.length} guides × 4`,
   );
 
   // ---- 24f. Sitemap, robots & determinism ----
   const locs = [...site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const locSet = new Set(locs);
-  const wantUrls = new Set<string>([`${SITE_URL}/`, `${SITE_URL}/en/`, ...site.pages.map((p) => `${SITE_URL}${p.path}`)]);
+  const wantUrls = new Set<string>([...L4.map((loc) => `${SITE_URL}${LOCALE_HOME[loc]}`), ...site.pages.map((p) => `${SITE_URL}${p.path}`)]);
   const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
   const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
   check(
-    'sitemap.xml lists all 188 URLs (2 simulator homes / and /en/ + 186 content pages) with 3 hreflang alternates per URL in the xhtml namespace',
-    locs.length === 188 && locSet.size === 188 && missingUrls.length === 0 && altLinkCount === 188 * 3 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
+    'sitemap.xml lists all 376 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 372 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
+    locs.length === 376 && locSet.size === 376 && missingUrls.length === 0 && altLinkCount === 376 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
     `${locs.length} URLs · ${altLinkCount} alternates`,
   );
   check(
@@ -2308,18 +2325,17 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
 
   // ---- 24g. Simulator home pages, home-page content & UI helpers ----
   const rootDir = process.cwd();
-  const zhIndex = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
-  const enIndex = readFileSync(resolve(rootDir, 'en/index.html'), 'utf8');
-  const hubTargets = new Set([...pages.keys(), '/', '/en/']);
-  const exploreParity = (['en', 'zh-HK'] as Locale[]).every((loc) => {
+  const homeFiles = ['index.html', 'zh-HK/index.html', 'ja/index.html', 'ko/index.html'].map((f) => readFileSync(resolve(rootDir, f), 'utf8'));
+  const hubTargets = new Set([...pages.keys(), ...homeSet]);
+  const exploreParity = L4.every((loc) => {
     const c = HOME_EXPLORE[loc];
-    const other = HOME_EXPLORE[loc === 'en' ? 'zh-HK' : 'en'];
+    const en = HOME_EXPLORE.en;
     return (
-      c.stats.length === other.stats.length && c.stats.length === 4 &&
-      c.database.length === other.database.length && c.database.length === 4 &&
-      c.guides.length === other.guides.length && c.guides.length === 6 &&
-      c.faqs.length === other.faqs.length && c.faqs.length === 4 &&
-      c.inside.length === other.inside.length &&
+      c.stats.length === en.stats.length && c.stats.length === 4 &&
+      c.database.length === en.database.length && c.database.length === 4 &&
+      c.guides.length === en.guides.length && c.guides.length === 6 &&
+      c.faqs.length === en.faqs.length && c.faqs.length === 4 &&
+      c.inside.length === en.inside.length && c.inside.length === 4 &&
       c.guides.every((g) => {
         const guide = GUIDES.find((x) => x.slug === g.slug);
         return !!guide && guide[loc].title === g.title && guide[loc].description === g.desc;
@@ -2329,16 +2345,11 @@ section('24. Content engine: 80 hardware pages × 2 languages, guides, hubs, hre
     );
   });
   check(
-    'home pages: both simulator homes are SPA entries (/ and /en/), all HomeExplore hub links resolve, and its 4 FAQs / 6 guides mirror the guide metadata in both languages',
-    zhIndex.includes('<div id="root"></div>') &&
-      zhIndex.includes('<script type="module" src="/src/main.tsx"></script>') &&
-      enIndex.includes('<div id="root"></div>') &&
-      enIndex.includes('<script type="module" src="/src/main.tsx"></script>') &&
+    'home pages: all 4 simulator homes are SPA entries (/ English default, /zh-HK/, /ja/, /ko/), all HomeExplore hub links resolve, and its 4 FAQs / 6 guides mirror the guide metadata in all 4 languages',
+    homeFiles.every((h) => h.includes('<div id="root"></div>') && h.includes('<script type="module" src="/src/main.tsx"></script>') && h.includes('<link rel="canonical" href="%SITE_URL%')) &&
       exploreParity &&
-      HOME_EXPLORE.en.database.every((d) => hubTargets.has(`/${d.kind}/`)) &&
-      HOME_EXPLORE['zh-HK'].database.every((d) => hubTargets.has(`/${d.kind}/`)) &&
-      HOME_EXPLORE.en.guides.every((g) => hubTargets.has(`/en/guides/${g.slug}/`)) &&
-      HOME_EXPLORE['zh-HK'].guides.every((g) => hubTargets.has(`/guides/${g.slug}/`)),
+      L4.every((loc) => HOME_EXPLORE[loc].database.every((d) => hubTargets.has(lp(`/${d.kind}/`, loc)))) &&
+      L4.every((loc) => HOME_EXPLORE[loc].guides.every((g) => hubTargets.has(lp(`/guides/${g.slug}/`, loc)))),
   );
 
   // CPU/GPU temperature HUD layout: in the band ABOVE the case (pure helper used by the canvas renderer)

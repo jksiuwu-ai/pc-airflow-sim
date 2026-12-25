@@ -13,15 +13,29 @@ function siteFilesPlugin(): Plugin {
   const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`;
   const sitemap = (): string => {
     const today = new Date().toISOString().slice(0, 10);
+    const homes: Array<[string, string]> = [
+      ['en', '/'],
+      ['zh-HK', '/zh-HK/'],
+      ['ja', '/ja/'],
+      ['ko', '/ko/'],
+    ];
+    const alternates = homes.map(([lang, path]) => `    <xhtml:link rel="alternate" hreflang="${lang}" href="${ORIGIN}${path}" />`);
+    alternates.push(`    <xhtml:link rel="alternate" hreflang="x-default" href="${ORIGIN}/" />`);
+    const urls = homes.map(([, path]) =>
+      [
+        '  <url>',
+        `    <loc>${ORIGIN}${path}</loc>`,
+        `    <lastmod>${today}</lastmod>`,
+        '    <changefreq>weekly</changefreq>',
+        '    <priority>1.0</priority>',
+        ...alternates,
+        '  </url>',
+      ].join('\n'),
+    );
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      '  <url>',
-      `    <loc>${ORIGIN}/</loc>`,
-      `    <lastmod>${today}</lastmod>`,
-      '    <changefreq>weekly</changefreq>',
-      '    <priority>1.0</priority>',
-      '  </url>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+      ...urls,
       '</urlset>',
       '',
     ].join('\n');
@@ -63,7 +77,7 @@ function siteFilesPlugin(): Plugin {
 }
 
 // Pure static build — deployable as-is to Cloudflare Pages / Vercel.
-// Two HTML entries share the same app bundle: `/` (zh-HK simulator home) and `/en/` (English simulator home).
+// Four HTML entries share the same app bundle: `/` (English, default), `/zh-HK/`, `/ja/`, `/ko/`.
 export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss(), siteFilesPlugin()],
@@ -73,7 +87,9 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        en: fileURLToPath(new URL('./en/index.html', import.meta.url)),
+        zhHK: fileURLToPath(new URL('./zh-HK/index.html', import.meta.url)),
+        ja: fileURLToPath(new URL('./ja/index.html', import.meta.url)),
+        ko: fileURLToPath(new URL('./ko/index.html', import.meta.url)),
       },
     },
   },

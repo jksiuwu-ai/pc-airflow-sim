@@ -1,8 +1,12 @@
 import type { Locale, SimConfig } from '../../src/types/hardware.ts';
+import { GUIDE_TEXT_JA } from './guides-ja.ts';
+import { GUIDE_TEXT_KO } from './guides-ko.ts';
 
 /**
- * Bilingual editorial guides rendered into static SEO pages (zh-HK at /guides/<slug>/, English at /en/guides/<slug>/).
- * Add a guide by appending an entry below; the generator, hubs, footer links, sitemap and tests pick it up automatically.
+ * Multilingual editorial guides rendered into static SEO pages (English at /guides/<slug>/,
+ * zh-HK at /zh-HK/guides/<slug>/, ja at /ja/guides/<slug>/, ko at /ko/guides/<slug>/).
+ * Add a guide by appending an entry below (and its ja / ko texts in guides-ja.ts / guides-ko.ts);
+ * the generator, hubs, footer links, sitemap and tests pick it up automatically.
  */
 
 export type GuideCategory = 'basics' | 'cooling' | 'method';
@@ -39,15 +43,17 @@ export interface Guide {
   simPatch?: Partial<SimConfig>;
   en: GuideText;
   'zh-HK': GuideText;
+  ja: GuideText;
+  ko: GuideText;
 }
 
 export const GUIDE_CATEGORY_LABEL: Record<GuideCategory, Record<Locale, string>> = {
-  basics: { en: 'Airflow basics', 'zh-HK': '風道入門' },
-  cooling: { en: 'Cooling hardware', 'zh-HK': '散熱硬件' },
-  method: { en: 'Methodology', 'zh-HK': '模型方法' },
+  basics: { en: 'Airflow basics', 'zh-HK': '風道入門', ja: 'エアフロー入門', ko: '공기흐름 기초' },
+  cooling: { en: 'Cooling hardware', 'zh-HK': '散熱硬件', ja: '冷却ハードウェア', ko: '쿨링 하드웨어' },
+  method: { en: 'Methodology', 'zh-HK': '模型方法', ja: 'モデル手法', ko: '모델 방법론' },
 };
 
-export const GUIDES: Guide[] = [
+const GUIDES_BASE: Array<Omit<Guide, 'ja' | 'ko'>> = [
   // -------------------------------------------------------------------------
   {
     slug: 'case-airflow-basics',
@@ -954,6 +960,8 @@ export const GUIDES: Guide[] = [
     },
   },
 ];
+
+export const GUIDES: Guide[] = GUIDES_BASE.map((g) => ({ ...g, ja: GUIDE_TEXT_JA[g.slug], ko: GUIDE_TEXT_KO[g.slug] }));
 
 export function getGuide(slug: string): Guide | undefined {
   return GUIDES.find((g) => g.slug === slug);

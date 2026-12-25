@@ -139,7 +139,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
           const slot = pcCase.fan_slots.find((s) => s.id === id);
           return slot ? fanLabel(locale, slot) : id;
         })
-        .join(locale === 'zh-HK' ? '、' : ', ')
+        .join(locale === 'zh-HK' || locale === 'ja' ? '、' : ', ')
     : '';
 
   return (

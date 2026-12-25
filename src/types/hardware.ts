@@ -427,4 +427,4 @@ export interface AdviceSuggestion {
   improvement: number;
 }
 
-export type Locale = 'en' | 'zh-HK';
+export type Locale = 'en' | 'zh-HK' | 'ja' | 'ko';

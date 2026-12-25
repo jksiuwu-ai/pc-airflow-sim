@@ -18,6 +18,8 @@ export const CONTACT_EMAIL = 'jksiuwu@gmail.com';
 
 export const SITE_NAME_EN = 'PC Airflow & Thermal Simulator';
 export const SITE_NAME_ZH = 'PC 機箱風道與溫度模擬器';
+export const SITE_NAME_JA = 'PC エアフロー＆サーマルシミュレーター';
+export const SITE_NAME_KO = 'PC 공기흐름·열 시뮬레이터';
 export const SITE_VERSION = 'MVP 1.0';
 
 /** ISO date shown on the legal / info pages as "last updated". Bump it whenever those texts change. */

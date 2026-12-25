@@ -72,6 +72,19 @@ img, svg { max-width: 100%; }
   padding: 6px 10px; font-size: 12px; font-weight: 600; color: #cbd5e1; background: rgba(255, 255, 255, 0.03);
 }
 .lang-switch:hover { border-color: rgba(34, 211, 238, 0.45); color: #e0f2fe; text-decoration: none; background: rgba(34, 211, 238, 0.08); }
+.lang-menu { position: relative; }
+.lang-menu > summary { list-style: none; cursor: pointer; }
+.lang-menu > summary::-webkit-details-marker { display: none; }
+.lang-menu[open] > summary { border-color: rgba(34, 211, 238, 0.5); color: #cffafe; background: rgba(34, 211, 238, 0.1); }
+.lang-list {
+  position: absolute; right: 0; top: calc(100% + 7px); z-index: 60; min-width: 160px;
+  display: grid; gap: 2px; padding: 6px; border-radius: 11px;
+  border: 1px solid rgba(34, 211, 238, 0.25); background: #081120;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.75);
+}
+.lang-list a { display: block; padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+.lang-list a:hover { background: rgba(255, 255, 255, 0.06); color: #f8fafc; text-decoration: none; }
+.lang-list a[aria-current="true"] { background: rgba(34, 211, 238, 0.15); color: #cffafe; }
 
 /* ---------- Buttons ---------- */
 .btn {

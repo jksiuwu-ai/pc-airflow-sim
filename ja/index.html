@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#050912" />
+    <title>PC エアフロー＆サーマルシミュレーター — リアルタイム 2D CFD エアフロー・冷却・クリアランス診断</title>
+    <meta
+      name="description"
+      content="無料のインタラクティブ PC エアフローシミュレーター：リアルタイム 2D CFD ヒートマップ、ファンレイアウトアドバイザー、20 ケース・クーラー・CPU・GPU の温度とクリアランス推定。"
+    />
+    <meta
+      name="keywords"
+      content="PC エアフロー シミュレーター, PC ケース エアフロー, ファンレイアウト, AIO ラジエーター, CPU クーラー 高さ, GPU 長, CFD, Lattice-Boltzmann, PC ビルド"
+    />
+    <meta name="robots" content="index,follow" />
+    <meta name="application-name" content="PC Airflow & Thermal Simulator" />
+    <meta name="apple-mobile-web-app-title" content="PC Airflow" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="canonical" href="%SITE_URL%/ja/" />
+    <link rel="alternate" hreflang="en" href="%SITE_URL%/" />
+    <link rel="alternate" hreflang="zh-HK" href="%SITE_URL%/zh-HK/" />
+    <link rel="alternate" hreflang="ja" href="%SITE_URL%/ja/" />
+    <link rel="alternate" hreflang="ko" href="%SITE_URL%/ko/" />
+    <link rel="alternate" hreflang="x-default" href="%SITE_URL%/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph / social preview. %SITE_URL% comes from src/config/site.ts via vite.config.ts. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PC Airflow & Thermal Simulator" />
+    <meta property="og:title" content="PC エアフロー＆サーマルシミュレーター — リアルタイム 2D CFD エアフロー・冷却・クリアランス診断" />
+    <meta
+      property="og:description"
+      content="無料のインタラクティブ PC エアフローシミュレーター：リアルタイム 2D CFD ヒートマップ、ファンレイアウトアドバイザー、80 件のハードウェアの温度・クリアランス推定。"
+    />
+    <meta property="og:url" content="%SITE_URL%/ja/" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PC Airflow &amp; Thermal Simulator — real-time 2D CFD airflow heatmap with PC case hardware" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_HK" />
+    <meta property="og:locale:alternate" content="ko_KR" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PC エアフロー＆サーマルシミュレーター — リアルタイム 2D CFD エアフロー・冷却・クリアランス診断" />
+    <meta name="twitter:description" content="無料のインタラクティブ PC エアフローシミュレーター：リアルタイム 2D CFD ヒートマップ、ファンレイアウトアドバイザー、80 件のハードウェアの温度・クリアランス推定。" />
+    <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
+    <meta name="twitter:image:alt" content="PC Airflow & Thermal Simulator — real-time 2D CFD airflow heatmap" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "PC Airflow & Thermal Simulator",
+        "alternateName": "PC エアフロー＆サーマルシミュレーター",
+        "url": "%SITE_URL%/ja/",
+        "description": "リアルタイム 2D Lattice-Boltzmann CFD、ファンレイアウトアドバイザー、20 ケース・20 クーラー・20 CPU・20 GPU の温度とクリアランス推定を備えたインタラクティブ PC ケース エアフロー・熱シミュレーター。",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript. WebGPU optional — falls back to a Web Worker.",
+        "inLanguage": ["ja", "en", "zh-HK", "ko"],
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "リアルタイム 2D CFD（D2Q9 Lattice-Boltzmann 流れ + D2Q5 温度）",
+          "WebGPU 演算＋自動 CPU Web Worker フォールバック",
+          "ファン構成アドバイザー",
+          "ケース・クーラー・GPU・CPU のクリアランス検査",
+          "CPU・GPU・RAM・ケース温度の推定",
+          "共有可能な設定リンクと PNG 診断カード出力"
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <div style="max-width: 720px; margin: 48px auto; padding: 0 20px; font-family: 'Yu Gothic', 'Hiragino Kaku Gothic ProN', 'Segoe UI', sans-serif; line-height: 1.65; color: #cbd5e1">
+        <h1 style="font-size: 22px; color: #f8fafc">PC エアフロー＆サーマルシミュレーター</h1>
+        <p>このインタラクティブシミュレーターは JavaScript が必要です。JavaScript を有効にしてページを再読み込みしてください。</p>
+        <p lang="en"><strong>PC Airflow &amp; Thermal Simulator</strong> — an interactive PC case airflow, 2D CFD heatmap, fan-layout advisor and clearance checker covering 20 cases, 20 coolers, 20 CPUs and 20 GPUs. Please enable JavaScript to run the simulator.</p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

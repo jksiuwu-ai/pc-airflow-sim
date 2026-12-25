@@ -20,6 +20,8 @@ if (!CHROME) {
 const OUT = process.env.E2E_OUT || path.join(os.tmpdir(), 'pc-airflow-shots');
 const DL = path.join(OUT, 'downloads');
 const BASE = process.env.E2E_URL || 'http://127.0.0.1:5173/';
+const urlFor = (p) => new URL(p, BASE).href;
+const ZH = urlFor('zh-HK/');
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(DL, { recursive: true, force: true });
 fs.mkdirSync(DL, { recursive: true });
@@ -139,6 +141,19 @@ async function gotoFreshDefault(target = page) {
   }
   await target.goto(BASE, { waitUntil: 'domcontentloaded' });
 }
+/** Open the top-right language dropdown and pick a locale (en | zh-HK | ja | ko). */
+async function chooseLocale(target, loc) {
+  await target.evaluate(() => document.querySelector('[data-lang-toggle]')?.click());
+  await sleep(180);
+  const clicked = await target.evaluate((l) => {
+    const b = document.querySelector(`[data-lang-option="${l}"]`);
+    if (!b) return false;
+    b.click();
+    return true;
+  }, loc);
+  await sleep(560);
+  return clicked;
+}
 /** Expand the per-fan fine-tuning panel (master bar → "Fine-tune fans"). */
 async function openFanDetails(target = page) {
   await target.evaluate(() => {
@@ -162,12 +177,13 @@ async function setRangeValue(target, selector, value) {
   await sleep(380);
 }
 // ===========================================================================
-console.log('\n=== 1. Default desktop (zh-HK) ===');
-await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+console.log('\n=== 1. Default desktop (zh-HK at /zh-HK/) ===');
+await page.goto(ZH, { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('canvas');
 await sleep(1400);
 const initialHash = await hash();
 check('initial URL hash populated with default build', initialHash.includes('case=lian_li_o11_vision_compact') && initialHash.includes('cooler=arctic_lf3_360'));
+check('zh-HK home is served at /zh-HK/', (await page.evaluate(() => location.pathname)) === '/zh-HK/');
 let text = await bodyText();
 check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬器'));
 check('default telemetry shows CPU 55°C / GPU 62°C / 26°C air', text.includes('55°C') && text.includes('62°C') && text.includes('26°C'));
@@ -188,17 +204,273 @@ check(
 );
 await page.screenshot({ path: path.join(OUT, 'desktop-default.png') });
 
-console.log('\n=== 2. Language switch ===');
-check('click English', await clickButtonByText('English', true));
+console.log('\n=== 2. Language dropdown: 4 languages, English default at / ===');
+// 2a. One compact dropdown button in the header showing the current language.
+const langBtn = await page.evaluate(() => {
+  const b = document.querySelector('[data-lang-toggle]');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  const head = b.closest('header')?.getBoundingClientRect();
+  return {
+    text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+    label: b.getAttribute('aria-label'),
+    title: b.getAttribute('title'),
+    expanded: b.getAttribute('aria-expanded'),
+    popup: b.getAttribute('aria-haspopup'),
+    inHeader: !!b.closest('header'),
+    svgs: b.querySelectorAll('svg').length,
+    right: Math.round(r.right),
+    vw: window.innerWidth,
+    topRow: !!head && r.top >= head.top && r.bottom <= head.bottom,
+  };
+});
+check(
+  'top-right language dropdown: one compact button showing the current language label (globe icon + 繁體中文 + chevron), aria-haspopup=menu & aria-expanded=false',
+  !!langBtn &&
+    langBtn.inHeader &&
+    langBtn.text === '繁體中文' &&
+    langBtn.label === '語言' &&
+    langBtn.title === '語言' &&
+    langBtn.expanded === 'false' &&
+    langBtn.popup === 'menu' &&
+    langBtn.svgs === 2 &&
+    langBtn.topRow &&
+    langBtn.right > langBtn.vw * 0.65 &&
+    langBtn.vw - langBtn.right <= 360,
+  JSON.stringify(langBtn),
+);
+await page.click('[data-lang-toggle]');
+await sleep(180);
+const menuOpen = await page.evaluate(() => {
+  const m = document.querySelector('[data-lang-menu]');
+  return {
+    role: m?.getAttribute('role') || '',
+    expanded: document.querySelector('[data-lang-toggle]')?.getAttribute('aria-expanded'),
+    options: m
+      ? [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
+          loc: b.getAttribute('data-lang-option'),
+          text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+          checked: b.getAttribute('aria-checked'),
+          lang: b.getAttribute('lang'),
+        }))
+      : [],
+    focused: document.activeElement?.getAttribute('data-lang-option') || null,
+  };
+});
+check(
+  'dropdown opens a role=menu with 4 menuitemradio options in order English / 繁體中文 / 日本語 / 한국어; the active language is checked & focused',
+  menuOpen.role === 'menu' &&
+    menuOpen.expanded === 'true' &&
+    menuOpen.options.map((o) => o.loc).join(',') === 'en,zh-HK,ja,ko' &&
+    menuOpen.options.map((o) => o.text).join(',') === 'English,繁體中文,日本語,한국어' &&
+    menuOpen.options.map((o) => o.lang).join(',') === 'en,zh-HK,ja,ko' &&
+    menuOpen.options.filter((o) => o.checked === 'true').length === 1 &&
+    menuOpen.options[1].checked === 'true' &&
+    menuOpen.focused === 'zh-HK',
+  JSON.stringify({ options: menuOpen.options.map((o) => `${o.loc}:${o.checked}`), focused: menuOpen.focused }),
+);
+await page.screenshot({ path: path.join(OUT, 'lang-menu-open.png') });
+// Keyboard: ArrowDown → 日本語, End → 한국어, Home → English, Escape closes & restores focus to the button.
+await page.keyboard.press('ArrowDown');
+await sleep(90);
+const kDown = await page.evaluate(() => document.activeElement?.getAttribute('data-lang-option'));
+await page.keyboard.press('End');
+await sleep(90);
+const kEnd = await page.evaluate(() => document.activeElement?.getAttribute('data-lang-option'));
+await page.keyboard.press('Home');
+await sleep(90);
+const kHome = await page.evaluate(() => document.activeElement?.getAttribute('data-lang-option'));
+await page.keyboard.press('Escape');
+await sleep(200);
+const kEsc = await page.evaluate(() => ({
+  menu: !!document.querySelector('[data-lang-menu]'),
+  expanded: document.querySelector('[data-lang-toggle]')?.getAttribute('aria-expanded'),
+  focusOnToggle: document.activeElement?.hasAttribute('data-lang-toggle') || false,
+}));
+check(
+  'dropdown keyboard support: ArrowDown → 日本語, End → 한국어, Home → English; Escape closes the menu and returns focus to the button',
+  kDown === 'ja' && kEnd === 'ko' && kHome === 'en' && !kEsc.menu && kEsc.expanded === 'false' && kEsc.focusOnToggle,
+  JSON.stringify({ kDown, kEnd, kHome, ...kEsc }),
+);
+// Click outside dismisses the menu.
+await page.click('[data-lang-toggle]');
+await sleep(160);
+await page.click('header h1');
+await sleep(200);
+check(
+  'clicking outside closes the language menu',
+  await page.evaluate(() => !document.querySelector('[data-lang-menu]') && document.querySelector('[data-lang-toggle]')?.getAttribute('aria-expanded') === 'false'),
+);
+
+// 2b. English → root `/`.
+check('open dropdown & click English', await chooseLocale(page, 'en'));
 text = await bodyText();
-check('EN title shown', text.includes('PC Airflow & Thermal Simulator') && text.includes('Hardware & Environment'));
-check('EN html lang', (await page.evaluate(() => document.documentElement.lang)) === 'en');
-check('English switch moves the simulator home URL to /en/', (await page.evaluate(() => location.pathname)) === '/en/');
+const stateEn = await page.evaluate(() => ({
+  path: location.pathname,
+  lang: document.documentElement.lang,
+  stored: localStorage.getItem('pc-airflow-locale'),
+  toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+  label: document.querySelector('[data-lang-toggle]')?.getAttribute('aria-label'),
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+  title: document.title,
+}));
+check(
+  'English: root URL `/`, English UI (title + panels), html lang=en, canonical at root, toggle shows English, aria-label Language & preference saved',
+  stateEn.path === '/' &&
+    stateEn.lang === 'en' &&
+    stateEn.toggle === 'English' &&
+    stateEn.label === 'Language' &&
+    stateEn.stored === 'en' &&
+    stateEn.canonical.endsWith('/') &&
+    !stateEn.canonical.includes('/en/') &&
+    stateEn.title.includes('PC Airflow & Thermal Simulator') &&
+    text.includes('PC Airflow & Thermal Simulator') &&
+    text.includes('Hardware & Environment') &&
+    text.includes('Live Telemetry & Diagnostics'),
+  JSON.stringify(stateEn),
+);
 await page.screenshot({ path: path.join(OUT, 'desktop-en.png') });
-check('click 繁體中文', await clickButtonByText('繁體中文', true));
+
+// 2c. 日本語 → /ja/.
+check('open dropdown & click 日本語', await chooseLocale(page, 'ja'));
 text = await bodyText();
-check('zh-HK restored', text.includes('硬件與環境設定') && text.includes('即時數據與診斷'));
-check('zh-HK switch restores the simulator home URL to /', (await page.evaluate(() => location.pathname)) === '/');
+const stateJa = await page.evaluate(() => ({
+  path: location.pathname,
+  lang: document.documentElement.lang,
+  stored: localStorage.getItem('pc-airflow-locale'),
+  toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+  label: document.querySelector('[data-lang-toggle]')?.getAttribute('aria-label'),
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+  title: document.title,
+}));
+check(
+  '日本語: URL /ja/, Japanese UI (header, config & results panels), html lang=ja, canonical /ja/, toggle shows 日本語, aria-label 言語 & preference saved',
+  stateJa.path === '/ja/' &&
+    stateJa.lang === 'ja' &&
+    stateJa.toggle === '日本語' &&
+    stateJa.label === '言語' &&
+    stateJa.stored === 'ja' &&
+    stateJa.canonical.endsWith('/ja/') &&
+    stateJa.title.includes('PC エアフロー＆サーマルシミュレーター') &&
+    stateJa.title.includes('CFD') &&
+    text.includes('ハードウェアと環境') &&
+    text.includes('ライブ計測と診断'),
+  JSON.stringify({ ...stateJa, title: stateJa.title.slice(0, 60) }),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-ja.png') });
+
+// 2d. 한국어 → /ko/.
+check('open dropdown & click 한국어', await chooseLocale(page, 'ko'));
+text = await bodyText();
+const stateKo = await page.evaluate(() => ({
+  path: location.pathname,
+  lang: document.documentElement.lang,
+  stored: localStorage.getItem('pc-airflow-locale'),
+  toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+  label: document.querySelector('[data-lang-toggle]')?.getAttribute('aria-label'),
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+  title: document.title,
+}));
+check(
+  '한국어: URL /ko/, Korean UI (header, config & results panels), html lang=ko, canonical /ko/, toggle shows 한국어, aria-label 언어 & preference saved',
+  stateKo.path === '/ko/' &&
+    stateKo.lang === 'ko' &&
+    stateKo.toggle === '한국어' &&
+    stateKo.label === '언어' &&
+    stateKo.stored === 'ko' &&
+    stateKo.canonical.endsWith('/ko/') &&
+    stateKo.title.includes('PC 공기흐름·열 시뮬레이터') &&
+    stateKo.title.includes('CFD') &&
+    text.includes('하드웨어 및 환경') &&
+    text.includes('실시간 계측 및 진단'),
+  JSON.stringify({ ...stateKo, title: stateKo.title.slice(0, 60) }),
+);
+await page.screenshot({ path: path.join(OUT, 'desktop-ko.png') });
+
+// 2e. Back to 繁體中文 → /zh-HK/.
+check('open dropdown & click 繁體中文', await chooseLocale(page, 'zh-HK'));
+text = await bodyText();
+const stateZh = await page.evaluate(() => ({
+  path: location.pathname,
+  lang: document.documentElement.lang,
+  stored: localStorage.getItem('pc-airflow-locale'),
+  toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+}));
+check(
+  '繁體中文: URL /zh-HK/, zh-HK UI restored, html lang=zh-HK, canonical under /zh-HK/ & preference saved',
+  stateZh.path === '/zh-HK/' &&
+    stateZh.lang === 'zh-HK' &&
+    stateZh.stored === 'zh-HK' &&
+    stateZh.toggle === '繁體中文' &&
+    stateZh.canonical.endsWith('/zh-HK/') &&
+    text.includes('硬件與環境設定') &&
+    text.includes('即時數據與診斷'),
+  JSON.stringify(stateZh),
+);
+
+// 2f. First-time visitor (no saved preference) → English at `/`; legacy `/en/` is rewritten to `/`.
+const defaultPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+await defaultPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await defaultPage.waitForSelector('canvas');
+await sleep(700); // let the app finish its first render & persist its state before wiping storage
+await defaultPage.evaluate(() => { try { localStorage.clear(); } catch { /* ignore */ } });
+await defaultPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await defaultPage.waitForSelector('canvas');
+await sleep(900);
+const fresh = await defaultPage.evaluate(() => ({
+  path: location.pathname,
+  lang: document.documentElement.lang,
+  toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+  stored: localStorage.getItem('pc-airflow-locale'),
+  header: document.querySelector('header h1')?.textContent || '',
+  config: document.body.innerText.includes('Hardware & Environment'),
+  canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+}));
+check(
+  'fresh visitor (no saved preference) defaults to English at `/`: English UI, html lang=en, toggle English, preference saved, root canonical (never /en/)',
+  fresh.path === '/' &&
+    fresh.lang === 'en' &&
+    fresh.toggle === 'English' &&
+    fresh.stored === 'en' &&
+    fresh.header.includes('PC Airflow & Thermal Simulator') &&
+    fresh.config &&
+    /\/$/.test(fresh.canonical) &&
+    !fresh.canonical.includes('/en/'),
+  JSON.stringify(fresh),
+);
+await defaultPage.screenshot({ path: path.join(OUT, 'desktop-default-en.png') });
+await defaultPage.goto(urlFor('en/'), { waitUntil: 'domcontentloaded' });
+await defaultPage.waitForSelector('canvas');
+await sleep(800);
+const legacyEn = await defaultPage.evaluate(() => {
+  const head = document.querySelector('header')?.getBoundingClientRect();
+  const b = document.querySelector('[data-lang-toggle]')?.getBoundingClientRect();
+  return {
+    path: location.pathname,
+    lang: document.documentElement.lang,
+    header: document.querySelector('header h1')?.textContent || '',
+    headerTop: Math.round(head?.top || 0),
+    toggleRight: Math.round(b?.right || 0),
+    toggleTop: Math.round(b?.top || 0),
+    vw: window.innerWidth,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  };
+});
+check(
+  'legacy /en/ URL is rewritten to `/` in English; language dropdown still in the top-right header with no horizontal overflow',
+  legacyEn.path === '/' &&
+    legacyEn.lang === 'en' &&
+    legacyEn.header.includes('PC Airflow & Thermal Simulator') &&
+    legacyEn.headerTop <= 1 &&
+    legacyEn.toggleTop < 80 &&
+    legacyEn.vw - legacyEn.toggleRight < 380 &&
+    legacyEn.overflow === 0,
+  JSON.stringify(legacyEn),
+);
+await defaultPage.close();
+// All pages share this browser profile: restore the zh-HK preference expected by the remaining sections.
+await page.evaluate(() => { try { localStorage.setItem('pc-airflow-locale', 'zh-HK'); } catch { /* ignore */ } });
 
 console.log('\n=== 3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 ===');
 await page.select('#sel-case', 'antec_c5_argb');
@@ -867,7 +1139,7 @@ await cpuPage.close();
 
 console.log('\n=== 14. Launch package: SEO metadata, info pages, analytics & static files ===');
 const seoPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
-await seoPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+await seoPage.goto(ZH, { waitUntil: 'domcontentloaded' });
 await seoPage.waitForSelector('canvas');
 await sleep(1000);
 const readHead = () =>
@@ -891,8 +1163,9 @@ const readHead = () =>
     };
   });
 const headZh = await readHead();
+const canonicalOrigin = (headZh.canonical || '').replace(/\/zh-HK\/$/, '');
 check(
-  'zh-HK metadata: title, description, canonical, OG/Twitter image, icons & manifest present',
+  'zh-HK metadata at /zh-HK/: title, description, canonical, OG/Twitter image, icons & manifest present',
   headZh.lang === 'zh-HK' &&
     headZh.title.includes('PC 機箱風道與溫度模擬器') &&
     headZh.title.includes('2D CFD') &&
@@ -900,7 +1173,7 @@ check(
     headZh.desc.includes('2D CFD') &&
     headZh.desc.length >= 40 &&
     headZh.desc.length <= 170 &&
-    /^https:\/\/.+\/$/.test(headZh.canonical || '') &&
+    headZh.canonical === `${canonicalOrigin}/zh-HK/` &&
     /^https:\/\/.+\/og-image\.png$/.test(headZh.ogImage || '') &&
     headZh.ogUrl === headZh.canonical &&
     headZh.ogLocale === 'zh_HK' &&
@@ -911,27 +1184,67 @@ check(
     headZh.jsonLd,
   JSON.stringify({ title: headZh.title, canonical: headZh.canonical, ogImage: headZh.ogImage }),
 );
-await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'English')?.click());
-await sleep(320);
+check('open dropdown & switch to English', await chooseLocale(seoPage, 'en'));
 const headEn = await readHead();
+const pathEn = await seoPage.evaluate(() => location.pathname);
 check(
-  'switching to English live-updates <html lang>, title, description, og:locale, og:title & moves canonical/og:url to /en/',
+  'switching to English live-updates <html lang>, title, description, og:locale, og:title & moves canonical/og:url to the root `/`',
   headEn.lang === 'en' &&
     headEn.title.includes('PC Airflow') &&
     headEn.title.includes('CFD') &&
     headEn.title === headEn.ogTitle &&
     headEn.desc !== headZh.desc &&
     headEn.ogLocale === 'en_US' &&
-    headEn.canonical === `${headZh.canonical}en/` &&
-    headEn.ogUrl === headEn.canonical,
-  `${headEn.title.slice(0, 40)} · ${headEn.canonical}`,
+    headEn.canonical === `${canonicalOrigin}/` &&
+    headEn.ogUrl === headEn.canonical &&
+    pathEn === '/',
+  `${headEn.title.slice(0, 40)} · ${pathEn} · ${headEn.canonical}`,
 );
-await seoPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '繁體中文')?.click());
-await sleep(320);
-const headBack = await readHead();
+check('open dropdown & switch to 日本語', await chooseLocale(seoPage, 'ja'));
+const headJa = await readHead();
+const pathJa = await seoPage.evaluate(() => location.pathname);
 check(
-  'switching back restores zh-HK html lang, title & root canonical',
-  headBack.lang === 'zh-HK' && headBack.title === headZh.title && headBack.canonical === headZh.canonical && headBack.ogUrl === headZh.canonical,
+  'switching to 日本語 live-updates <html lang="ja">, Japanese title/description/og:title, og:locale ja_JP, canonical & og:url /ja/, URL moves to /ja/',
+  headJa.lang === 'ja' &&
+    headJa.title.includes('PC エアフロー＆サーマルシミュレーター') &&
+    headJa.title.includes('2D CFD') &&
+    headJa.title === headJa.ogTitle &&
+    !!headJa.desc &&
+    headJa.desc.includes('2D CFD') &&
+    headJa.desc !== headZh.desc &&
+    headJa.desc !== headEn.desc &&
+    headJa.ogLocale === 'ja_JP' &&
+    headJa.canonical === `${canonicalOrigin}/ja/` &&
+    headJa.ogUrl === headJa.canonical &&
+    pathJa === '/ja/',
+  `${headJa.title.slice(0, 40)} · ${pathJa} · ${headJa.canonical}`,
+);
+check('open dropdown & switch to 한국어', await chooseLocale(seoPage, 'ko'));
+const headKo = await readHead();
+const pathKo = await seoPage.evaluate(() => location.pathname);
+check(
+  'switching to 한국어 live-updates <html lang="ko">, Korean title/description/og:title, og:locale ko_KR, canonical & og:url /ko/, URL moves to /ko/',
+  headKo.lang === 'ko' &&
+    headKo.title.includes('PC 공기흐름·열 시뮬레이터') &&
+    headKo.title.includes('2D CFD') &&
+    headKo.title === headKo.ogTitle &&
+    !!headKo.desc &&
+    headKo.desc.includes('2D CFD') &&
+    headKo.desc !== headZh.desc &&
+    headKo.desc !== headEn.desc &&
+    headKo.desc !== headJa.desc &&
+    headKo.ogLocale === 'ko_KR' &&
+    headKo.canonical === `${canonicalOrigin}/ko/` &&
+    headKo.ogUrl === headKo.canonical &&
+    pathKo === '/ko/',
+  `${headKo.title.slice(0, 40)} · ${pathKo} · ${headKo.canonical}`,
+);
+check('open dropdown & switch back to 繁體中文', await chooseLocale(seoPage, 'zh-HK'));
+const headBack = await readHead();
+const pathBack = await seoPage.evaluate(() => location.pathname);
+check(
+  'switching back restores zh-HK html lang, title, /zh-HK/ canonical and URL',
+  headBack.lang === 'zh-HK' && headBack.title === headZh.title && headBack.canonical === headZh.canonical && headBack.ogUrl === headZh.canonical && pathBack === '/zh-HK/',
 );
 
 const footerLabels = await seoPage.evaluate(() =>
@@ -1021,16 +1334,19 @@ check('back-to-simulator button dismisses the dialog', await seoPage.evaluate(()
 const evBuf = await seoPage.evaluate(() => (window.__pcAirflowEvents || []).map((e) => ({ event: e.event, props: e.props })));
 const evNames = evBuf.map((e) => e.event);
 check(
-  'anonymous analytics buffer records language_switch, info_open/close, cfd_backend (no network requests by default)',
+  'anonymous analytics buffer records language_switch (zh-HK→en→ja→ko→zh-HK), info_open/close, cfd_backend (no network requests by default)',
   ['language_switch', 'info_open', 'info_close', 'cfd_backend'].every((n) => evNames.includes(n)) &&
     evBuf.some((e) => e.event === 'language_switch' && e.props.from === 'zh-HK' && e.props.to === 'en') &&
+    evBuf.some((e) => e.event === 'language_switch' && e.props.from === 'en' && e.props.to === 'ja') &&
+    evBuf.some((e) => e.event === 'language_switch' && e.props.from === 'ja' && e.props.to === 'ko') &&
+    evBuf.some((e) => e.event === 'language_switch' && e.props.from === 'ko' && e.props.to === 'zh-HK') &&
     evBuf.some((e) => e.event === 'info_open' && e.props.page === 'privacy') &&
     evBuf.some((e) => e.event === 'info_close' && e.props.page === 'privacy') &&
     evBuf.some((e) => e.event === 'cfd_backend' && ['webgpu', 'cpu', 'heuristic'].includes(e.props.backend)),
   evNames.join(' → '),
 );
 
-await seoPage.goto(`${BASE}?page=terms#v=1&case=lian_li_o11_vision_compact`, { waitUntil: 'domcontentloaded' });
+await seoPage.goto(`${ZH}?page=terms#v=1&case=lian_li_o11_vision_compact`, { waitUntil: 'domcontentloaded' });
 await seoPage.waitForSelector('canvas');
 await sleep(900);
 const mTerms = await readModal();
@@ -1067,8 +1383,9 @@ const canonicalMatch = rawIndex.match(/rel="canonical" href="(https:\/\/[^"]+)\/
 const originMatch = rawIndex.match(/property="og:url" content="(https:\/\/[^/"]+)/);
 const siteOrigin = originMatch ? originMatch[1] : '';
 check(
-  'served index.html has %SITE_URL% expanded (canonical + absolute og:image, no literal placeholder)',
-  rawIndex.includes('rel="canonical" href="https://') &&
+  'English home `/` has %SITE_URL% expanded (root canonical, absolute og:image, no literal placeholder) + JSON-LD',
+  rawIndex.includes(`rel="canonical" href="${siteOrigin}/"`) &&
+    rawIndex.includes('<html lang="en">') &&
     /property="og:image" content="https:\/\/[^"]+\/og-image\.png"/.test(rawIndex) &&
     !rawIndex.includes('%SITE_URL%') &&
     !!originMatch &&
@@ -1107,7 +1424,18 @@ check(
 );
 const notFoundRes = await fetch(new URL('/404.html', BASE)); // Cloudflare Pages redirects /404.html → /404; Node fetch follows it
 const notFoundHtml = await notFoundRes.text();
-check('404 page served: bilingual not-found page linking back to /', notFoundRes.status === 200 && notFoundHtml.includes('搵唔到呢一頁') && notFoundHtml.includes('Page not found') && notFoundHtml.includes('href="/"'));
+check(
+  '404 page served: 4-language not-found page (en / zh-HK / ja / ko) linking back to / and the language homes',
+  notFoundRes.status === 200 &&
+    notFoundHtml.includes('搵唔到呢一頁') &&
+    notFoundHtml.includes('Page not found') &&
+    notFoundHtml.includes('ページが見つかりません') &&
+    notFoundHtml.includes('페이지를 찾을 수 없습니다') &&
+    notFoundHtml.includes('href="/"') &&
+    notFoundHtml.includes('href="/zh-HK/"') &&
+    notFoundHtml.includes('href="/ja/"') &&
+    notFoundHtml.includes('href="/ko/"'),
+);
 const headersRes = await fetch(new URL('/_headers', BASE));
 let headersTxt = headersRes.status === 200 ? await headersRes.text() : '';
 let headersSource = headersRes.status === 200 ? 'served' : '';
@@ -1154,6 +1482,56 @@ check(
 const faviconRes = await fetch(new URL('/favicon.svg', BASE));
 check('favicon.svg served', faviconRes.status === 200 && (faviconRes.headers.get('content-type') || '').includes('svg'));
 
+// ---- 4 simulator home HTML entries: / (English default), /zh-HK/, /ja/, /ko/ ----
+const homeEntries = [
+  { path: '/', lang: 'en', canonical: `${siteOrigin}/`, ogLocale: 'en_US', titleRe: /PC Airflow[^<]*2D CFD/ },
+  { path: '/zh-HK/', lang: 'zh-HK', canonical: `${siteOrigin}/zh-HK/`, ogLocale: 'zh_HK', titleRe: /溫度模擬器[^<]*2D CFD/ },
+  { path: '/ja/', lang: 'ja', canonical: `${siteOrigin}/ja/`, ogLocale: 'ja_JP', titleRe: /シミュレーター[^<]*2D CFD/ },
+  { path: '/ko/', lang: 'ko', canonical: `${siteOrigin}/ko/`, ogLocale: 'ko_KR', titleRe: /시뮬레이터[^<]*2D CFD/ },
+];
+const entryIssues = [];
+for (const e of homeEntries) {
+  const res = await fetch(new URL(e.path, BASE));
+  const html = await res.text();
+  if (res.status !== 200) entryIssues.push(`${e.path}: HTTP ${res.status}`);
+  if (!html.includes(`<html lang="${e.lang}">`)) entryIssues.push(`${e.path}: lang`);
+  const title = (html.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '';
+  if (!e.titleRe.test(title)) entryIssues.push(`${e.path}: title`);
+  if (!html.includes(`rel="canonical" href="${e.canonical}"`)) entryIssues.push(`${e.path}: canonical`);
+  if (!html.includes(`property="og:url" content="${e.canonical}"`)) entryIssues.push(`${e.path}: og:url`);
+  if (!html.includes(`property="og:locale" content="${e.ogLocale}"`)) entryIssues.push(`${e.path}: og:locale`);
+  for (const alt of ['en', 'zh-HK', 'ja', 'ko']) {
+    const altPath = alt === 'en' ? '/' : `/${alt}/`;
+    if (!html.includes(`rel="alternate" hreflang="${alt}" href="${siteOrigin}${altPath}"`)) entryIssues.push(`${e.path}: hreflang ${alt}`);
+  }
+  if (!html.includes(`rel="alternate" hreflang="x-default" href="${siteOrigin}/"`)) entryIssues.push(`${e.path}: x-default`);
+  if (html.includes('%SITE_URL%')) entryIssues.push(`${e.path}: literal placeholder`);
+  if (!html.includes('<div id="root"></div>') || !/src="\/assets\/main-[A-Za-z0-9_-]+\.js"/.test(html)) entryIssues.push(`${e.path}: SPA entry`);
+  if (!html.includes('type="application/ld+json"')) entryIssues.push(`${e.path}: JSON-LD`);
+}
+check(
+  '4 simulator home HTML entries are served: `/` (English, default), `/zh-HK/`, `/ja/`, `/ko/` — each with its own lang, localized title, self canonical/og:url, og:locale, 4-language hreflang + x-default → `/`, no placeholders, SPA bundle & JSON-LD',
+  entryIssues.length === 0,
+  entryIssues.slice(0, 5).join(' | ') || '4/4 entries',
+);
+// Legacy /en and /en/* redirects (Cloudflare Pages consumes _redirects at deploy; preview serves it as a file).
+let redirectsTxt = '';
+try {
+  const rr = await fetch(new URL('/_redirects', BASE));
+  if (rr.status === 200) redirectsTxt = await rr.text();
+} catch {
+  /* ignore */
+}
+if (!redirectsTxt) {
+  const distRedirects = path.join(process.cwd(), 'dist', '_redirects');
+  if (fs.existsSync(distRedirects)) redirectsTxt = fs.readFileSync(distRedirects, 'utf8');
+}
+check(
+  '_redirects sends legacy English prefixes to the root with 301: /en → /, /en/ → /, /en/* → /:splat',
+  /^\/en \/ 301$/m.test(redirectsTxt) && /^\/en\/ \/ 301$/m.test(redirectsTxt) && /^\/en\/\* \/:splat 301$/m.test(redirectsTxt),
+  redirectsTxt.replace(/\n/g, ' | ').slice(0, 160) || 'missing',
+);
+
 // ---- Error boundary recovery card (dedicated raw page: the deliberate crash must not pollute `errors`) ----
 const crashPage = await browser.newPage();
 await crashPage.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
@@ -1168,8 +1546,11 @@ await crashPage.evaluate(() => {
     return orig(sel);
   };
 });
-await crashPage.evaluate(() => [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'English')?.click());
-await sleep(650);
+// Switch language through the dropdown (the meta update effect throws with the sabotaged querySelector).
+await crashPage.evaluate(() => document.querySelector('[data-lang-toggle]')?.click());
+await sleep(180);
+await crashPage.evaluate(() => document.querySelector('[data-lang-option="en"]')?.click());
+await sleep(700);
 const crash = await crashPage.evaluate(() => {
   const el = document.querySelector('[data-error-boundary]');
   return el
@@ -1181,7 +1562,7 @@ const crash = await crashPage.evaluate(() => {
     : null;
 });
 check(
-  'ErrorBoundary catches a runtime crash, shows the bilingual recovery card (reload / reset) & records app_error',
+  'ErrorBoundary catches a runtime crash, shows the recovery card in the newly selected language (reload / reset) & records app_error',
   !!crash &&
     /Something went wrong/.test(crash.text) &&
     /simulated meta failure/.test(crash.text) &&
@@ -1261,7 +1642,7 @@ const houseClicked = await moneyPage.evaluate(() => {
 await sleep(300);
 const inquiry = await moneyPage.evaluate(() => (window.__pcAirflowEvents || []).filter((e) => e.event === 'ad_inquiry_click'));
 const stillOnSimulator = await moneyPage.evaluate(
-  (lang) => location.pathname === (lang === 'en' ? '/en/' : '/') && !!document.querySelector('canvas'),
+  (lang) => location.pathname === ({ en: '/', 'zh-HK': '/zh-HK/', ja: '/ja/', ko: '/ko/' }[lang] || '/') && !!document.querySelector('canvas'),
   moneyLang,
 );
 check(
@@ -1274,115 +1655,267 @@ await sleep(350);
 await moneyPage.screenshot({ path: path.join(OUT, 'footer-house-ad.png') });
 await moneyPage.close();
 
-console.log('\n=== 16. Content engine: guides, hardware pages, hreflang & simulator deep links ===');
+console.log('\n=== 16. Content engine: 4-language guides, hardware pages, hreflang & simulator deep links ===');
 const contentPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
-const guidesHubRes = await fetch(new URL('/guides/', BASE));
+// zh-HK guides hub lives under /zh-HK/guides/ (the English hub stays at /guides/).
+const guidesHubRes = await fetch(new URL('/zh-HK/guides/', BASE));
 const guidesHubHtml = await guidesHubRes.text();
-const guidesHubCards = (guidesHubHtml.match(/class="card" href="\/guides\/[a-z0-9-]+\//g) || []).length;
+const guidesHubCards = (guidesHubHtml.match(/class="card" href="\/zh-HK\/guides\/[a-z0-9-]+\//g) || []).length;
 check(
-  'guides hub served: zh-HK static page with canonical, hreflang alternates, shared stylesheet & ≥ 8 guide cards',
+  'zh-HK guides hub served at /zh-HK/guides/: lang=zh-HK, self canonical, 5 hreflang alternates, shared stylesheet & ≥ 8 guide cards linking under /zh-HK/guides/',
   guidesHubRes.status === 200 &&
     guidesHubHtml.includes('<html lang="zh-HK">') &&
-    guidesHubHtml.includes(`rel="canonical" href="${siteOrigin}/guides/"`) &&
-    guidesHubHtml.includes(`hreflang="en" href="${siteOrigin}/en/guides/"`) &&
+    guidesHubHtml.includes(`rel="canonical" href="${siteOrigin}/zh-HK/guides/"`) &&
+    guidesHubHtml.includes(`hreflang="en" href="${siteOrigin}/guides/"`) &&
+    guidesHubHtml.includes(`hreflang="ja" href="${siteOrigin}/ja/guides/"`) &&
+    guidesHubHtml.includes(`hreflang="ko" href="${siteOrigin}/ko/guides/"`) &&
+    guidesHubHtml.includes(`hreflang="x-default" href="${siteOrigin}/guides/"`) &&
     guidesHubHtml.includes('href="/content.css"') &&
     guidesHubHtml.includes('PC 風道與散熱指南') &&
     guidesHubCards >= 8,
   `${guidesHubCards} guide cards`,
+);
+const otherHubs = await Promise.all(
+  [
+    { path: '/guides/', prefix: '/', lang: 'en', h1: 'PC Airflow &amp; Cooling Guides', canon: `${siteOrigin}/guides/` },
+    { path: '/ja/guides/', prefix: '/ja/', lang: 'ja', h1: 'PC エアフロー＆冷却ガイド', canon: `${siteOrigin}/ja/guides/` },
+    { path: '/ko/guides/', prefix: '/ko/', lang: 'ko', h1: 'PC 공기흐름·쿨링 가이드', canon: `${siteOrigin}/ko/guides/` },
+  ].map(async (h) => {
+    const res = await fetch(new URL(h.path, BASE));
+    const html = await res.text();
+    const cards = (html.match(new RegExp(`class="card" href="${h.prefix}guides/[a-z0-9-]+/"`, 'g')) || []).length;
+    return {
+      ...h,
+      cards,
+      ok:
+        res.status === 200 &&
+        html.includes(`<html lang="${h.lang}">`) &&
+        html.includes(`rel="canonical" href="${h.canon}"`) &&
+        html.includes(`<h1>${h.h1}</h1>`) &&
+        cards >= 8,
+    };
+  }),
+);
+check(
+  'English /guides/, Japanese /ja/guides/ and Korean /ko/guides/ guides hubs are static pages with localized h1, self canonical & ≥ 8 cards linking in the same language',
+  otherHubs.every((h) => h.ok),
+  otherHubs.map((h) => `${h.lang}:${h.cards}`).join(' · '),
 );
 const cssRes = await fetch(new URL('/content.css', BASE));
 check('shared content stylesheet served (200, text/css)', cssRes.status === 200 && (cssRes.headers.get('content-type') || '').includes('text/css'));
 const sitemapRes2 = await fetch(new URL('/sitemap.xml', BASE));
 const sitemapXml2 = await sitemapRes2.text();
 const sitemapLocs = (sitemapXml2.match(/<loc>/g) || []).length;
+const sitemapAltLinks = (sitemapXml2.match(/<xhtml:link rel="alternate"/g) || []).length;
 check(
-  'sitemap.xml lists all content URLs with hreflang alternates (188 URLs including SPA home)',
+  'sitemap.xml lists all 376 URLs (4 simulator homes + 372 content pages) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
   sitemapRes2.status === 200 &&
-    sitemapLocs === 188 &&
+    sitemapLocs === 376 &&
+    sitemapAltLinks === 376 * 5 &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/guides/positive-vs-negative-pressure/</loc>`) &&
-    sitemapXml2.includes(`<loc>${siteOrigin}/en/gpus/rtx_5090/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/guides/positive-vs-negative-pressure/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/guides/positive-vs-negative-pressure/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/guides/positive-vs-negative-pressure/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/gpus/rtx_5090/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/gpus/rtx_5090/</loc>`) &&
     sitemapXml2.includes('hreflang="en"') &&
-    sitemapXml2.includes('hreflang="zh-HK"'),
-  `${sitemapLocs} URLs`,
+    sitemapXml2.includes('hreflang="zh-HK"') &&
+    sitemapXml2.includes('hreflang="ja"') &&
+    sitemapXml2.includes('hreflang="ko"') &&
+    sitemapXml2.includes('hreflang="x-default"'),
+  `${sitemapLocs} URLs · ${sitemapAltLinks} alternates`,
 );
 
+const readContentPage = () =>
+  contentPage.evaluate(() => {
+    const ld = [...document.querySelectorAll('script[type="application/ld+json"]')]
+      .map((s) => {
+        try {
+          return JSON.parse(s.textContent || '{}');
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    const article = ld.find((x) => x['@type'] === 'Article');
+    const langMenu = document.querySelector('details.lang-menu');
+    return {
+      lang: document.documentElement.lang,
+      h1: document.querySelector('h1')?.textContent || '',
+      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+      hreflang: Object.fromEntries([...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => [l.getAttribute('hreflang'), l.getAttribute('href')])),
+      ldTypes: ld.map((x) => x['@type']),
+      ldLang: article?.inLanguage || '',
+      faqs: document.querySelectorAll('article details').length,
+      textLen: (document.querySelector('article')?.innerText || '').length,
+      langMenu: langMenu
+        ? {
+            summary: (langMenu.querySelector('summary')?.textContent || '').replace(/\s+/g, ' ').trim(),
+            links: [...langMenu.querySelectorAll('.lang-list a')].map((a) => ({
+              lang: a.getAttribute('lang'),
+              href: a.getAttribute('href'),
+              current: a.getAttribute('aria-current'),
+              text: (a.textContent || '').trim(),
+            })),
+          }
+        : null,
+    };
+  });
+
 // Guide page (zh-HK)
-await contentPage.goto(`${BASE}guides/positive-vs-negative-pressure/`, { waitUntil: 'domcontentloaded' });
+await contentPage.goto(urlFor('zh-HK/guides/positive-vs-negative-pressure/'), { waitUntil: 'domcontentloaded' });
 await sleep(250);
-const guideInfo = await contentPage.evaluate(() => {
-  const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => { try { return JSON.parse(s.textContent || '{}'); } catch { return null; } }).filter(Boolean);
-  return {
-    lang: document.documentElement.lang,
-    h1: document.querySelector('h1')?.textContent || '',
-    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
-    ldTypes: ld.map((x) => x['@type']),
-    faqs: document.querySelectorAll('details').length,
-    simLinks: document.querySelectorAll('a[href^="/#v=1"]').length,
-    textLen: (document.querySelector('article')?.innerText || '').length,
-  };
-});
+const guideZh = await readContentPage();
+const guideZhSimLinks = await contentPage.evaluate(() => document.querySelectorAll('a[href^="/zh-HK/#v=1"]').length);
 check(
-  'guide page: zh-HK Article + FAQPage JSON-LD, ≥ 3 FAQs, substantial text, self canonical and simulator CTA',
-  guideInfo.lang === 'zh-HK' &&
-    guideInfo.h1 === '正壓 vs 負壓：溫度、入塵與實際取捨' &&
-    guideInfo.canonical === `${siteOrigin}/guides/positive-vs-negative-pressure/` &&
-    guideInfo.ldTypes.includes('Article') &&
-    guideInfo.ldTypes.includes('FAQPage') &&
-    guideInfo.ldTypes.includes('BreadcrumbList') &&
-    guideInfo.faqs >= 3 &&
-    guideInfo.simLinks >= 1 &&
-    guideInfo.textLen > 1000,
-  JSON.stringify({ ...guideInfo, h1: guideInfo.h1.slice(0, 24) }),
+  'zh-HK guide page: lang=zh-HK, localized h1, 4-language hreflang + x-default, self canonical /zh-HK/guides/…, Article (inLanguage zh-HK) + FAQPage + BreadcrumbList JSON-LD, ≥ 3 FAQs, substantial text & /zh-HK/#v=1 CTA',
+  guideZh.lang === 'zh-HK' &&
+    guideZh.h1 === '正壓 vs 負壓：溫度、入塵與實際取捨' &&
+    guideZh.canonical === `${siteOrigin}/zh-HK/guides/positive-vs-negative-pressure/` &&
+    guideZh.hreflang.en === `${siteOrigin}/guides/positive-vs-negative-pressure/` &&
+    guideZh.hreflang['zh-HK'] === `${siteOrigin}/zh-HK/guides/positive-vs-negative-pressure/` &&
+    guideZh.hreflang.ja === `${siteOrigin}/ja/guides/positive-vs-negative-pressure/` &&
+    guideZh.hreflang.ko === `${siteOrigin}/ko/guides/positive-vs-negative-pressure/` &&
+    guideZh.hreflang['x-default'] === `${siteOrigin}/guides/positive-vs-negative-pressure/` &&
+    guideZh.ldTypes.includes('Article') &&
+    guideZh.ldLang === 'zh-HK' &&
+    guideZh.ldTypes.includes('FAQPage') &&
+    guideZh.ldTypes.includes('BreadcrumbList') &&
+    guideZh.faqs >= 3 &&
+    guideZhSimLinks >= 1 &&
+    guideZh.textLen > 1000,
+  JSON.stringify({ lang: guideZh.lang, h1: guideZh.h1.slice(0, 24), faqs: guideZh.faqs, simLinks: guideZhSimLinks, textLen: guideZh.textLen }),
+);
+check(
+  'static content pages carry the 4-language switcher (details.lang-menu): “🌐 繁體中文 ▾” summary + 4 hreflang links with the current language marked aria-current',
+  !!guideZh.langMenu &&
+    guideZh.langMenu.summary === '🌐 繁體中文 ▾' &&
+    guideZh.langMenu.links.length === 4 &&
+    guideZh.langMenu.links.map((l) => l.lang).join(',') === 'en,zh-HK,ja,ko' &&
+    guideZh.langMenu.links.map((l) => l.text).join(',') === 'English,繁體中文,日本語,한국어' &&
+    guideZh.langMenu.links.map((l) => l.current || '').join(',') === ',true,,' &&
+    guideZh.langMenu.links[0].href === '/guides/positive-vs-negative-pressure/' &&
+    guideZh.langMenu.links[1].href === '/zh-HK/guides/positive-vs-negative-pressure/' &&
+    guideZh.langMenu.links[2].href === '/ja/guides/positive-vs-negative-pressure/' &&
+    guideZh.langMenu.links[3].href === '/ko/guides/positive-vs-negative-pressure/',
+  JSON.stringify(guideZh.langMenu),
 );
 await contentPage.screenshot({ path: path.join(OUT, 'content-guide-zh.png') });
 
+// Guide pages (ja / ko)
+await contentPage.goto(urlFor('ja/guides/positive-vs-negative-pressure/'), { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const guideJa = await readContentPage();
+const guideJaSimLinks = await contentPage.evaluate(() => document.querySelectorAll('a[href^="/ja/#v=1"]').length);
+check(
+  'Japanese guide page (/ja/guides/…): lang=ja, Japanese h1, Article (inLanguage ja) + FAQPage + BreadcrumbList, ≥ 3 FAQs, /ja/ canonical & /ja/#v=1 CTA, switcher shows 日本語',
+  guideJa.lang === 'ja' &&
+    guideJa.h1 === '正圧 vs 負圧：温度・ホコリ・本当に大事なこと' &&
+    guideJa.canonical === `${siteOrigin}/ja/guides/positive-vs-negative-pressure/` &&
+    guideJa.ldTypes.includes('Article') &&
+    guideJa.ldLang === 'ja' &&
+    guideJa.ldTypes.includes('FAQPage') &&
+    guideJa.ldTypes.includes('BreadcrumbList') &&
+    guideJa.faqs >= 3 &&
+    guideJaSimLinks >= 1 &&
+    guideJa.textLen > 1200 &&
+    guideJa.langMenu?.summary === '🌐 日本語 ▾' &&
+    guideJa.langMenu.links[2].current === 'true',
+  JSON.stringify({ lang: guideJa.lang, h1: guideJa.h1, faqs: guideJa.faqs, simLinks: guideJaSimLinks, textLen: guideJa.textLen }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-guide-ja.png') });
+await contentPage.goto(urlFor('ko/guides/positive-vs-negative-pressure/'), { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const guideKo = await readContentPage();
+const guideKoSimLinks = await contentPage.evaluate(() => document.querySelectorAll('a[href^="/ko/#v=1"]').length);
+check(
+  'Korean guide page (/ko/guides/…): lang=ko, Korean h1, Article (inLanguage ko) + FAQPage + BreadcrumbList, ≥ 3 FAQs, /ko/ canonical & /ko/#v=1 CTA, switcher shows 한국어',
+  guideKo.lang === 'ko' &&
+    guideKo.h1 === '양압 vs 음압: 온도, 먼지, 정말 중요한 것' &&
+    guideKo.canonical === `${siteOrigin}/ko/guides/positive-vs-negative-pressure/` &&
+    guideKo.ldTypes.includes('Article') &&
+    guideKo.ldLang === 'ko' &&
+    guideKo.ldTypes.includes('FAQPage') &&
+    guideKo.ldTypes.includes('BreadcrumbList') &&
+    guideKo.faqs >= 3 &&
+    guideKoSimLinks >= 1 &&
+    guideKo.textLen > 1200 &&
+    guideKo.langMenu?.summary === '🌐 한국어 ▾' &&
+    guideKo.langMenu.links[3].current === 'true',
+  JSON.stringify({ lang: guideKo.lang, h1: guideKo.h1, faqs: guideKo.faqs, simLinks: guideKoSimLinks, textLen: guideKo.textLen }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-guide-ko.png') });
+
 // Case page → simulator deep link (zh-HK)
-await contentPage.goto(`${BASE}cases/lian_li_o11_vision_compact/`, { waitUntil: 'domcontentloaded' });
+await contentPage.goto(urlFor('zh-HK/cases/lian_li_o11_vision_compact/'), { waitUntil: 'domcontentloaded' });
 await sleep(250);
 const caseInfo = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
   h1: document.querySelector('h1')?.textContent || '',
   hasClearances: (document.body.innerText || '').includes('408 mm') && (document.body.innerText || '').includes('167 mm'),
-  gpuLink: !!document.querySelector('a[href="/gpus/rtx_5090/"]'),
-  faqs: document.querySelectorAll('details').length,
+  gpuLink: !!document.querySelector('a[href="/zh-HK/gpus/rtx_5090/"]'),
+  faqs: document.querySelectorAll('article details').length,
   ctaHref: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
 }));
 check(
-  'case page shows clearances, links to related GPU pages & FAQs and carries a simulator deep link',
-  caseInfo.h1 === 'Lian Li O11 Vision Compact' && caseInfo.hasClearances && caseInfo.gpuLink && caseInfo.faqs >= 3 && caseInfo.ctaHref.startsWith('/#v=1'),
+  'zh-HK case page shows clearances, links to related zh-HK GPU pages & FAQs and carries a /zh-HK/ simulator deep link',
+  caseInfo.lang === 'zh-HK' &&
+    caseInfo.h1 === 'Lian Li O11 Vision Compact' &&
+    caseInfo.hasClearances &&
+    caseInfo.gpuLink &&
+    caseInfo.faqs >= 3 &&
+    caseInfo.ctaHref.startsWith('/zh-HK/#v=1'),
   JSON.stringify({ ...caseInfo, ctaHref: caseInfo.ctaHref.slice(0, 44) }),
 );
 await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(900);
 const openedZh = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
   caseId: document.querySelector('#sel-case')?.value || '',
+  path: location.pathname,
   hash: location.hash.slice(0, 12),
   canvas: !!document.querySelector('canvas'),
   study: document.querySelector('[data-cfd-backend]')?.getAttribute('data-cfd-backend') || '',
 }));
 check(
-  'clicking a case page CTA opens the simulator preloaded with that case (hash decoded, canvas running)',
-  openedZh.caseId === 'lian_li_o11_vision_compact' && openedZh.hash.startsWith('#v=1') && openedZh.canvas && ['webgpu', 'cpu'].includes(openedZh.study),
+  'clicking a zh-HK case CTA opens the zh-HK simulator (/zh-HK/) preloaded with that case (hash decoded, canvas running)',
+  openedZh.lang === 'zh-HK' &&
+    openedZh.caseId === 'lian_li_o11_vision_compact' &&
+    openedZh.path === '/zh-HK/' &&
+    openedZh.hash.startsWith('#v=1') &&
+    openedZh.canvas &&
+    ['webgpu', 'cpu'].includes(openedZh.study),
   JSON.stringify(openedZh),
 );
 
-// English case page → English simulator via ?lang=en
-await contentPage.goto(`${BASE}en/cases/antec_c5_argb/`, { waitUntil: 'domcontentloaded' });
+// English case page (root, no prefix) → English simulator at /
+await contentPage.goto(urlFor('cases/antec_c5_argb/'), { waitUntil: 'domcontentloaded' });
 await sleep(250);
 const enCase = await contentPage.evaluate(() => ({
   lang: document.documentElement.lang,
   h1: document.querySelector('h1')?.textContent || '',
   hreflangZh: document.querySelector('link[rel="alternate"][hreflang="zh-HK"]')?.getAttribute('href') || '',
+  hreflangJa: document.querySelector('link[rel="alternate"][hreflang="ja"]')?.getAttribute('href') || '',
+  hreflangKo: document.querySelector('link[rel="alternate"][hreflang="ko"]')?.getAttribute('href') || '',
   ctaHref: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
 }));
 check(
-  'English case page: lang=en, reciprocal hreflang to the zh-HK page and an /en/ simulator CTA',
+  'English case page (/cases/…): lang=en, reciprocal hreflang to the zh-HK / ja / ko pages and a root `/` simulator CTA',
   enCase.lang === 'en' &&
     enCase.h1 === 'Antec Constellation Series C5 ARGB ATX' &&
-    enCase.hreflangZh === `${siteOrigin}/cases/antec_c5_argb/` &&
-    enCase.ctaHref.startsWith('/en/#v=1'),
+    enCase.hreflangZh === `${siteOrigin}/zh-HK/cases/antec_c5_argb/` &&
+    enCase.hreflangJa === `${siteOrigin}/ja/cases/antec_c5_argb/` &&
+    enCase.hreflangKo === `${siteOrigin}/ko/cases/antec_c5_argb/` &&
+    enCase.ctaHref.startsWith('/#v=1'),
   JSON.stringify({ ...enCase, ctaHref: enCase.ctaHref.slice(0, 48) }),
 );
+// Simulate a fresh English visitor (no saved zh-HK preference) following the link to `/`.
+await contentPage.evaluate(() => { try { localStorage.removeItem('pc-airflow-locale'); } catch { /* ignore */ } });
 await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
@@ -1397,31 +1930,52 @@ const openedEn = await contentPage.evaluate(() => ({
   headerTitle: document.querySelector('header h1')?.textContent || '',
 }));
 check(
-  'English case CTA opens the English simulator home (/en/) with the decoded case and English explore links',
+  'English case CTA opens the English simulator home at / with the decoded case, English header and unprefixed explore links',
   openedEn.lang === 'en' &&
     openedEn.caseId === 'antec_c5_argb' &&
-    openedEn.pathname === '/en/' &&
+    openedEn.pathname === '/' &&
     openedEn.search === '' &&
     openedEn.hash === '#v=1&' &&
     openedEn.headerTitle.includes('PC Airflow & Thermal Simulator') &&
     openedEn.explore.length === 5 &&
-    openedEn.explore.every((h) => (h || '').startsWith('/en/')),
+    openedEn.explore.every((h) => ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].some((b) => (h || '').startsWith(b))) &&
+    !openedEn.explore.some((h) => (h || '').startsWith('/en/')),
   JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, pathname: openedEn.pathname, search: openedEn.search, explore: openedEn.explore }),
 );
 
-// Hubs & the two simulator homes
-await contentPage.goto(`${BASE}gpus/`, { waitUntil: 'domcontentloaded' });
+// Hubs: English at unprefixed paths, zh-HK under /zh-HK/.
+await contentPage.goto(urlFor('gpus/'), { waitUntil: 'domcontentloaded' });
 await sleep(200);
 const gpuHub = await contentPage.evaluate(() => ({
   cards: document.querySelectorAll('a.card[href^="/gpus/"]').length,
   h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
 }));
-check('GPU hub lists all 20 GPU pages', gpuHub.cards === 20 && gpuHub.h1.includes('顯示卡資料庫'), JSON.stringify(gpuHub));
+check('GPU hub (English, /gpus/) lists all 20 GPU pages under /gpus/', gpuHub.lang === 'en' && gpuHub.cards === 20 && gpuHub.h1.includes('Graphics Card Database'), JSON.stringify(gpuHub));
+await contentPage.goto(urlFor('zh-HK/gpus/'), { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const gpuHubZh = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/zh-HK/gpus/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
+}));
+check(
+  'GPU hub (zh-HK, /zh-HK/gpus/) lists all 20 GPU pages under /zh-HK/gpus/',
+  gpuHubZh.lang === 'zh-HK' && gpuHubZh.cards === 20 && gpuHubZh.h1.includes('顯示卡資料庫'),
+  JSON.stringify(gpuHubZh),
+);
 
-// /en/ IS the English simulator home (same SPA app as /, English static head, self canonical).
-// Clear the saved build first so /en/ opens the default build.
-await contentPage.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
-await contentPage.goto(`${BASE}en/`, { waitUntil: 'domcontentloaded' });
+// `/` IS the English simulator home (same SPA app as /zh-HK/, English static head, self canonical).
+// Clear the saved build & saved language so `/` opens the default build as a fresh English visitor.
+await contentPage.evaluate((key) => {
+  try {
+    localStorage.removeItem(key);
+    localStorage.removeItem('pc-airflow-locale');
+  } catch {
+    /* ignore */
+  }
+}, CONFIG_KEY);
+await contentPage.goto(BASE, { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1100);
 const enHome = await contentPage.evaluate(() => {
@@ -1431,6 +1985,8 @@ const enHome = await contentPage.evaluate(() => {
     lang: document.documentElement.lang,
     title: document.title,
     canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    pathname: location.pathname,
+    toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
     headerTitle: document.querySelector('header h1')?.textContent || '',
     caseId: document.querySelector('#sel-case')?.value || '',
     canvas: !!document.querySelector('canvas'),
@@ -1440,16 +1996,18 @@ const enHome = await contentPage.evaluate(() => {
     popupInDom: !!popup,
     popupHidden: !popup || popup.offsetParent === null,
     exploreInDom: !!document.querySelector('[data-home-explore]'),
-    hubs: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
   };
 });
 check(
-  'English home (/en/) IS the simulator in English: canvas + default build, English head/canonical; intro content lives in a hidden popup (still in DOM for crawlers)',
+  'English home (/) IS the simulator in English: root URL & root canonical, English head, canvas + default build; intro content lives in a hidden popup with 5 unprefixed hub links, 6 guides & 4 FAQs',
   enHome.lang === 'en' &&
     enHome.title.includes('PC Airflow') &&
-    enHome.canonical === `${siteOrigin}/en/` &&
+    enHome.canonical === `${siteOrigin}/` &&
+    enHome.pathname === '/' &&
+    enHome.toggle === 'English' &&
     enHome.headerTitle.includes('PC Airflow & Thermal Simulator') &&
     enHome.caseId === 'lian_li_o11_vision_compact' &&
     enHome.canvas &&
@@ -1462,7 +2020,7 @@ check(
     enHome.hubs &&
     enHome.guides === 6 &&
     enHome.faqs === 4,
-  JSON.stringify({ lang: enHome.lang, caseId: enHome.caseId, introBtn: enHome.introBtnText, hidden: enHome.popupHidden, guides: enHome.guides, faqs: enHome.faqs }),
+  JSON.stringify({ lang: enHome.lang, path: enHome.pathname, caseId: enHome.caseId, introBtn: enHome.introBtnText, hidden: enHome.popupHidden, guides: enHome.guides, faqs: enHome.faqs }),
 );
 // Open the intro popup from the top-right header button: dialog visible, content readable, Esc closes it.
 await contentPage.click('header [data-intro-open]');
@@ -1474,7 +2032,7 @@ const introOpenState = await contentPage.evaluate(() => {
     role: popup?.getAttribute('role') || '',
     modal: popup?.getAttribute('aria-modal') || '',
     title: popup?.querySelector('#intro-page-title')?.textContent || '',
-    hubsVisible: ['/en/cases/', '/en/coolers/', '/en/cpus/', '/en/gpus/', '/en/guides/'].every((h) => {
+    hubsVisible: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => {
       const a = popup?.querySelector(`a[href="${h}"]`);
       return !!a && a.offsetParent !== null;
     }),
@@ -1521,7 +2079,7 @@ check(
 );
 await contentPage.screenshot({ path: path.join(OUT, 'content-en-home.png') });
 
-// zh-HK home (/) IS the simulator with the same intro popup (zh-HK)
+// zh-HK home (/zh-HK/) IS the simulator with the same intro popup (zh-HK)
 await contentPage.evaluate(() => {
   try {
     localStorage.setItem('pc-airflow-locale', 'zh-HK');
@@ -1544,17 +2102,17 @@ const zhHome = await contentPage.evaluate(() => {
     temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
     introBtnText: (introBtn?.textContent || '').trim(),
     popupHidden: !popup || popup.offsetParent === null,
-    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/zh-HK/cases/', '/zh-HK/coolers/', '/zh-HK/cpus/', '/zh-HK/gpus/', '/zh-HK/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
     introInsideMain: !!document.querySelector('main [data-home-explore]'),
   };
 });
 check(
-  'zh-HK home (/) IS the simulator: intro content moved out of the page flow (not inside <main>) into the hidden popup, top-right button reads 介紹',
+  'zh-HK home (/zh-HK/) IS the simulator: saved zh-HK preference sends `/` to /zh-HK/, intro content lives in a hidden popup (not in <main>), button reads 介紹, hub links under /zh-HK/',
   zhHome.lang === 'zh-HK' &&
-    zhHome.canonical === `${siteOrigin}/` &&
-    zhHome.pathname === '/' &&
+    zhHome.canonical === `${siteOrigin}/zh-HK/` &&
+    zhHome.pathname === '/zh-HK/' &&
     zhHome.canvas &&
     zhHome.temps === 'CPU 55°C · GPU 62°C' &&
     zhHome.introBtnText === '介紹' &&
@@ -1563,12 +2121,80 @@ check(
     zhHome.hubs &&
     zhHome.guides === 6 &&
     zhHome.faqs === 4,
-  JSON.stringify({ lang: zhHome.lang, btn: zhHome.introBtnText, hidden: zhHome.popupHidden, guides: zhHome.guides, faqs: zhHome.faqs }),
+  JSON.stringify({ lang: zhHome.lang, path: zhHome.pathname, btn: zhHome.introBtnText, hidden: zhHome.popupHidden, guides: zhHome.guides, faqs: zhHome.faqs }),
 );
+
+// Japanese home (/ja/) & Korean home (/ko/)
+const readLocalizedHome = () =>
+  contentPage.evaluate(() => {
+    const popup = document.querySelector('[data-intro-popup]');
+    const introBtn = document.querySelector('header [data-intro-open]');
+    return {
+      lang: document.documentElement.lang,
+      pathname: location.pathname,
+      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+      headerTitle: document.querySelector('header h1')?.textContent || '',
+      toggle: (document.querySelector('[data-lang-toggle]')?.textContent || '').trim(),
+      introBtnText: (introBtn?.textContent || '').trim(),
+      popupInDom: !!popup,
+      popupHidden: !popup || popup.offsetParent === null,
+      introTitle: popup?.querySelector('#intro-page-title')?.textContent || '',
+      guides: document.querySelectorAll('[data-explore-guide]').length,
+      faqs: document.querySelectorAll('[data-home-explore] details').length,
+    };
+  });
+await contentPage.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
+await contentPage.goto(urlFor('ja/'), { waitUntil: 'domcontentloaded' });
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1000);
+const jaHome = await readLocalizedHome();
+jaHome.hubs = await contentPage.evaluate(() => ['/ja/cases/', '/ja/coolers/', '/ja/cpus/', '/ja/gpus/', '/ja/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+check(
+  'Japanese home (/ja/) IS the Japanese simulator: lang=ja, /ja/ canonical, Japanese header, intro button 紹介, hidden popup シミュレーターについて, 5 /ja/ hub links, 6 guides & 4 FAQs',
+  jaHome.lang === 'ja' &&
+    jaHome.pathname === '/ja/' &&
+    jaHome.canonical === `${siteOrigin}/ja/` &&
+    jaHome.headerTitle.includes('PC エアフロー＆サーマルシミュレーター') &&
+    jaHome.toggle === '日本語' &&
+    jaHome.introBtnText === '紹介' &&
+    jaHome.popupInDom &&
+    jaHome.popupHidden &&
+    jaHome.introTitle === 'シミュレーターについて' &&
+    jaHome.hubs &&
+    jaHome.guides === 6 &&
+    jaHome.faqs === 4,
+  JSON.stringify({ lang: jaHome.lang, title: jaHome.headerTitle, btn: jaHome.introBtnText, intro: jaHome.introTitle, hubs: jaHome.hubs, guides: jaHome.guides, faqs: jaHome.faqs }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-ja-home.png') });
+await contentPage.evaluate((key) => { try { localStorage.removeItem(key); } catch { /* ignore */ } }, CONFIG_KEY);
+await contentPage.goto(urlFor('ko/'), { waitUntil: 'domcontentloaded' });
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1000);
+const koHome = await readLocalizedHome();
+koHome.hubs = await contentPage.evaluate(() => ['/ko/cases/', '/ko/coolers/', '/ko/cpus/', '/ko/gpus/', '/ko/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+check(
+  'Korean home (/ko/) IS the Korean simulator: lang=ko, /ko/ canonical, Korean header, intro button 소개, hidden popup 시뮬레이터 소개, 5 /ko/ hub links, 6 guides & 4 FAQs',
+  koHome.lang === 'ko' &&
+    koHome.pathname === '/ko/' &&
+    koHome.canonical === `${siteOrigin}/ko/` &&
+    koHome.headerTitle.includes('PC 공기흐름·열 시뮬레이터') &&
+    koHome.toggle === '한국어' &&
+    koHome.introBtnText === '소개' &&
+    koHome.popupInDom &&
+    koHome.popupHidden &&
+    koHome.introTitle === '시뮬레이터 소개' &&
+    koHome.hubs &&
+    koHome.guides === 6 &&
+    koHome.faqs === 4,
+  JSON.stringify({ lang: koHome.lang, title: koHome.headerTitle, btn: koHome.introBtnText, intro: koHome.introTitle, hubs: koHome.hubs, guides: koHome.guides, faqs: koHome.faqs }),
+);
+await contentPage.screenshot({ path: path.join(OUT, 'content-ko-home.png') });
+// The browser profile is shared: restore zh-HK for the sections below.
+await contentPage.evaluate(() => { try { localStorage.setItem('pc-airflow-locale', 'zh-HK'); } catch { /* ignore */ } });
 
 // Mobile layout of a content page
 await contentPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
-await contentPage.goto(`${BASE}cases/lian_li_o11_vision_compact/`, { waitUntil: 'domcontentloaded' });
+await contentPage.goto(urlFor('zh-HK/cases/lian_li_o11_vision_compact/'), { waitUntil: 'domcontentloaded' });
 await sleep(250);
 const contentOverflow = await contentPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 check('content pages are responsive (no horizontal overflow at 390px)', contentOverflow <= 0, `overflow=${contentOverflow}px`);
@@ -1977,15 +2603,11 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
     JSON.stringify({ pressed: resumedUi.pressed, overlay: resumedUi.overlay, badge: c5Badge?.text, hashChanged: r1.hash !== r2.hash, steps: `${r1.steps}→${r3.steps}` }),
   );
 
-  // 6) English copy
-  await pausePage.evaluate(() => {
-    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === 'English');
-    b?.click();
-  });
-  await sleep(500);
+  // 6) English copy (switch through the language dropdown → root URL `/`)
+  check('open dropdown & switch to English mid-session', await chooseLocale(pausePage, 'en'));
   const enBtn = await pausePage.evaluate(() => {
     const b = document.querySelector('[data-pause-toggle]');
-    return { text: (b?.textContent || '').replace(/\s+/g, ' ').trim(), title: b?.getAttribute('title') || '' };
+    return { text: (b?.textContent || '').replace(/\s+/g, ' ').trim(), title: b?.getAttribute('title') || '', path: location.pathname };
   });
   await pausePage.click('[data-pause-toggle]');
   await sleep(350);
@@ -1995,13 +2617,14 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
     pressed: document.querySelector('[data-pause-toggle]')?.getAttribute('aria-pressed'),
   }));
   check(
-    'English copy: "Pause simulation" ↔ "Resume simulation" with "Simulation paused" canvas overlay',
-    /Pause simulation/.test(enBtn.text) &&
+    'English copy at `/`: "Pause simulation" ↔ "Resume simulation" with "Simulation paused" canvas overlay',
+    enBtn.path === '/' &&
+      /Pause simulation/.test(enBtn.text) &&
       /CPU|GPU/.test(enBtn.title) &&
       /Resume simulation/.test(enPaused.text) &&
       /Simulation paused/.test(enPaused.overlay) &&
       enPaused.pressed === 'true',
-    JSON.stringify({ enBtn: enBtn.text, enPaused: enPaused.text }),
+    JSON.stringify({ enBtn: enBtn.text, path: enBtn.path, enPaused: enPaused.text }),
   );
   await pausePage.click('[data-pause-toggle]');
   await sleep(300);
@@ -2056,12 +2679,9 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
   const offersPage = await newPage({ width: 1440, height: 1000, deviceScaleFactor: 1 });
   await gotoFreshDefault(offersPage);
   await offersPage.waitForSelector('canvas');
-  // Force zh-HK (the pause test above may have left the stored locale in English).
-  await offersPage.evaluate(() => {
-    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === '繁體中文');
-    b?.click();
-  });
-  await sleep(500);
+  // Switch to zh-HK through the language dropdown (the pause test above left the stored locale in English).
+  check('language dropdown switches to 繁體中文 for the zh-HK purchase-section copy', await chooseLocale(offersPage, 'zh-HK'));
+  check('zh-HK URL for the purchase-section copy is /zh-HK/', (await offersPage.evaluate(() => location.pathname)) === '/zh-HK/');
 
   const readCard = () =>
     offersPage.evaluate(() => {
@@ -2207,14 +2827,11 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
   );
 
   // English copy
-  await offersPage.evaluate(() => {
-    const b = [...document.querySelectorAll('header button')].find((x) => (x.textContent || '').trim() === 'English');
-    b?.click();
-  });
-  await sleep(500);
+  check('language dropdown switches to English for the English purchase-section copy', await chooseLocale(offersPage, 'en'));
+  check('English URL for the purchase-section copy is /', (await offersPage.evaluate(() => location.pathname)) === '/');
   const cardEn = await readCard();
   check(
-    'English copy: “Shop the selected parts”, Sponsored badge, “Buy ↗”, disclosure & footer include “As an Amazon Associate I earn from qualifying purchases”',
+    'English copy at `/`: “Shop the selected parts”, Sponsored badge, “Buy ↗”, disclosure & footer include “As an Amazon Associate I earn from qualifying purchases”',
     cardEn.title === 'Shop the selected parts' &&
       cardEn.text.includes('Sponsored') &&
       cardEn.links.length === 4 &&
