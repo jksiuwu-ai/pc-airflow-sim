@@ -4,6 +4,7 @@ import type {
   AioFanMode,
   Cooler,
   Cpu,
+  FanModel,
   FanState,
   Gpu,
   Locale,
@@ -13,6 +14,8 @@ import type {
   SimConfig,
   ThermalResult,
 } from '../types/hardware';
+import type { HardwareData } from '../data';
+import HardwareSelectorOverlay from './HardwareSelectorOverlay';
 import { buildGeometry, buildRadiatorTargets, hitTest, nearestRadiatorTarget } from '../engine/geometry';
 import type { HitTarget } from '../engine/geometry';
 import { AirflowSimulation } from '../engine/airflowSim';
@@ -24,10 +27,12 @@ import { fanLabel, formatNumber, translate } from '../i18n/translations';
 
 export interface CaseCanvasProps {
   canvasRef?: RefObject<HTMLCanvasElement | null>;
+  data: HardwareData;
   pcCase: PcCase;
   cpu: Cpu;
   gpu: Gpu;
   cooler: Cooler;
+  fanModel: FanModel | null;
   config: SimConfig;
   thermal: ThermalResult;
   locale: Locale;
@@ -47,6 +52,12 @@ export interface CaseCanvasProps {
   onAioZoneChange: (zone: RadiatorZone) => void;
   onToggleAirDirection: () => void;
   onResetFans: () => void;
+  /** In-canvas hardware selector dropdowns (case / CPU / cooler / GPU / fan). */
+  onCaseChange: (id: string) => void;
+  onCpuChange: (id: string) => void;
+  onCoolerChange: (id: string) => void;
+  onGpuChange: (id: string) => void;
+  onFanModelChange: (id: string | null) => void;
 }
 
 const FAN_STATES: FanState[] = ['none', 'intake', 'exhaust'];
@@ -117,10 +128,12 @@ function renderCanvasFrame(canvas: HTMLCanvasElement, scene: RenderScene, sim: A
 export default function CaseCanvas(props: CaseCanvasProps) {
   const {
     canvasRef: externalCanvasRef,
+    data,
     pcCase,
     cpu,
     gpu,
     cooler,
+    fanModel,
     config,
     thermal,
     locale,
@@ -137,9 +150,15 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     onAioZoneChange,
     onToggleAirDirection,
     onResetFans,
+    onCaseChange,
+    onCpuChange,
+    onCoolerChange,
+    onGpuChange,
+    onFanModelChange,
   } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
 
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showVectors, setShowVectors] = useState(false);
   const [draggingRadiator, setDraggingRadiator] = useState(false);
@@ -453,7 +472,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
 
   return (
     <section className="panel overflow-hidden" data-paused={paused ? '1' : '0'}>
-      <div className="relative">
+      <div className="relative" ref={canvasWrapRef} data-case-canvas-wrap>
         <canvas
           ref={canvasRef}
           className="block w-full touch-manipulation select-none"
@@ -493,6 +512,22 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             </div>
           </div>
         )}
+        <HardwareSelectorOverlay
+          wrapRef={canvasWrapRef}
+          data={data}
+          geo={geo}
+          pcCase={pcCase}
+          cpu={cpu}
+          gpu={gpu}
+          cooler={cooler}
+          fanModel={fanModel}
+          locale={locale}
+          onCaseChange={onCaseChange}
+          onCpuChange={onCpuChange}
+          onCoolerChange={onCoolerChange}
+          onGpuChange={onGpuChange}
+          onFanModelChange={onFanModelChange}
+        />
       </div>
 
       <div className="space-y-3 border-t border-white/5 p-3 sm:p-4">

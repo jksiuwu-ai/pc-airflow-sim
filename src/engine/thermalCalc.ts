@@ -5,6 +5,7 @@ import type {
   Diagnostic,
   DustLevel,
   FanCalc,
+  FanModel,
   FanState,
   FanZone,
   Gpu,
@@ -168,6 +169,8 @@ export interface ThermalInput {
   gpu: Gpu;
   cooler: Cooler;
   config: SimConfig;
+  /** Selected case fan model (null / omitted = each case fan slot keeps its own rated CFM). */
+  fanModel?: FanModel | null;
 }
 
 interface ShortCircuitGroup {
@@ -176,7 +179,14 @@ interface ShortCircuitGroup {
 }
 
 export function computeThermal(input: ThermalInput): ThermalResult {
-  const { pcCase, cpu, gpu, cooler, config } = input;
+  const { pcCase, cpu, gpu, cooler, config, fanModel } = input;
+  /**
+   * Rated CFM for a free (non-radiator) case fan slot:
+   * a selected fan model replaces the slot's rated CFM only when the frame size matches (120 / 140 mm);
+   * 160 / 170 mm slots and the "case-default" option (fanModel null) keep the case slot's own rating.
+   */
+  const slotRatedCfm = (slot: PcCase['fan_slots'][number]): number =>
+    fanModel && fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm;
 
   // -------------------------------------------------------------------------
   // 1. Resolve AIO binding (glass-top mode may disable the top position)
@@ -241,13 +251,14 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     const state: FanState = setting ? setting.state : slot.default_state;
     const storedRpm = setting ? setting.rpm_pct : slot.default_rpm_pct;
     const rpm = state === 'none' ? 0 : clamp(storedRpm, 0, 100);
-    const cfm = state === 'none' ? 0 : slot.max_cfm * (rpm / 100) * (1 - slot.panel_impedance);
+    const ratedCfm = slotRatedCfm(slot);
+    const cfm = state === 'none' ? 0 : ratedCfm * (rpm / 100) * (1 - slot.panel_impedance);
     return {
       slot,
       state,
       rpm_pct: rpm,
       effective_cfm: cfm,
-      max_cfm: slot.max_cfm,
+      max_cfm: ratedCfm,
       is_radiator: false,
       disabled: false,
       panel_impedance: slot.panel_impedance,

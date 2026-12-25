@@ -13,7 +13,7 @@ import { JA_TEXT, KO_TEXT } from './i18n.ts';
 
 /** Shared HTML chrome for the statically generated content pages (4 locales). */
 
-export type HubKind = 'cases' | 'coolers' | 'cpus' | 'gpus';
+export type HubKind = 'cases' | 'coolers' | 'cpus' | 'gpus' | 'fans';
 export type InfoSlug = 'about' | 'privacy' | 'terms' | 'contact';
 
 /**
@@ -72,6 +72,7 @@ export const KIND_LABEL: Record<HubKind, Record<Locale, string>> = {
   coolers: { en: 'CPU coolers', 'zh-HK': 'CPU 散熱器', ja: 'CPU クーラー', ko: 'CPU 쿨러' },
   cpus: { en: 'CPUs', 'zh-HK': '處理器', ja: 'CPU', ko: 'CPU' },
   gpus: { en: 'Graphics cards', 'zh-HK': '顯示卡', ja: 'グラフィックスカード', ko: '그래픽카드' },
+  fans: { en: 'Case fans', 'zh-HK': '機箱風扇', ja: 'ケースファン', ko: '케이스 팬' },
 };
 
 export const KIND_LABEL_SHORT: Record<HubKind, Record<Locale, string>> = {
@@ -79,6 +80,7 @@ export const KIND_LABEL_SHORT: Record<HubKind, Record<Locale, string>> = {
   coolers: { en: 'Coolers', 'zh-HK': '散熱器', ja: 'クーラー', ko: '쿨러' },
   cpus: { en: 'CPUs', 'zh-HK': 'CPU', ja: 'CPU', ko: 'CPU' },
   gpus: { en: 'GPUs', 'zh-HK': 'GPU', ja: 'GPU', ko: 'GPU' },
+  fans: { en: 'Fans', 'zh-HK': '風扇', ja: 'ファン', ko: '팬' },
 };
 
 export const KIND_KICKER: Record<HubKind, Record<Locale, string>> = {
@@ -86,6 +88,7 @@ export const KIND_KICKER: Record<HubKind, Record<Locale, string>> = {
   coolers: { en: 'Cooler profile', 'zh-HK': '散熱器檔案', ja: 'クーラープロフィール', ko: '쿨러 프로필' },
   cpus: { en: 'CPU profile', 'zh-HK': '處理器檔案', ja: 'CPU プロフィール', ko: 'CPU 프로필' },
   gpus: { en: 'GPU profile', 'zh-HK': '顯示卡檔案', ja: 'GPU プロフィール', ko: 'GPU 프로필' },
+  fans: { en: 'Fan profile', 'zh-HK': '風扇檔案', ja: 'ファンプロフィール', ko: '팬 프로필' },
 };
 
 export function jsonLdScript(data: unknown): string {
@@ -148,6 +151,7 @@ function headerHtml(locale: Locale, path: string): string {
     [hubPath(locale, 'coolers'), KIND_LABEL_SHORT.coolers[locale]],
     [hubPath(locale, 'cpus'), KIND_LABEL_SHORT.cpus[locale]],
     [hubPath(locale, 'gpus'), KIND_LABEL_SHORT.gpus[locale]],
+    [hubPath(locale, 'fans'), KIND_LABEL_SHORT.fans[locale]],
   ];
   const navHtml = nav.map(([href, label]) => `<a href="${href}">${esc(label)}</a>`).join('');
   const langLinks = LOCALES.map((loc) => {
@@ -206,6 +210,7 @@ function footerHtml(locale: Locale, path: string): string {
           <li><a href="${hubPath(locale, 'coolers')}">${esc(tr(locale, 'CPU coolers (20)', 'CPU 散熱器（20）', 'CPU クーラー（20）', 'CPU 쿨러 (20)'))}</a></li>
           <li><a href="${hubPath(locale, 'cpus')}">${esc(tr(locale, 'CPUs (20)', '處理器（20）', 'CPU（20）', 'CPU (20)'))}</a></li>
           <li><a href="${hubPath(locale, 'gpus')}">${esc(tr(locale, 'Graphics cards (20)', '顯示卡（20）', 'グラフィックスカード（20）', '그래픽카드 (20)'))}</a></li>
+          <li><a href="${hubPath(locale, 'fans')}">${esc(tr(locale, 'Case fans (20)', '機箱風扇（20）', 'ケースファン（20）', '케이스 팬 (20)'))}</a></li>
         </ul>
       </div>
       <div>
@@ -240,6 +245,15 @@ function footerHtml(locale: Locale, path: string): string {
           '數值為模型估算，僅供比較參考，並非實驗室測量結果。',
           'モデル推定値は比較用 — 実験室測定ではありません。',
           '모델 추정치는 비교용 — 실험실 측정이 아닙니다.',
+        ),
+      )}</span>
+      <span data-affiliate-disclosure>${esc(
+        tr(
+          locale,
+          'As an Amazon Associate I earn from qualifying purchases.',
+          '作為 Amazon Associate，我哋會從合資格購買中賺取佣金。',
+          'Amazon のアソシエイトとして、適格な購入から手数料を得ることがあります。',
+          'Amazon 어소시에이트로서 적격 구매 시 수수료를 받을 수 있습니다.',
         ),
       )}</span>
     </div>

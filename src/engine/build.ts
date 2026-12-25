@@ -68,6 +68,8 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
   const cpu = data.cpus.find((c) => c.id === raw.cpuId) ?? data.cpus.find((c) => c.id === DEFAULT_BUILD.cpuId) ?? data.cpus[0];
   const gpu = data.gpus.find((g) => g.id === raw.gpuId) ?? data.gpus.find((g) => g.id === DEFAULT_BUILD.gpuId) ?? data.gpus[0];
   const cooler = data.coolers.find((c) => c.id === raw.coolerId) ?? data.coolers.find((c) => c.id === DEFAULT_BUILD.coolerId) ?? data.coolers[0];
+  const fanModelId =
+    typeof raw.fanModelId === 'string' && data.fans.some((f) => f.id === raw.fanModelId) ? raw.fanModelId : null;
 
   const ambient =
     typeof raw.ambientC === 'number' && Number.isFinite(raw.ambientC)
@@ -105,6 +107,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       cpuId: cpu.id,
       gpuId: gpu.id,
       coolerId: cooler.id,
+      fanModelId,
       ambientC: ambient,
       load,
       topGlass,
@@ -135,6 +138,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
     cpuId: cpu.id,
     gpuId: gpu.id,
     coolerId: cooler.id,
+    fanModelId,
     ambientC: ambient,
     load,
     topGlass,

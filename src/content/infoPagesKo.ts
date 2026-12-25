@@ -17,7 +17,7 @@ export const INFO_PAGES_KO: Record<InfoPageId, InfoPageContent> = {
       {
         heading: '구성 요소',
         bullets: [
-          '하드웨어 80종: 케이스 20, CPU 쿨러 20(공랭 10 + AIO 10), CPU 20, GPU 20 — 이름 A → Z 순.',
+          '하드웨어 100종: 케이스 20, CPU 쿨러 20(공랭 10 + AIO 10), CPU 20, GPU 20, 케이스 팬 20 — 이름 A → Z 순.',
           '2D CFD 솔버: Boussinesq 부력을 포함한 D2Q9 Lattice-Boltzmann 유동과 D2Q5 온도장. WebGPU가 있으면 우선 사용하고, 자동으로 CPU Web Worker, 최종적으로 휴리스틱 장으로 폴백합니다.',
           '4구역 열 모델: 압력 상태, 공기흐름 저하, 열 정체율, 먼지 유입 지수, RAM 추정.',
           '팬 레이아웃 어드바이저: CPU／GPU／RAM／케이스 온도, 먼지, RPM으로 점수를 매긴 최대 6개의 원클릭 제안.',
@@ -28,7 +28,7 @@ export const INFO_PAGES_KO: Record<InfoPageId, InfoPageContent> = {
       {
         heading: '사용 방법',
         bullets: [
-          '왼쪽에서 케이스, CPU, 쿨러, GPU를 선택하세요. 호환되지 않는 장착 위치나 빡빡한 간격은 자동으로 표시됩니다.',
+          '케이스 그림 위의 드롭다운 버튼(케이스／쿨러／CPU／GPU／팬)으로 하드웨어를 선택하세요. 호환되지 않는 장착 위치나 빡빡한 간격은 자동으로 표시됩니다.',
           '캔버스의 팬 슬롯(또는 아래 팬 칩)을 클릭해 팬 없음 → 흡기 → 배기를 전환하세요. 팬을 선택하면 슬라이더로 RPM을 세부 조정할 수 있습니다.',
           '공랭 쿨러 타워를 클릭하면 바람 방향이 반전됩니다.',
           '2D CFD 히트맵, 벡터 화살표, 입자가 변화에 반응하는 모습을 보세요. 툴바에서 히트맵이나 화살표를 켜고 끌 수 있습니다.',

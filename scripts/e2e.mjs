@@ -472,6 +472,187 @@ await defaultPage.close();
 // All pages share this browser profile: restore the zh-HK preference expected by the remaining sections.
 await page.evaluate(() => { try { localStorage.setItem('pc-airflow-locale', 'zh-HK'); } catch { /* ignore */ } });
 
+// 2g. In-canvas hardware selector: floating dropdown pills over the case diagram (sidebar selects removed; hidden #sel-* kept).
+const hwPage = await newPage({ width: 1600, height: 1000, deviceScaleFactor: 1 });
+await hwPage.goto(ZH, { waitUntil: 'domcontentloaded' });
+await hwPage.waitForSelector('canvas');
+await sleep(1400);
+const hwLayout = await hwPage.evaluate(() => {
+  const canvas = document.querySelector('canvas');
+  const cr = canvas.getBoundingClientRect();
+  const btns = [...document.querySelectorAll('[data-hw-btn]')].map((b) => {
+    const r = b.getBoundingClientRect();
+    const cs = getComputedStyle(b);
+    return {
+      key: b.getAttribute('data-hw-btn'),
+      text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+      x: r.x,
+      y: r.y,
+      w: r.width,
+      h: r.height,
+      visible: b.offsetParent !== null && cs.visibility !== 'hidden',
+    };
+  });
+  return {
+    canvas: { x: cr.x, y: cr.y, w: cr.width, h: cr.height },
+    btns,
+    overlay: !!document.querySelector('[data-hw-overlay]'),
+    asideSelects: document.querySelectorAll('aside select').length,
+    hiddenSelects: ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan'].map((id) => {
+      const el = document.getElementById(id);
+      return el ? { id, hidden: el.offsetParent === null } : { id, hidden: null };
+    }),
+  };
+});
+const btnByKey = Object.fromEntries(hwLayout.btns.map((b) => [b.key, b]));
+check(
+  'in-canvas hardware selectors: 5 floating pills (case / CPU / cooler / GPU / fan) sit inside the canvas area over the case diagram, sidebar selects are gone (0 <select> in <aside>) while the hidden #sel-* controls remain in the DOM',
+  hwLayout.overlay &&
+    hwLayout.btns.length === 5 &&
+    ['case', 'cpu', 'cooler', 'gpu', 'fan'].every((k) => btnByKey[k]?.visible && btnByKey[k].w > 30 && btnByKey[k].h >= 18) &&
+    Object.values(btnByKey).every(
+      (b) => b.x >= hwLayout.canvas.x - 1 && b.y >= hwLayout.canvas.y - 1 && b.x + b.w <= hwLayout.canvas.x + hwLayout.canvas.w + 1 && b.y + b.h <= hwLayout.canvas.y + hwLayout.canvas.h + 1,
+    ) &&
+    ['cpu', 'cooler', 'gpu'].every((k) => btnByKey[k].x > hwLayout.canvas.x + 60 && btnByKey[k].x + btnByKey[k].w < hwLayout.canvas.x + hwLayout.canvas.w - 60) &&
+    hwLayout.asideSelects === 0 &&
+    hwLayout.hiddenSelects.every((s) => s.hidden === true),
+  JSON.stringify(hwLayout.btns.map((b) => `${b.key}:${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}x${Math.round(b.h)}`)),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-selector-overlay.png') });
+// CPU dropdown: listbox ARIA, 20 options, current focused, keyboard nav & Escape.
+await hwPage.click('[data-hw-btn="cpu"]');
+await sleep(220);
+const cpuMenu = await hwPage.evaluate(() => {
+  const m = document.querySelector('[data-hw-menu="cpu"]');
+  const lb = m?.querySelector('[role="listbox"]');
+  return {
+    open: !!m,
+    role: lb?.getAttribute('role'),
+    options: m ? [...m.querySelectorAll('[role="option"]')].map((b) => ({ v: b.getAttribute('data-hw-option'), sel: b.getAttribute('aria-selected') })) : [],
+    focused: document.activeElement?.getAttribute('data-hw-option') || null,
+    expanded: document.querySelector('[data-hw-btn="cpu"]')?.getAttribute('aria-expanded'),
+    popup: document.querySelector('[data-hw-btn="cpu"]')?.getAttribute('aria-haspopup'),
+  };
+});
+check(
+  'clicking the CPU pill opens a listbox with all 20 CPUs, the current CPU (9800X3D) pre-selected & focused, aria-haspopup=listbox / aria-expanded=true',
+  cpuMenu.open &&
+    cpuMenu.role === 'listbox' &&
+    cpuMenu.options.length === 20 &&
+    cpuMenu.options.filter((o) => o.sel === 'true').length === 1 &&
+    cpuMenu.options.find((o) => o.sel === 'true')?.v === 'amd_9800x3d' &&
+    cpuMenu.focused === 'amd_9800x3d' &&
+    cpuMenu.expanded === 'true' &&
+    cpuMenu.popup === 'listbox',
+  JSON.stringify({ n: cpuMenu.options.length, focused: cpuMenu.focused }),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-cpu-dropdown.png') });
+await hwPage.keyboard.press('ArrowDown');
+await sleep(120);
+const cpuNextFocus = await hwPage.evaluate(() => document.activeElement?.getAttribute('data-hw-option'));
+await hwPage.keyboard.press('Escape');
+await sleep(180);
+const cpuEsc = await hwPage.evaluate(() => ({
+  menu: !!document.querySelector('[data-hw-menu]'),
+  focusBtn: document.activeElement?.getAttribute('data-hw-btn'),
+  expanded: document.querySelector('[data-hw-btn="cpu"]')?.getAttribute('aria-expanded'),
+}));
+check(
+  'dropdown keyboard: ArrowDown moves focus to the next CPU option; Escape closes the listbox, sets aria-expanded=false and returns focus to the CPU pill',
+  !!cpuNextFocus && cpuNextFocus !== 'amd_9800x3d' && !cpuEsc.menu && cpuEsc.expanded === 'false' && cpuEsc.focusBtn === 'cpu',
+  JSON.stringify({ cpuNextFocus, ...cpuEsc }),
+);
+// Choose Intel i9-14900K through the dropdown.
+await hwPage.click('[data-hw-btn="cpu"]');
+await sleep(180);
+await hwPage.click('[data-hw-option="intel_i9_14900k"]');
+await sleep(480);
+const afterCpuPick = await hwPage.evaluate(() => ({
+  hash: new URLSearchParams(location.hash.slice(1)).get('cpu'),
+  sel: document.querySelector('#sel-cpu')?.value,
+  btn: (document.querySelector('[data-hw-btn="cpu"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+  menu: !!document.querySelector('[data-hw-menu]'),
+  focusBtn: document.activeElement?.getAttribute('data-hw-btn'),
+}));
+check(
+  'selecting a CPU in the in-canvas dropdown updates the build (hash cpu=intel_i9_14900k), syncs hidden #sel-cpu, updates the pill label, closes the listbox and returns focus to the pill',
+  afterCpuPick.hash === 'intel_i9_14900k' && afterCpuPick.sel === 'intel_i9_14900k' && /14900K/.test(afterCpuPick.btn) && !afterCpuPick.menu && afterCpuPick.focusBtn === 'cpu',
+  JSON.stringify(afterCpuPick),
+);
+// Fan dropdown: case default + 20 fans; picking Arctic P12 Max raises intake airflow & writes fan= to the hash.
+const beforeFan = await hwPage.evaluate(() => ({ temps: document.querySelector('canvas')?.getAttribute('data-temps'), cfms: (document.body.innerText.match(/\d+\.\d CFM/g) || []).slice(0, 2) }));
+await hwPage.click('[data-hw-btn="fan"]');
+await sleep(220);
+const fanMenu = await hwPage.evaluate(() => {
+  const m = document.querySelector('[data-hw-menu="fan"]');
+  return {
+    open: !!m,
+    options: m ? [...m.querySelectorAll('[role="option"]')].map((b) => b.getAttribute('data-hw-option')) : [],
+    selected: m?.querySelector('[role="option"][aria-selected="true"]')?.getAttribute('data-hw-option'),
+    text: m ? (m.textContent || '').replace(/\s+/g, ' ').slice(0, 500) : '',
+  };
+});
+check(
+  'fan pill opens a 21-option listbox: “case default” + all 20 case fans with CFM / pressure / RPM / dB specs; case-default is pre-selected',
+  fanMenu.open && fanMenu.options.length === 21 && fanMenu.options[0] === 'default' && fanMenu.options.includes('arctic_p12_max') && fanMenu.selected === 'default' && /Arctic P12 Max/.test(fanMenu.text) && /CFM/.test(fanMenu.text) && /dB\(A\)/.test(fanMenu.text),
+  JSON.stringify({ n: fanMenu.options.length, selected: fanMenu.selected }),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-fan-dropdown.png') });
+await hwPage.click('[data-hw-option="arctic_p12_max"]');
+await sleep(750);
+const afterFan = await hwPage.evaluate(() => ({
+  hashFan: new URLSearchParams(location.hash.slice(1)).get('fan'),
+  selFan: document.querySelector('#sel-fan')?.value,
+  btn: (document.querySelector('[data-hw-btn="fan"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+  temps: document.querySelector('canvas')?.getAttribute('data-temps'),
+  cfms: (document.body.innerText.match(/\d+\.\d CFM/g) || []).slice(0, 2),
+  cardFan: document.querySelector('[data-buy-link="fan"]')?.getAttribute('data-buy-id'),
+}));
+check(
+  'choosing Arctic P12 Max in the fan dropdown writes fan=arctic_p12_max to the URL hash, syncs #sel-fan, raises intake airflow, updates the pill label and the selected-parts fan row',
+  afterFan.hashFan === 'arctic_p12_max' &&
+    afterFan.selFan === 'arctic_p12_max' &&
+    /P12 Max/.test(afterFan.btn) &&
+    afterFan.cfms[0] !== beforeFan.cfms[0] &&
+    parseFloat(afterFan.cfms[0]) > parseFloat(beforeFan.cfms[0]) &&
+    afterFan.cardFan === 'arctic_p12_max',
+  JSON.stringify({ before: beforeFan.cfms[0], after: afterFan.cfms[0], temps: afterFan.temps, cardFan: afterFan.cardFan }),
+);
+await hwPage.screenshot({ path: path.join(OUT, 'hw-fan-selected.png') });
+// Back to case-default: fan= disappears from the hash.
+await hwPage.click('[data-hw-btn="fan"]');
+await sleep(180);
+await hwPage.click('[data-hw-option="default"]');
+await sleep(550);
+check(
+  'choosing “case default” removes fan= from the share hash and restores the default airflow',
+  await hwPage.evaluate(() => !new URLSearchParams(location.hash.slice(1)).has('fan') && document.querySelector('#sel-fan')?.value === ''),
+);
+// Case / cooler / GPU dropdowns: 20 options each, cooler list grouped air (10) + AIO (10).
+const ddCounts = {};
+for (const key of ['case', 'cooler', 'gpu']) {
+  await hwPage.click(`[data-hw-btn="${key}"]`);
+  await sleep(180);
+  ddCounts[key] = await hwPage.evaluate((k) => {
+    const m = document.querySelector(`[data-hw-menu="${k}"]`);
+    return { n: m ? m.querySelectorAll('[role="option"]').length : 0, text: m ? (m.textContent || '').replace(/\s+/g, ' ') : '' };
+  }, key);
+  await hwPage.keyboard.press('Escape');
+  await sleep(140);
+}
+check(
+  'case / cooler / GPU pills each open a 20-option listbox (coolers grouped into air ×10 and AIO ×10 with radiator size & TDP; case list starts with Antec C5, GPU list with RX 7600)',
+  ddCounts.case.n === 20 &&
+    ddCounts.cooler.n === 20 &&
+    ddCounts.gpu.n === 20 &&
+    /風冷.*\(10\)/.test(ddCounts.cooler.text) &&
+    /水冷.*\(10\)/.test(ddCounts.cooler.text) &&
+    ddCounts.case.text.indexOf('Antec Constellation Series C5') < ddCounts.case.text.indexOf('Lian Li O11 Vision Compact') &&
+    ddCounts.gpu.text.indexOf('AMD Radeon RX 7600') < ddCounts.gpu.text.indexOf('NVIDIA GeForce RTX 5080'),
+  JSON.stringify({ case: ddCounts.case.n, cooler: ddCounts.cooler.n, gpu: ddCounts.gpu.n }),
+);
+await hwPage.close();
+
 console.log('\n=== 3. Edge case: Antec C5 ARGB + Noctua NH-D15 G2 ===');
 await page.select('#sel-case', 'antec_c5_argb');
 await sleep(320);
@@ -847,11 +1028,12 @@ const optionCounts = await page.evaluate(() => ({
   cpus: document.querySelectorAll('#sel-cpu option').length,
   gpus: document.querySelectorAll('#sel-gpu option').length,
   coolers: document.querySelectorAll('#sel-cooler option').length,
+  fans: document.querySelectorAll('#sel-fan option').length,
   groups: [...document.querySelectorAll('#sel-cooler optgroup')].map((g) => g.querySelectorAll('option').length),
 }));
 check(
-  'dropdowns offer 20 options per category (cooler groups: 10 air + 10 AIO)',
-  optionCounts.cases === 20 && optionCounts.cpus === 20 && optionCounts.gpus === 20 && optionCounts.coolers === 20 && JSON.stringify(optionCounts.groups) === JSON.stringify([10, 10]),
+  'hidden #sel-* mirror controls still offer 20 options per category (cooler groups: 10 air + 10 AIO; fan select: case default + 20 fans)',
+  optionCounts.cases === 20 && optionCounts.cpus === 20 && optionCounts.gpus === 20 && optionCounts.coolers === 20 && optionCounts.fans === 21 && JSON.stringify(optionCounts.groups) === JSON.stringify([10, 10]),
   JSON.stringify(optionCounts),
 );
 // ASUS Prime AP201 + RTX 5090 → red GPU length danger
@@ -1086,7 +1268,12 @@ const scanCfdHalo = () =>
     }
     return { warm, bright };
   });
-const haloOn = await scanCfdHalo();
+// The plume builds up over a few CFD frames — poll briefly so the check is not sensitive to frame timing.
+let haloOn = await scanCfdHalo();
+for (let i = 0; i < 10 && !(haloOn.warm > 50 && haloOn.bright > 1200); i++) {
+  await sleep(450);
+  haloOn = await scanCfdHalo();
+}
 check(
   'CFD exterior halo: hot exhaust plume is painted OUTSIDE the case (warm pixels in the gap between HUD and case top)',
   haloOn.warm > 50 && haloOn.bright > 1200,
@@ -1324,8 +1511,14 @@ check('close (×) button dismisses the dialog', await seoPage.evaluate(() => !do
 await openInfo('about');
 const mAbout = await readModal();
 check(
-  'about dialog explains the 2D CFD / WebGPU fallback & 80 hardware entries',
-  !!mAbout && mAbout.title.includes('關於') && /D2Q9/.test(mAbout.text) && /WebGPU/.test(mAbout.text) && /80/.test(mAbout.text),
+  'about dialog explains the 2D CFD / WebGPU fallback, the 100 hardware entries (incl. 20 case fans) & the in-case dropdown selection',
+  !!mAbout &&
+    mAbout.title.includes('關於') &&
+    /D2Q9/.test(mAbout.text) &&
+    /WebGPU/.test(mAbout.text) &&
+    /100 款硬件/.test(mAbout.text) &&
+    /20 款機箱風扇/.test(mAbout.text) &&
+    /機箱圖上面嘅下拉按鈕/.test(mAbout.text),
 );
 await seoPage.evaluate(() => document.querySelector('[data-info-back]').click());
 await sleep(280);
@@ -1708,14 +1901,20 @@ const sitemapXml2 = await sitemapRes2.text();
 const sitemapLocs = (sitemapXml2.match(/<loc>/g) || []).length;
 const sitemapAltLinks = (sitemapXml2.match(/<xhtml:link rel="alternate"/g) || []).length;
 check(
-  'sitemap.xml lists all 376 URLs (4 simulator homes + 372 content pages) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
+  'sitemap.xml lists all 460 URLs (4 simulator homes + 456 content pages incl. the 80 fan pages & 4 fan hubs) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
   sitemapRes2.status === 200 &&
-    sitemapLocs === 376 &&
-    sitemapAltLinks === 376 * 5 &&
+    sitemapLocs === 460 &&
+    sitemapAltLinks === 460 * 5 &&
     sitemapXml2.includes(`<loc>${siteOrigin}/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ko/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/fans/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/fans/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/fans/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ko/fans/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/fans/noctua_nf_a12x25_pwm/</loc>`) &&
+    sitemapXml2.includes(`<loc>${siteOrigin}/ja/fans/arctic_p12_max/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/guides/positive-vs-negative-pressure/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/guides/positive-vs-negative-pressure/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/guides/positive-vs-negative-pressure/</loc>`) &&
@@ -1937,8 +2136,8 @@ check(
     openedEn.search === '' &&
     openedEn.hash === '#v=1&' &&
     openedEn.headerTitle.includes('PC Airflow & Thermal Simulator') &&
-    openedEn.explore.length === 5 &&
-    openedEn.explore.every((h) => ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].some((b) => (h || '').startsWith(b))) &&
+    openedEn.explore.length === 6 &&
+    openedEn.explore.every((h) => ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].some((b) => (h || '').startsWith(b))) &&
     !openedEn.explore.some((h) => (h || '').startsWith('/en/')),
   JSON.stringify({ lang: openedEn.lang, caseId: openedEn.caseId, pathname: openedEn.pathname, search: openedEn.search, explore: openedEn.explore }),
 );
@@ -1963,6 +2162,128 @@ check(
   'GPU hub (zh-HK, /zh-HK/gpus/) lists all 20 GPU pages under /zh-HK/gpus/',
   gpuHubZh.lang === 'zh-HK' && gpuHubZh.cards === 20 && gpuHubZh.h1.includes('顯示卡資料庫'),
   JSON.stringify(gpuHubZh),
+);
+
+// Fans hub + fan item pages (new 20-fan database).
+await contentPage.goto(urlFor('zh-HK/fans/'), { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const fansHubZh = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/zh-HK/fans/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
+  text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 5000),
+}));
+check(
+  'fan hub (zh-HK, /zh-HK/fans/) lists all 20 case fans under /zh-HK/fans/ with CFM / mmH₂O / RPM / dB(A) specs and 120 / 140 mm badges',
+  fansHubZh.lang === 'zh-HK' && fansHubZh.cards === 20 && fansHubZh.h1.includes('機箱風扇資料庫') && /Noctua NF-A12x25 PWM/.test(fansHubZh.text) && /Arctic P12 Max/.test(fansHubZh.text) && /CFM/.test(fansHubZh.text) && /dB\(A\)/.test(fansHubZh.text),
+  JSON.stringify({ cards: fansHubZh.cards, h1: fansHubZh.h1 }),
+);
+await contentPage.goto(urlFor('fans/'), { waitUntil: 'domcontentloaded' });
+await sleep(200);
+const fansHubEn = await contentPage.evaluate(() => ({
+  cards: document.querySelectorAll('a.card[href^="/fans/"]').length,
+  h1: document.querySelector('h1')?.textContent || '',
+  lang: document.documentElement.lang,
+}));
+check('fan hub (English, /fans/) lists all 20 case fans under /fans/', fansHubEn.lang === 'en' && fansHubEn.cards === 20 && fansHubEn.h1.includes('Case Fan Database'), JSON.stringify(fansHubEn));
+await contentPage.goto(urlFor('zh-HK/fans/noctua_nf_a12x25_pwm/'), { waitUntil: 'domcontentloaded' });
+await sleep(250);
+const fanPage = await contentPage.evaluate(() => {
+  const box = document.querySelector('[data-buy-box]');
+  const buy = box?.querySelector('a[data-buy-link="fan"]');
+  return {
+    lang: document.documentElement.lang,
+    h1: document.querySelector('h1')?.textContent || '',
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '',
+    ldTypes: [...document.querySelectorAll('script[type="application/ld+json"]')].flatMap((s) => { try { const j = JSON.parse(s.textContent || '{}'); return Array.isArray(j['@graph']) ? j['@graph'].map((x) => x['@type']) : [j['@type']]; } catch { return []; } }),
+    faqs: document.querySelectorAll('article details').length,
+    text: (document.body.innerText || '').replace(/\s+/g, ' '),
+    cta: document.querySelector('a.btn-primary[href*="#v=1"]')?.getAttribute('href') || '',
+    langMenu: document.querySelectorAll('details.lang-menu .lang-list a').length,
+    buyHref: buy?.getAttribute('href') || '',
+    buyTarget: buy?.getAttribute('target') || '',
+    buyRel: buy?.getAttribute('rel') || '',
+    buyId: buy?.getAttribute('data-buy-id') || '',
+    disclosure: document.querySelector('[data-affiliate-disclosure]')?.textContent || '',
+  };
+});
+check(
+  'zh-HK fan page (Noctua NF-A12x25 PWM): lang=zh-HK, localized h1, canonical, Product+FAQPage+BreadcrumbList JSON-LD, 3 FAQs, spec numbers (120 mm / 60.1 CFM / 2000 RPM / 22.6 dB(A)), 4-language switcher, Amazon buy box (tagged, new tab, sponsored) & disclosure',
+  fanPage.lang === 'zh-HK' &&
+    fanPage.h1 === 'Noctua NF-A12x25 PWM' &&
+    fanPage.canonical === `${siteOrigin}/zh-HK/fans/noctua_nf_a12x25_pwm/` &&
+    fanPage.ldTypes.includes('Product') &&
+    fanPage.ldTypes.includes('FAQPage') &&
+    fanPage.ldTypes.includes('BreadcrumbList') &&
+    fanPage.faqs >= 3 &&
+    fanPage.text.includes('120 mm') &&
+    fanPage.text.includes('60.1 CFM') &&
+    fanPage.text.includes('2000 RPM') &&
+    fanPage.text.includes('22.6 dB(A)') &&
+    fanPage.langMenu === 4 &&
+    fanPage.buyId === 'noctua_nf_a12x25_pwm' &&
+    /^https:\/\/www\.amazon\.com\/(?:dp\/[A-Z0-9]{10}|s\?k=[^&]+&tag=pcairflowsim-20)/.test(fanPage.buyHref) &&
+    fanPage.buyHref.includes('tag=pcairflowsim-20') &&
+    fanPage.buyTarget === '_blank' &&
+    fanPage.buyRel === 'sponsored nofollow noopener noreferrer' &&
+    fanPage.disclosure.includes('作為 Amazon Associate'),
+  JSON.stringify({ lang: fanPage.lang, h1: fanPage.h1, faqs: fanPage.faqs, cta: fanPage.cta.slice(0, 60), href: fanPage.buyHref.replace('https://www.amazon.com/', '') }),
+);
+// Clicking the fan page CTA opens the simulator with that fan model preselected.
+check('fan page CTA is a /zh-HK/ simulator deep link carrying fan=noctua_nf_a12x25_pwm', fanPage.cta.startsWith('/zh-HK/#v=1') && fanPage.cta.includes('fan=noctua_nf_a12x25_pwm'));
+await contentPage.evaluate(() => document.querySelector('a.btn-primary[href*="#v=1"]')?.click());
+await contentPage.waitForSelector('canvas', { timeout: 15000 });
+await sleep(1100);
+const openedFan = await contentPage.evaluate(() => ({
+  lang: document.documentElement.lang,
+  path: location.pathname,
+  hashFan: new URLSearchParams(location.hash.slice(1)).get('fan'),
+  selFan: document.querySelector('#sel-fan')?.value || '',
+  pill: document.querySelector('[data-hw-btn="fan"]')?.getAttribute('data-hw-current') || '',
+  pillText: (document.querySelector('[data-hw-btn="fan"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+  cfms: (document.body.innerText.match(/\d+\.\d CFM/g) || []).slice(0, 2),
+}));
+check(
+  'clicking the fan CTA opens the zh-HK simulator (/zh-HK/) preloaded with the Noctua NF-A12x25 fan (hash, hidden #sel-fan, in-canvas pill & intake airflow all reflect the fan model)',
+  openedFan.lang === 'zh-HK' &&
+    openedFan.path === '/zh-HK/' &&
+    openedFan.hashFan === 'noctua_nf_a12x25_pwm' &&
+    openedFan.selFan === 'noctua_nf_a12x25_pwm' &&
+    openedFan.pill === 'noctua_nf_a12x25_pwm' &&
+    /NF-A12x25/.test(openedFan.pillText) &&
+    parseFloat(openedFan.cfms[0]) < 205.7,
+  JSON.stringify(openedFan),
+);
+
+// Affiliate purchase blocks on hardware pages & guides (raw HTML checks).
+const caseBuyHtml = await fetch(new URL('/zh-HK/cases/lian_li_o11_vision_compact/', BASE)).then((r) => r.text());
+const caseBuyLinks = [...caseBuyHtml.matchAll(/<a [^>]*data-buy-link="[^"]+"[^>]*>/g)].map((m) => m[0]);
+const caseMainBox = (caseBuyHtml.match(/<section class="buy-box"[\s\S]*?<\/section>/) || [''])[0];
+check(
+  'zh-HK case page “Where to buy”: main buy box for the exact case (ASIN B0DJPV8XG3, tag pcairflowsim-20, target _blank, rel sponsored nofollow noopener noreferrer) + ≥15 inline Buy links in the compatibility table, all direct amazon.com links with no untagged Amazon hrefs',
+  caseMainBox.includes('data-buy-id="lian_li_o11_vision_compact"') &&
+    caseMainBox.includes('href="https://www.amazon.com/dp/B0DJPV8XG3?tag=pcairflowsim-20"') &&
+    caseMainBox.includes('target="_blank"') &&
+    caseMainBox.includes('rel="sponsored nofollow noopener noreferrer"') &&
+    caseMainBox.includes('邊度買') &&
+    caseBuyLinks.length >= 15 &&
+    caseBuyLinks.every((a) => /rel="sponsored nofollow noopener noreferrer"/.test(a) && /target="_blank"/.test(a) && /tag=pcairflowsim-20/.test(a)) &&
+    (caseBuyHtml.match(/href="https:\/\/www\.amazon\.com\//g) || []).length === caseBuyLinks.length &&
+    caseBuyHtml.includes('作為 Amazon Associate') &&
+    /<span data-affiliate-disclosure>/.test(caseBuyHtml),
+  `${caseBuyLinks.length} buy links · main ${caseMainBox.includes('dp/B0DJPV8XG3') ? 'ASIN ok' : 'missing'}`,
+);
+const guideBuyHtml = await fetch(new URL('/guides/positive-vs-negative-pressure/', BASE)).then((r) => r.text());
+const guideBuyLinks = [...guideBuyHtml.matchAll(/<a [^>]*data-buy-link="[^"]+"[^>]*>/g)].map((m) => m[0]);
+check(
+  'English guide page carries a “Related hardware” box with 3 tagged Amazon buy links (fan / fan / case) + disclosure, no main-item buy box',
+  guideBuyHtml.includes('data-related-hardware') &&
+    guideBuyLinks.length === 3 &&
+    guideBuyLinks.map((a) => a.match(/data-buy-link="([^"]+)"/)?.[1]).join(',') === 'fan,fan,case' &&
+    guideBuyLinks.every((a) => /tag=pcairflowsim-20/.test(a) && /rel="sponsored nofollow noopener noreferrer"/.test(a)) &&
+    !guideBuyHtml.includes('class="buy-box"') &&
+    guideBuyHtml.includes('As an Amazon Associate I earn from qualifying purchases.'),
+  `${guideBuyLinks.length} guide buy links`,
 );
 
 // `/` IS the English simulator home (same SPA app as /zh-HK/, English static head, self canonical).
@@ -1996,13 +2317,13 @@ const enHome = await contentPage.evaluate(() => {
     popupInDom: !!popup,
     popupHidden: !popup || popup.offsetParent === null,
     exploreInDom: !!document.querySelector('[data-home-explore]'),
-    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
   };
 });
 check(
-  'English home (/) IS the simulator in English: root URL & root canonical, English head, canvas + default build; intro content lives in a hidden popup with 5 unprefixed hub links, 6 guides & 4 FAQs',
+  'English home (/) IS the simulator in English: root URL & root canonical, English head, canvas + default build; intro content lives in a hidden popup with 6 unprefixed hub links (incl. /fans/), 6 guides & 4 FAQs',
   enHome.lang === 'en' &&
     enHome.title.includes('PC Airflow') &&
     enHome.canonical === `${siteOrigin}/` &&
@@ -2032,7 +2353,7 @@ const introOpenState = await contentPage.evaluate(() => {
     role: popup?.getAttribute('role') || '',
     modal: popup?.getAttribute('aria-modal') || '',
     title: popup?.querySelector('#intro-page-title')?.textContent || '',
-    hubsVisible: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/guides/'].every((h) => {
+    hubsVisible: ['/cases/', '/coolers/', '/cpus/', '/gpus/', '/fans/', '/guides/'].every((h) => {
       const a = popup?.querySelector(`a[href="${h}"]`);
       return !!a && a.offsetParent !== null;
     }),
@@ -2042,7 +2363,7 @@ const introOpenState = await contentPage.evaluate(() => {
   };
 });
 check(
-  'clicking the top-right intro button opens the popup: dialog visible with 5 hub links, 6 guide cards, 4 FAQs, scroll lock and focus on close',
+  'clicking the top-right intro button opens the popup: dialog visible with 6 hub links, 6 guide cards, 4 FAQs, scroll lock and focus on close',
   introOpenState.visible &&
     introOpenState.role === 'dialog' &&
     introOpenState.modal === 'true' &&
@@ -2102,7 +2423,7 @@ const zhHome = await contentPage.evaluate(() => {
     temps: document.querySelector('canvas')?.getAttribute('data-temps') || '',
     introBtnText: (introBtn?.textContent || '').trim(),
     popupHidden: !popup || popup.offsetParent === null,
-    hubs: ['/zh-HK/cases/', '/zh-HK/coolers/', '/zh-HK/cpus/', '/zh-HK/gpus/', '/zh-HK/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
+    hubs: ['/zh-HK/cases/', '/zh-HK/coolers/', '/zh-HK/cpus/', '/zh-HK/gpus/', '/zh-HK/fans/', '/zh-HK/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)),
     guides: document.querySelectorAll('[data-explore-guide]').length,
     faqs: document.querySelectorAll('[data-home-explore] details').length,
     introInsideMain: !!document.querySelector('main [data-home-explore]'),
@@ -2148,9 +2469,9 @@ await contentPage.goto(urlFor('ja/'), { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
 const jaHome = await readLocalizedHome();
-jaHome.hubs = await contentPage.evaluate(() => ['/ja/cases/', '/ja/coolers/', '/ja/cpus/', '/ja/gpus/', '/ja/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+jaHome.hubs = await contentPage.evaluate(() => ['/ja/cases/', '/ja/coolers/', '/ja/cpus/', '/ja/gpus/', '/ja/fans/', '/ja/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
 check(
-  'Japanese home (/ja/) IS the Japanese simulator: lang=ja, /ja/ canonical, Japanese header, intro button 紹介, hidden popup シミュレーターについて, 5 /ja/ hub links, 6 guides & 4 FAQs',
+  'Japanese home (/ja/) IS the Japanese simulator: lang=ja, /ja/ canonical, Japanese header, intro button 紹介, hidden popup シミュレーターについて, 6 /ja/ hub links (incl. /ja/fans/), 6 guides & 4 FAQs',
   jaHome.lang === 'ja' &&
     jaHome.pathname === '/ja/' &&
     jaHome.canonical === `${siteOrigin}/ja/` &&
@@ -2171,9 +2492,9 @@ await contentPage.goto(urlFor('ko/'), { waitUntil: 'domcontentloaded' });
 await contentPage.waitForSelector('canvas', { timeout: 15000 });
 await sleep(1000);
 const koHome = await readLocalizedHome();
-koHome.hubs = await contentPage.evaluate(() => ['/ko/cases/', '/ko/coolers/', '/ko/cpus/', '/ko/gpus/', '/ko/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
+koHome.hubs = await contentPage.evaluate(() => ['/ko/cases/', '/ko/coolers/', '/ko/cpus/', '/ko/gpus/', '/ko/fans/', '/ko/guides/'].every((h) => !!document.querySelector(`[data-home-explore] a[href="${h}"]`)));
 check(
-  'Korean home (/ko/) IS the Korean simulator: lang=ko, /ko/ canonical, Korean header, intro button 소개, hidden popup 시뮬레이터 소개, 5 /ko/ hub links, 6 guides & 4 FAQs',
+  'Korean home (/ko/) IS the Korean simulator: lang=ko, /ko/ canonical, Korean header, intro button 소개, hidden popup 시뮬레이터 소개, 6 /ko/ hub links (incl. /ko/fans/), 6 guides & 4 FAQs',
   koHome.lang === 'ko' &&
     koHome.pathname === '/ko/' &&
     koHome.canonical === `${siteOrigin}/ko/` &&
@@ -2719,21 +3040,21 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
 
   const card0 = await readCard();
   check(
-    'bottom of page: the full-width “所選硬件選購” section is the last block inside <main> (below the 3-column grid, right above the footer, not in the results sidebar): 4-across grid, Sponsored badge, links in order case → cooler → CPU → GPU with the default build ids',
+    'bottom of page: the full-width “所選硬件選購” section is the last block inside <main> (below the 3-column grid, right above the footer, not in the results sidebar): 5-across grid, Sponsored badge, links in order case → cooler → CPU → GPU → fan (default build ids + the recommended 120 mm Arctic P12 PWM PST for the case-default fan profile)',
     card0.present &&
       card0.inMain &&
       card0.lastInMain &&
       !card0.inAside &&
       card0.belowPanels &&
       card0.beforeFooter &&
-      card0.gridCols === 4 &&
+      card0.gridCols === 5 &&
       !card0.containsSelect &&
       card0.title === '所選硬件選購' &&
       card0.text.includes('贊助') &&
-      card0.links.length === 4 &&
-      card0.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu' &&
-      card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080' &&
-      ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080'].every((n) => card0.text.includes(n)) &&
+      card0.links.length === 5 &&
+      card0.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan' &&
+      card0.links.map((l) => l.id).join(',') === 'lian_li_o11_vision_compact,arctic_lf3_360,amd_9800x3d,rtx_5080,arctic_p12_pwm_pst' &&
+      ['Lian Li O11 Vision Compact', 'Arctic Liquid Freezer III 360', 'AMD Ryzen 7 9800X3D', 'NVIDIA GeForce RTX 5080', 'Arctic P12 PWM PST'].every((n) => card0.text.includes(n)) &&
       card0.links.every((l) => /選購/.test(l.text)),
     JSON.stringify({ title: card0.title, lastInMain: card0.lastInMain, inAside: card0.inAside, belowPanels: card0.belowPanels, gridCols: card0.gridCols, ids: card0.links.map((l) => l.id), kinds: card0.links.map((l) => l.kind) }),
   );
@@ -2748,7 +3069,7 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
         ['sponsored', 'nofollow', 'noopener', 'noreferrer'].every((r) => l.rel.split(/\s+/).includes(r)),
     ) &&
       card0.links.every((l) => (l.kind === 'product' ? /^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]{10}\?tag=pcairflowsim-20$/.test(l.href) : /^https:\/\/www\.amazon\.com\/s\?k=.+&tag=pcairflowsim-20$/.test(l.href))) &&
-      (card0.text.match(/經 amazon\.com/g) || []).length === 4,
+      (card0.text.match(/經 amazon\.com/g) || []).length === 5,
     card0.links.map((l) => `${l.cat}:${l.kind}:${l.href.replace('https://www.amazon.com/', '')}`).join(' | '),
   );
 
@@ -2772,10 +3093,17 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
   await sleep(250);
   await offersPage.select('#sel-cooler', 'noctua_nh_d15_g2');
   await sleep(350);
+  // Pick a fan model through the in-canvas fan dropdown, then read the card again.
+  await offersPage.evaluate(() => window.scrollTo(0, 0));
+  await sleep(250);
+  await offersPage.click('[data-hw-btn="fan"]');
+  await sleep(220);
+  await offersPage.click('[data-hw-option="noctua_nf_a12x25_pwm"]');
+  await sleep(550);
   const card1 = await readCard();
   const byCat = (c, card) => card.links.find((l) => l.cat === c) || {};
   check(
-    'selecting different hardware updates the card immediately: Antec C5 ARGB → ASIN B0CWSV3JQR, i9-14900K → ASIN B0CGJDKLB8, NH-D15 G2 → ASIN B0D5B6MXJF (product links), GPU row unchanged',
+    'selecting different hardware updates the card immediately: Antec C5 ARGB → ASIN B0CWSV3JQR, i9-14900K → ASIN B0CGJDKLB8, NH-D15 G2 → ASIN B0D5B6MXJF, fan chosen in the in-canvas dropdown → Noctua NF-A12x25 PWM row (product link), GPU row unchanged',
     byCat('case', card1).id === 'antec_c5_argb' &&
       byCat('case', card1).kind === 'product' &&
       byCat('case', card1).href === 'https://www.amazon.com/dp/B0CWSV3JQR?tag=pcairflowsim-20' &&
@@ -2785,9 +3113,13 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
       byCat('cooler', card1).href === 'https://www.amazon.com/dp/B0D5B6MXJF?tag=pcairflowsim-20' &&
       byCat('gpu', card1).id === 'rtx_5080' &&
       byCat('gpu', card1).href === 'https://www.amazon.com/dp/B0DYVCGVK4?tag=pcairflowsim-20' &&
+      byCat('fan', card1).id === 'noctua_nf_a12x25_pwm' &&
+      card1.text.includes('Noctua NF-A12x25 PWM') &&
       card1.text.includes('Antec Constellation Series C5 ARGB ATX'),
-    JSON.stringify(card1.links.map((l) => `${l.cat}:${l.id}:${l.href.split('/').slice(-1)[0]}`)),
+    JSON.stringify(card1.links.map((l) => `${l.cat}:${l.id}:${l.kind}:${l.href.replace('https://www.amazon.com/', '')}`)),
   );
+  const fanRowAnyKind = ['product', 'search'].includes(byCat('fan', card1).kind) && byCat('fan', card1).href.includes('tag=pcairflowsim-20');
+  check('fan row is a valid tagged Amazon link (verified ASIN product page or tagged search fallback)', fanRowAnyKind, `${byCat('fan', card1).kind}:${byCat('fan', card1).href.replace('https://www.amazon.com/', '')}`);
 
   // Hybrid fallback: DeepCool AK400 has no verified ASIN → tagged Amazon search link for the model.
   await offersPage.select('#sel-cooler', 'deepcool_ak400');
@@ -2834,7 +3166,8 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
     'English copy at `/`: “Shop the selected parts”, Sponsored badge, “Buy ↗”, disclosure & footer include “As an Amazon Associate I earn from qualifying purchases”',
     cardEn.title === 'Shop the selected parts' &&
       cardEn.text.includes('Sponsored') &&
-      cardEn.links.length === 4 &&
+      cardEn.links.length === 5 &&
+      cardEn.links.map((l) => l.cat).join(',') === 'case,cooler,cpu,gpu,fan' &&
       cardEn.links.every((l) => l.text.includes('Buy ↗')) &&
       cardEn.text.includes('As an Amazon Associate I earn from qualifying purchases') &&
       cardEn.footerDisclosure.includes('As an Amazon Associate I earn from qualifying purchases'),
@@ -2867,16 +3200,16 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
       vw: window.innerWidth,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       count: links.length,
-      allTagged: links.length === 4 && links.every((a) => (a.getAttribute('href') || '').includes('tag=pcairflowsim-20')),
+      allTagged: links.length === 5 && links.every((a) => (a.getAttribute('href') || '').includes('tag=pcairflowsim-20')),
     };
   });
   check(
-    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 4 tagged links, fits inside the viewport with no horizontal overflow',
+    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 5 tagged links, fits inside the viewport with no horizontal overflow',
     mobileCard.visible &&
       mobileCard.lastInMain &&
       mobileCard.belowTabs &&
       mobileCard.activeTab.length > 0 &&
-      mobileCard.count === 4 &&
+      mobileCard.count === 5 &&
       mobileCard.allTagged &&
       mobileCard.left >= 0 &&
       mobileCard.right <= mobileCard.vw &&

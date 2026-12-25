@@ -18,7 +18,7 @@ export interface ExploreContent {
   lead: string;
   stats: Array<{ label: string; value: string; note: string }>;
   databaseTitle: string;
-  database: Array<{ kind: 'cases' | 'coolers' | 'cpus' | 'gpus'; label: string; desc: string }>;
+  database: Array<{ kind: 'cases' | 'coolers' | 'cpus' | 'gpus' | 'fans'; label: string; desc: string }>;
   insideTitle: string;
   inside: Array<{ label: string; text: string }>;
   methodNote: string;
@@ -34,9 +34,9 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
   en: {
     kicker: 'Free · no sign-up · runs entirely in your browser',
     title: 'About the PC Airflow & Thermal Simulator',
-    lead: 'Pick a case, CPU, cooler, GPU and fan layout, then watch the real-time 2D CFD heatmap and airflow particles react to every change. The simulator estimates CPU, GPU, RAM and case temperatures, checks physical clearance and ranks fan-layout fixes — all inside your browser.',
+    lead: 'Pick a case, CPU, cooler, GPU, case fan model and fan layout with the dropdown buttons floating on the case, then watch the real-time 2D CFD heatmap and airflow particles react to every change. The simulator estimates CPU, GPU, RAM and case temperatures, checks physical clearance and ranks fan-layout fixes — all inside your browser.',
     stats: [
-      { label: 'Hardware entries', value: '80', note: '20 cases · 20 coolers · 20 CPUs · 20 GPUs' },
+      { label: 'Hardware entries', value: '100', note: '20 cases · 20 coolers · 20 CPUs · 20 GPUs · 20 fans' },
       { label: 'CFD method', value: '2D LBM', note: 'D2Q9 flow + D2Q5 temperature field' },
       { label: 'Backends', value: 'WebGPU + CPU', note: 'automatic Web Worker fallback' },
       { label: 'Languages', value: '4 languages', note: 'English · 繁體中文 · 日本語 · 한국어 — every page and control' },
@@ -47,6 +47,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
       { kind: 'coolers', label: 'CPU coolers (10 air + 10 AIO)', desc: 'Height, radiator thickness, TDP rating, case compatibility and estimated CPU temperatures.' },
       { kind: 'cpus', label: 'CPUs (20)', desc: 'Socket, idle / gaming / stress power, Tj max and cooler pairing estimates.' },
       { kind: 'gpus', label: 'Graphics cards (20)', desc: 'Length, slots, power, flow-through ratio and which cases fit.' },
+      { kind: 'fans', label: 'Case fans (20)', desc: 'Airflow (CFM), static pressure, max RPM, noise, RGB and which cases have matching 120 / 140 mm slots.' },
     ],
     insideTitle: 'What is inside the simulator?',
     inside: [
@@ -95,16 +96,16 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     faqs: [
       { q: 'Are the temperatures real measurements?', a: 'No. CPU, GPU, RAM and case temperatures come from a zoned thermal model and a 2D CFD slice. They are meant for comparing layouts, not as lab measurements.' },
       { q: 'Does it cost anything or need an account?', a: 'It is completely free, with no sign-up and no backend. Everything runs locally in your browser, and every build can be shared as a URL.' },
-      { q: 'Which hardware is covered?', a: 'The database includes 20 cases, 20 CPU coolers (10 air + 10 all-in-one liquid), 20 CPUs and 20 graphics cards, each with specs and compatibility data.' },
+      { q: 'Which hardware is covered?', a: 'The database includes 20 cases, 20 CPU coolers (10 air + 10 all-in-one liquid), 20 CPUs, 20 graphics cards and 20 case fans, each with specs and compatibility data.' },
       { q: 'How does the 2D CFD work?', a: 'The flow field uses a D2Q9 Lattice-Boltzmann method with buoyancy-driven natural convection, and the temperature field uses D2Q5. It runs on WebGPU when available and falls back to a CPU Web Worker automatically.' },
     ],
   },
   'zh-HK': {
     kicker: '免費・免登記・全程喺瀏覽器運行',
     title: '關於呢個 PC 風道與溫度模擬器',
-    lead: '揀好機箱、CPU、散熱器、顯示卡同風扇配置，即時睇 2D CFD 熱力圖同氣流粒子點樣隨每個改動變化。模擬器會估算 CPU、GPU、RAM 同機箱平均溫度、檢查尺寸相容性，再按改善幅度排列風扇配置建議 —— 全部喺你部裝置嘅瀏覽器入面完成。',
+    lead: '用機箱圖上面嘅下拉按鈕揀好機箱、CPU、散熱器、顯示卡、機箱風扇型號同風扇配置，即時睇 2D CFD 熱力圖同氣流粒子點樣隨每個改動變化。模擬器會估算 CPU、GPU、RAM 同機箱平均溫度、檢查尺寸相容性，再按改善幅度排列風扇配置建議 —— 全部喺你部裝置嘅瀏覽器入面完成。',
     stats: [
-      { label: '硬件資料庫', value: '80', note: '20 機箱・20 散熱器・20 CPU・20 GPU' },
+      { label: '硬件資料庫', value: '100', note: '20 機箱・20 散熱器・20 CPU・20 GPU・20 風扇' },
       { label: 'CFD 方法', value: '2D LBM', note: 'D2Q9 流場＋D2Q5 溫度場' },
       { label: '運算後端', value: 'WebGPU + CPU', note: '自動後備 CPU Web Worker' },
       { label: '語言', value: '4 種語言', note: 'English・繁體中文・日本語・한국어，全站頁面與控制項' },
@@ -115,6 +116,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
       { kind: 'coolers', label: 'CPU 散熱器（10 風冷＋10 水冷）', desc: '高度、冷排厚度、TDP 評級、機箱相容性同 CPU 溫度估算。' },
       { kind: 'cpus', label: '處理器（20）', desc: '插座、待機／打機／滿載功耗、Tj 上限同散熱器配搭估算。' },
       { kind: 'gpus', label: '顯示卡（20）', desc: '長度、槽位、功耗、吹透比例同邊啲機箱裝得落。' },
+      { kind: 'fans', label: '機箱風扇（20）', desc: '風量（CFM）、靜壓、最高轉速、噪音、RGB，以及邊啲機箱有對應 120／140 mm 槽位。' },
     ],
     insideTitle: '模擬器入面有咩？',
     inside: [
@@ -163,7 +165,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     faqs: [
       { q: '溫度數字係真實測量嗎？', a: '唔係。CPU、GPU、RAM 同機箱溫度係由分區熱模型同 2D CFD 切片估算出嚟，適合用嚟比較唔同配置，唔應該當成實驗室數據。' },
       { q: '要唔要收費或者登記？', a: '完全免費、免登記、無後端。所有運算都喺你部裝置嘅瀏覽器入面完成，配置可以用網址分享。' },
-      { q: '支援咩硬件？', a: '內置 20 款機箱、20 款 CPU 散熱器（10 風冷＋10 一體式水冷）、20 款 CPU 同 20 款顯示卡，全部附規格同相容性資料。' },
+      { q: '支援咩硬件？', a: '內置 20 款機箱、20 款 CPU 散熱器（10 風冷＋10 一體式水冷）、20 款 CPU、20 款顯示卡同 20 款機箱風扇，全部附規格同相容性資料。' },
       { q: '2D CFD 係點運作？', a: '流場用 D2Q9 Lattice-Boltzmann 方法加浮力自然對流，溫度場用 D2Q5；優先用 WebGPU 運算，唔支援時自動轉用 CPU Web Worker。' },
     ],
   },
@@ -172,7 +174,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     title: 'PC エアフロー＆サーマルシミュレーターについて',
     lead: 'ケース、CPU、クーラー、GPU、ファンレイアウトを選ぶと、リアルタイム 2D CFD ヒートマップとエアフロー粒子が変更のたびに反応します。シミュレーターは CPU・GPU・RAM・ケース平均温度を推定し、物理的なクリアランスを確認し、ファンレイアウトの改善案を順位付けします — すべてブラウザ内で完結。',
     stats: [
-      { label: 'ハードウェア収録数', value: '80', note: 'ケース 20 · クーラー 20 · CPU 20 · GPU 20' },
+      { label: 'ハードウェア収録数', value: '100', note: 'ケース 20 · クーラー 20 · CPU 20 · GPU 20 · ファン 20' },
       { label: 'CFD 方式', value: '2D LBM', note: 'D2Q9 流れ + D2Q5 温度場' },
       { label: 'バックエンド', value: 'WebGPU + CPU', note: 'CPU Web Worker へ自動フォールバック' },
       { label: '対応言語', value: '4 言語', note: 'EN / 繁中 / 日本語 / 한국어（全ページ・全操作）' },
@@ -183,6 +185,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
       { kind: 'coolers', label: 'CPU クーラー（空冷 10 + 水冷 10）', desc: '高さ、ラジエーター厚、TDP 定格、ケース互換性、CPU 温度推定。' },
       { kind: 'cpus', label: 'CPU（20）', desc: 'ソケット、アイドル／ゲーミング／ストレス消費電力、Tj 上限、クーラー組み合わせ推定。' },
       { kind: 'gpus', label: 'グラフィックスカード（20）', desc: '長さ、スロット数、消費電力、フロースルー比率、取り付け可能なケース。' },
+      { kind: 'fans', label: 'ケースファン（20）', desc: '風量（CFM）、静圧、最高回転数、騒音、RGB、120／140 mm スロット対応ケース。' },
     ],
     insideTitle: 'シミュレーターの中身',
     inside: [
@@ -231,7 +234,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     faqs: [
       { q: '温度の数値は実際の測定値ですか？', a: 'いいえ。CPU、GPU、RAM、ケース温度はゾーン熱モデルと 2D CFD スライスによる推定値で、レイアウト比較のためのものであり、実験室測定ではありません。' },
       { q: '料金やアカウントは必要ですか？', a: '完全無料で、登録もバックエンドも不要です。すべてブラウザ内でローカルに動作し、ビルドは URL で共有できます。' },
-      { q: 'どのハードウェアに対応していますか？', a: '20 ケース、CPU クーラー 20 種（空冷 10 + 一体型水冷 10）、CPU 20、グラフィックスカード 20 を収録し、それぞれ仕様と互換性データを備えています。' },
+      { q: 'どのハードウェアに対応していますか？', a: '20 ケース、CPU クーラー 20 種（空冷 10 + 一体型水冷 10）、CPU 20、グラフィックスカード 20、ケースファン 20 を収録し、それぞれ仕様と互換性データを備えています。' },
       { q: '2D CFD はどのように動きますか？', a: '流れ場は浮力による自然対流を考慮した D2Q9 Lattice-Boltzmann 法、温度場は D2Q5 を使用します。WebGPU が利用可能ならそこで実行し、なければ CPU Web Worker に自動でフォールバックします。' },
     ],
   },
@@ -240,7 +243,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     title: 'PC 공기흐름·열 시뮬레이터 소개',
     lead: '케이스, CPU, 쿨러, GPU, 팬 레이아웃을 고르면 실시간 2D CFD 히트맵과 공기흐름 입자가 모든 변경에 반응하는 모습을 볼 수 있습니다. 시뮬레이터는 CPU·GPU·RAM·케이스 평균 온도를 추정하고 물리적 간격을 확인하며 팬 레이아웃 개선안을 순위로 제시합니다 — 모두 브라우저 안에서 실행됩니다.',
     stats: [
-      { label: '하드웨어 수록 수', value: '80', note: '케이스 20 · 쿨러 20 · CPU 20 · GPU 20' },
+      { label: '하드웨어 수록 수', value: '100', note: '케이스 20 · 쿨러 20 · CPU 20 · GPU 20 · 팬 20' },
       { label: 'CFD 방식', value: '2D LBM', note: 'D2Q9 유동 + D2Q5 온도장' },
       { label: '백엔드', value: 'WebGPU + CPU', note: 'CPU Web Worker 자동 폴백' },
       { label: '지원 언어', value: '4개 언어', note: 'EN / 繁中 / 日本語 / 한국어 (모든 페이지·조작)' },
@@ -251,6 +254,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
       { kind: 'coolers', label: 'CPU 쿨러 (공랭 10 + 수랭 10)', desc: '높이, 라디에이터 두께, TDP 등급, 케이스 호환성, CPU 온도 추정.' },
       { kind: 'cpus', label: 'CPU (20)', desc: '소켓, 아이들/게이밍/스트레스 전력, Tj 최대, 쿨러 조합 추정.' },
       { kind: 'gpus', label: '그래픽카드 (20)', desc: '길이, 슬롯, 전력, 플로스루 비율, 장착 가능한 케이스.' },
+      { kind: 'fans', label: '케이스 팬 (20)', desc: '풍량(CFM), 정압, 최고 RPM, 소음, RGB, 120／140 mm 슬롯 호환 케이스.' },
     ],
     insideTitle: '시뮬레이터 구성',
     inside: [
@@ -299,7 +303,7 @@ export const HOME_EXPLORE: Record<Locale, ExploreContent> = {
     faqs: [
       { q: '온도 수치는 실제 측정값인가요?', a: '아니요. CPU, GPU, RAM, 케이스 온도는 구역 열 모델과 2D CFD 슬라이스에서 나온 추정치이며 레이아웃 비교용으로, 실험실 측정값이 아닙니다.' },
       { q: '비용이나 계정이 필요한가요?', a: '완전 무료이며 가입과 백엔드가 없습니다. 모든 것이 브라우저에서 로컬로 실행되고 빌드는 URL로 공유할 수 있습니다.' },
-      { q: '어떤 하드웨어를 지원하나요?', a: '케이스 20종, CPU 쿨러 20종(공랭 10 + 일체형 수랭 10), CPU 20종, 그래픽카드 20종을 수록했으며 각각 사양과 호환성 데이터를 제공합니다.' },
+      { q: '어떤 하드웨어를 지원하나요?', a: '케이스 20종, CPU 쿨러 20종(공랭 10 + 일체형 수랭 10), CPU 20종, 그래픽카드 20종, 케이스 팬 20종을 수록했으며 각각 사양과 호환성 데이터를 제공합니다.' },
       { q: '2D CFD는 어떻게 작동하나요?', a: '유동장은 부력 자연대류를 포함한 D2Q9 Lattice-Boltzmann 방법을, 온도장은 D2Q5를 사용합니다. WebGPU가 있으면 활용하고 없으면 CPU Web Worker로 자동 폴백합니다.' },
     ],
   },

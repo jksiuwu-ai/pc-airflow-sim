@@ -204,6 +204,31 @@ export interface GpusFile {
 }
 
 // ---------------------------------------------------------------------------
+// fans.json (case fans — selectable for 120 / 140 mm case fan slots)
+// ---------------------------------------------------------------------------
+
+export interface FanModel {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  /** Frame size in mm (120 or 140). Only case fan slots of the same size use this fan's airflow. */
+  size_mm: number;
+  max_rpm: number;
+  /** Rated maximum airflow in CFM (used as the slot's rated CFM when this fan is selected). */
+  airflow_cfm: number;
+  static_pressure_mmh2o: number;
+  noise_dba: number;
+  connector: string;
+  rgb: boolean;
+}
+
+export interface FansFile {
+  schema_version: string;
+  fans: FanModel[];
+}
+
+// ---------------------------------------------------------------------------
 // Simulation state
 // ---------------------------------------------------------------------------
 
@@ -218,6 +243,8 @@ export interface SimConfig {
   cpuId: string;
   gpuId: string;
   coolerId: string;
+  /** Selected case fan model for same-size (120 / 140 mm) case fan slots; null = each case slot's default fan. */
+  fanModelId: string | null;
   /** Ambient temperature in °C, clamped to 15–35. */
   ambientC: number;
   load: LoadMode;
@@ -281,7 +308,7 @@ export interface FanCalc {
   rpm_pct: number;
   /** CFM_eff — see thermalCalc.ts */
   effective_cfm: number;
-  /** Per-fan rated CFM used in the formula (split radiator total for AIO slots). */
+  /** Per-fan rated CFM used in the formula (fan-model airflow for same-size case slots; split radiator total for AIO slots). */
   max_cfm: number;
   is_radiator: boolean;
   disabled: boolean;

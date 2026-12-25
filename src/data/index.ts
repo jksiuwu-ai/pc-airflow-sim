@@ -1,6 +1,7 @@
 import casesRaw from './cases.json';
 import coolersRaw from './coolers.json';
 import cpusRaw from './cpus.json';
+import fansRaw from './fans.json';
 import gpusRaw from './gpus.json';
 import type {
   AioCooler,
@@ -10,6 +11,8 @@ import type {
   CoolersFile,
   Cpu,
   CpusFile,
+  FanModel,
+  FansFile,
   Gpu,
   GpusFile,
   PcCase,
@@ -23,6 +26,7 @@ export const cases: PcCase[] = sortByName((casesRaw as unknown as CasesFile).cas
 export const coolers: Cooler[] = sortByName((coolersRaw as unknown as CoolersFile).coolers);
 export const cpus: Cpu[] = sortByName((cpusRaw as unknown as CpusFile).cpus);
 export const gpus: Gpu[] = sortByName((gpusRaw as unknown as GpusFile).gpus);
+export const fans: FanModel[] = sortByName((fansRaw as unknown as FansFile).fans);
 
 export const airCoolers: AirCooler[] = coolers.filter((c): c is AirCooler => c.type === 'air');
 export const aioCoolers: AioCooler[] = coolers.filter((c): c is AioCooler => c.type === 'aio');
@@ -32,6 +36,7 @@ export const schemaVersions = {
   coolers: (coolersRaw as unknown as CoolersFile).schema_version,
   cpus: (cpusRaw as unknown as CpusFile).schema_version,
   gpus: (gpusRaw as unknown as GpusFile).schema_version,
+  fans: (fansRaw as unknown as FansFile).schema_version,
 };
 
 export interface HardwareData {
@@ -39,14 +44,16 @@ export interface HardwareData {
   coolers: Cooler[];
   cpus: Cpu[];
   gpus: Gpu[];
+  fans: FanModel[];
 }
 
-export const hardwareData: HardwareData = { cases, coolers, cpus, gpus };
+export const hardwareData: HardwareData = { cases, coolers, cpus, gpus, fans };
 
 export const getCase = (id: string): PcCase | undefined => cases.find((c) => c.id === id);
 export const getCooler = (id: string): Cooler | undefined => coolers.find((c) => c.id === id);
 export const getCpu = (id: string): Cpu | undefined => cpus.find((c) => c.id === id);
 export const getGpu = (id: string): Gpu | undefined => gpus.find((c) => c.id === id);
+export const getFan = (id: string): FanModel | undefined => fans.find((f) => f.id === id);
 
 /**
  * Lightweight structural validation of the four data files.
@@ -59,6 +66,7 @@ export function validateHardwareData(data: HardwareData = hardwareData): string[
     ['coolers', data.coolers],
     ['cpus', data.cpus],
     ['gpus', data.gpus],
+    ['fans', data.fans],
   ];
   for (const [name, list] of expected) {
     if (!Array.isArray(list)) {
@@ -112,6 +120,13 @@ export function validateHardwareData(data: HardwareData = hardwareData): string[
     for (const mode of ['idle', 'gaming', 'stress'] as const) {
       if (typeof gpu.power_w?.[mode] !== 'number') issues.push(`gpu ${gpu.id}: missing power_w.${mode}`);
     }
+  }
+  for (const fan of data.fans) {
+    if (!(fan.size_mm === 120 || fan.size_mm === 140)) issues.push(`fan ${fan.id}: size_mm must be 120 or 140`);
+    if (!(fan.airflow_cfm > 0)) issues.push(`fan ${fan.id}: airflow_cfm must be > 0`);
+    if (!(fan.static_pressure_mmh2o > 0)) issues.push(`fan ${fan.id}: static_pressure_mmh2o must be > 0`);
+    if (!(fan.max_rpm > 0)) issues.push(`fan ${fan.id}: max_rpm must be > 0`);
+    if (!(fan.noise_dba >= 0)) issues.push(`fan ${fan.id}: noise_dba must be >= 0`);
   }
   return issues;
 }

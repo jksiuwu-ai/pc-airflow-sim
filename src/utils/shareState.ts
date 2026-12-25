@@ -6,8 +6,9 @@ import type { FanState, LoadMode, RadiatorZone, SimConfig } from '../types/hardw
  * URL hash state codec for shareable builds.
  *
  * Format (v1, URLSearchParams-compatible):
- *   #v=1&case=...&cpu=...&gpu=...&cooler=...&amb=24&load=gaming&glass=0
+ *   #v=1&case=...&cpu=...&gpu=...&cooler=...&fan=<fanModelId>&amb=24&load=gaming&glass=0
  *    &dir=r2l|r2l &aio=<zone>.<x|i>.<rpm>&fans=<slot>:<n|i|e><rpm>,...
+ *   `fan` is omitted when the case-default fan profile is active.
  */
 
 const FAN_STATE_TO_CODE: Record<FanState, string> = { none: 'n', intake: 'i', exhaust: 'e' };
@@ -22,6 +23,7 @@ export function encodeShareHash(config: SimConfig): string {
   params.set('cpu', config.cpuId);
   params.set('gpu', config.gpuId);
   params.set('cooler', config.coolerId);
+  if (config.fanModelId) params.set('fan', config.fanModelId);
   params.set('amb', String(config.ambientC));
   params.set('load', config.load);
   params.set('glass', config.topGlass ? '1' : '0');
@@ -70,6 +72,7 @@ export function decodeShareHash(hash: string, data: HardwareData): SimConfig | n
       cpuId: params.get('cpu') ?? base.cpuId,
       gpuId: params.get('gpu') ?? base.gpuId,
       coolerId: params.get('cooler') ?? base.coolerId,
+      fanModelId: params.get('fan'),
       ambientC: num('amb') ?? base.ambientC,
       load: loadParam && VALID_LOADS.includes(loadParam) ? loadParam : base.load,
       topGlass: params.get('glass') === '1',

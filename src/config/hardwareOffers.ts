@@ -13,7 +13,7 @@
  * Links are purely informational: they never change thermal numbers, diagnostics or advisor rankings.
  */
 
-export type HardwareOfferCategory = 'case' | 'cooler' | 'cpu' | 'gpu';
+export type HardwareOfferCategory = 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan';
 
 export const AMAZON_MARKETPLACE = 'www.amazon.com';
 /** Amazon Associates tracking ID (public). Empty string = selected-parts purchase card disabled. */
@@ -117,6 +117,20 @@ export const HARDWARE_OFFERS: Record<HardwareOfferCategory, Record<string, Hardw
     intel_arc_b580: { asin: 'B0DW9GXBGD' },
     // Tagged search fallback: intel_arc_a770 (16GB model not listed; only an 8GB variant is on amazon.com).
   },
+  // Case fans — exact single-fan listing on amazon.com where verified via Amazon search; otherwise tagged search.
+  fan: {
+    noctua_nf_a12x25_pwm: { asin: 'B07C5VG64V' },
+    noctua_nf_p12_redux_1700_pwm: { asin: 'B07CG2PGY6' },
+    lian_li_uni_fan_sl_inf_120: { asin: 'B0B4SJ9S8B' },
+    corsair_af120_elite: { asin: 'B09XR9LF5N' },
+    thermalright_tl_c12c_s: { asin: 'B0BRPMTPBK' },
+    nzxt_f120_rgb_duo: { asin: 'B0BS1WQSR5' },
+    // Tagged search fallback (no exact single-fan listing found on amazon.com): arctic_p12_pwm_pst,
+    // arctic_p12_max, lian_li_uni_fan_tl_120, corsair_ql120, phanteks_d30_120,
+    // bequiet_silent_wings_4_120, bequiet_light_wings_120, coolermaster_mf120_halo,
+    // noctua_nf_a14_pwm, arctic_p14_pwm_pst, lian_li_uni_fan_tl_140, bequiet_silent_wings_4_140,
+    // phanteks_m25_140_gen2, thermaltake_swafan_ex14.
+  },
 };
 
 export interface SelectedPartOffer {
@@ -194,7 +208,7 @@ export function buildSelectedPartOffer(
   };
 }
 
-/** Build the four offers for the currently selected build (case, cooler, CPU, GPU) in display order. */
+/** Build the offers for the currently selected build (case, cooler, CPU, GPU, fan) in display order. */
 export function buildSelectedBuildOffers(
   parts: Array<{ category: HardwareOfferCategory; id: string; name: string }>,
   options: OfferBuildOptions = {},

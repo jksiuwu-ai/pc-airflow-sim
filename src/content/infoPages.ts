@@ -41,7 +41,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: "What's inside",
           bullets: [
-            '80 hardware entries: 20 cases, 20 CPU coolers (10 air + 10 AIO), 20 CPUs and 20 GPUs, sorted A → Z.',
+            '100 hardware entries: 20 cases, 20 CPU coolers (10 air + 10 AIO), 20 CPUs, 20 GPUs and 20 case fans, sorted A → Z.',
             '2D CFD solver: D2Q9 Lattice-Boltzmann flow with Boussinesq buoyancy and a D2Q5 temperature field. WebGPU compute is used when available, with an automatic CPU Web Worker fallback and a heuristic field as the final fallback.',
             '4-zone thermal model with pressure state, airflow derating, heat-retention ratio, dust-ingress index and RAM estimate.',
             'Fan-layout advisor: up to 6 one-click suggestions scored by CPU / GPU / RAM / case temperature, dust and RPM.',
@@ -52,7 +52,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: 'How to use it',
           bullets: [
-            'Choose your case, CPU, cooler and GPU on the left; incompatible mounts and tight clearances are flagged automatically.',
+            'Choose your case, CPU, cooler, GPU and case fan model with the dropdown buttons floating on the case diagram (case / cooler / CPU / GPU / fan); incompatible mounts and tight clearances are flagged automatically.',
             'Click a fan slot on the canvas (or a fan chip below it) to cycle no fan → intake → exhaust. Select a fan to fine-tune its RPM on the slider.',
             'Click an air-cooler tower to flip its airflow direction.',
             'Watch the 2D CFD heatmap, vector arrows and particles react to every change. Use the toolbar to toggle the heatmap or vectors.',
@@ -88,7 +88,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: '入面有咩功能',
           bullets: [
-            '80 款硬件資料：20 個機箱、20 款 CPU 散熱器（10 風冷 + 10 一體式水冷）、20 款 CPU、20 款 GPU，全部按名稱 A → Z 排序。',
+            '100 款硬件資料：20 個機箱、20 款 CPU 散熱器（10 風冷 + 10 一體式水冷）、20 款 CPU、20 款 GPU、20 款機箱風扇，全部按名稱 A → Z 排序。',
             '2D CFD 求解器：D2Q9 Lattice-Boltzmann 流場（含 Boussinesq 浮力）＋ D2Q5 溫度場。支援 WebGPU 運算時會優先使用，否則自動改用 CPU Web Worker，最後以 heuristic 場作後備。',
             '四區熱力模型：氣壓狀態、氣流折減、熱滯留率、入塵指數與 RAM 溫度估算。',
             '風扇配置顧問：最多 6 個一鍵套用建議，按 CPU／GPU／RAM／機箱溫度、入塵量同轉速評分排序。',
@@ -99,7 +99,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: '點樣用',
           bullets: [
-            '在左邊揀機箱、CPU、散熱器同顯示卡；安裝位唔相容或空間緊湊會自動標示。',
+            '用機箱圖上面嘅下拉按鈕（機箱／散熱器／CPU／GPU／風扇）揀硬件；安裝位唔相容或空間緊湊會自動標示。',
             '在畫布上點擊風扇槽位（或下面嘅風扇晶片），可循環切換：無風扇 → 入風 → 出風。選取風扇後可用滑桿微調轉速。',
             '點擊風冷塔可以即時反轉吹風方向。',
             '觀察 2D CFD 熱力圖、氣流箭咀同粒子嘅變化，並用畫布下方工具列開關熱力圖或氣流向量。',

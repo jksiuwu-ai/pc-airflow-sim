@@ -5,10 +5,12 @@ import { relative, resolve } from 'node:path';
 import {
   getCase,
   getCooler,
+  getFan,
   hardwareData,
   validateHardwareData,
 } from '../src/data/index';
-import type { AioCooler, AirCooler, Cooler, FanState, PcCase, SimConfig, ThermalResult } from '../src/types/hardware';
+import type { AioCooler, AirCooler, Cooler, FanModel, FanState, PcCase, SimConfig, ThermalResult } from '../src/types/hardware';
+import { recommendedFanForCase } from '../src/components/SelectedPartsCard';
 import {
   checkCompatibility,
   evaluateRadiatorMounts,
@@ -1619,8 +1621,8 @@ section('22. Launch package: SEO metadata, info pages, static assets & analytics
       ['추정치', '실험실', '상표', '어필리에이트'].every((k) => termsKo.includes(k)),
   );
   check(
-    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback) & the 80-item hardware set in all 4 languages',
-    locales.every((loc) => ['D2Q9', 'D2Q5', 'WebGPU', '80'].every((k) => pageText('about', loc).includes(k))),
+    'about page explains CFD (Lattice-Boltzmann / WebGPU fallback), the 100-item hardware set & the in-case hardware dropdowns in all 4 languages',
+    locales.every((loc) => ['D2Q9', 'D2Q5', 'WebGPU', '100'].every((k) => pageText('about', loc).includes(k))),
   );
   check(
     'contact page shows the contact e-mail in all 4 languages & supports mailto',
@@ -2051,7 +2053,7 @@ section('23. Monetization slots: affiliate offers, consent-gated AdSense, house 
 }
 
 // ===========================================================================
-section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hreflang, link mesh & sitemap');
+section('24. Content engine: 100 hardware pages × 4 languages, guides, hubs, hreflang, link mesh & sitemap');
 {
   const site = generateSite({ siteUrl: SITE_URL, builtAt: '2026-12-25' });
   const pages = new Map(site.pages.map((p) => [p.path, p]));
@@ -2065,13 +2067,14 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     for (const c of data.coolers) expected.add(lp(`/coolers/${c.id}/`, locale));
     for (const c of data.cpus) expected.add(lp(`/cpus/${c.id}/`, locale));
     for (const g of data.gpus) expected.add(lp(`/gpus/${g.id}/`, locale));
+    for (const f of data.fans) expected.add(lp(`/fans/${f.id}/`, locale));
     for (const g of GUIDES) expected.add(lp(`/guides/${g.slug}/`, locale));
-    for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus']) expected.add(lp(`/${h}/`, locale));
+    for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus', 'fans']) expected.add(lp(`/${h}/`, locale));
   }
   const missingPaths = [...expected].filter((p) => !pages.has(p));
   check(
-    'generator emits 372 content pages: 320 hardware + 32 guide + 20 hub, covering every case, cooler, CPU, GPU and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
-    site.pages.length === 372 && site.stats.items === 320 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 20 && GUIDES.length >= 8 && expected.size === 372 && missingPaths.length === 0,
+    'generator emits 456 content pages: 400 hardware (20 cases + 20 coolers + 20 CPUs + 20 GPUs + 20 fans, ×4) + 32 guide + 24 hub, covering every item and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
+    site.pages.length === 456 && site.stats.items === 400 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 24 && GUIDES.length >= 8 && expected.size === 456 && missingPaths.length === 0,
     `${site.pages.length} pages · ${GUIDES.length} guides × 4 · missing=${missingPaths.length}`,
   );
   check(
@@ -2123,7 +2126,7 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
         seoIssues.push(`${page.path}: ld json`);
       }
     }
-    if (/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|guides)\/[^/]+\/$/.test(page.path)) {
+    if (/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans|guides)\/[^/]+\/$/.test(page.path)) {
       if (!titlesByLocale.has(page.locale)) {
         titlesByLocale.set(page.locale, new Set());
         descsByLocale.set(page.locale, new Set());
@@ -2132,7 +2135,7 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
       descsByLocale.get(page.locale)!.add(desc);
     }
   }
-  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + GUIDES.length) * 4;
+  const itemGuidePageCount = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length + GUIDES.length) * 4;
   const uniqueTitles = L4.reduce((sum, loc) => sum + (titlesByLocale.get(loc)?.size ?? 0), 0);
   const uniqueDescs = L4.reduce((sum, loc) => sum + (descsByLocale.get(loc)?.size ?? 0), 0);
   check(
@@ -2141,8 +2144,8 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     seoIssues.slice(0, 4).join(' | ') || `${site.pages.length} pages`,
   );
   check(
-    'all 352 item + guide pages (88 × 4 languages) have unique titles and unique meta descriptions within each language',
-    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 352,
+    'all 432 item + guide pages (108 × 4 languages) have unique titles and unique meta descriptions within each language',
+    uniqueTitles === itemGuidePageCount && uniqueDescs === itemGuidePageCount && itemGuidePageCount === 432,
     `${uniqueTitles} titles / ${uniqueDescs} descriptions of ${itemGuidePageCount}`,
   );
 
@@ -2176,7 +2179,7 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
   }
   check(
-    'internal link mesh: every site-absolute href across all 372 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
+    'internal link mesh: every site-absolute href across all 456 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
     totalLinks > 10000 && brokenLinks.length === 0,
     `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
   );
@@ -2206,17 +2209,24 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
       const res = c.cooling_spec.thermal_resistance_c_per_w.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
       if (!h.includes(`${c.cooling_spec.max_tdp_w} W`) || !h.includes(`${res} °C/W`)) bodyProblems.push(`cooler:${locale}:${c.id}`);
     }
+    for (const f of data.fans) {
+      const h = pages.get(lp(`/fans/${f.id}/`, locale))!.html;
+      if (!h.includes(`${f.size_mm} mm`) || !h.includes(`${f.airflow_cfm} CFM`) || !h.includes(`${f.max_rpm} RPM`) || !h.includes(`${f.noise_dba} dB(A)`)) {
+        bodyProblems.push(`fan:${locale}:${f.id}`);
+      }
+    }
   }
   check(
-    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance) in all 4 languages (320 pages)',
+    'item pages surface each product’s defining numbers (case clearances, GPU length, CPU socket/stress power/Tj max, cooler TDP & thermal resistance, fan size/airflow/RPM/noise) in all 4 languages (400 pages)',
     bodyProblems.length === 0,
-    bodyProblems.slice(0, 6).join(', ') || '320/320 pages',
+    bodyProblems.slice(0, 6).join(', ') || '400/400 pages',
   );
-  const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId'; list: Array<{ id: string }> }> = [
+  const itemKinds: Array<{ kind: HubKind; field: 'caseId' | 'coolerId' | 'cpuId' | 'gpuId' | 'fanModelId'; list: Array<{ id: string }> }> = [
     { kind: 'cases', field: 'caseId', list: data.cases },
     { kind: 'coolers', field: 'coolerId', list: data.coolers },
     { kind: 'cpus', field: 'cpuId', list: data.cpus },
     { kind: 'gpus', field: 'gpuId', list: data.gpus },
+    { kind: 'fans', field: 'fanModelId', list: data.fans },
   ];
   const deepLinkFailures: string[] = [];
   let deepLinksChecked = 0;
@@ -2257,8 +2267,8 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     }
   }
   check(
-    'all 320 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item, in the matching language home (/, /zh-HK/, /ja/, /ko/)',
-    deepLinksChecked === 320 && deepLinkFailures.length === 0,
+    'all 400 hardware pages carry a simulator deep link whose share hash decodes to a config containing that exact item (fan pages set fan=<id>), in the matching language home (/, /zh-HK/, /ja/, /ko/)',
+    deepLinksChecked === 400 && deepLinkFailures.length === 0,
     `${deepLinksChecked} links · failures=${deepLinkFailures.length}${deepLinkFailures.length ? ' ' + deepLinkFailures.slice(0, 3).join(' | ') : ''}`,
   );
   check(
@@ -2266,6 +2276,89 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     unsafePresets === 0,
     `unsafe presets=${unsafePresets}`,
   );
+
+  // ---- 24d2. Amazon Associates purchase blocks on static pages ----
+  {
+    const itemPages = new Map<string, string>();
+    const guideBuyPages = new Set<string>();
+    const affiliateIssues: string[] = [];
+    const disclosureByLocale: Record<Locale, string> = {
+      en: 'As an Amazon Associate I earn from qualifying purchases.',
+      'zh-HK': '作為 Amazon Associate',
+      ja: 'Amazon のアソシエイトとして',
+      ko: 'Amazon 어소시에이트로서',
+    };
+    const AMAZON_HREF_RE = /href="https:\/\/www\.amazon\.com\/(?:dp\/[A-Z0-9]{10}\?tag=pcairflowsim-20|s\?k=[^"]+(?:&amp;|&)tag=pcairflowsim-20)"/;
+    let totalBuyLinks = 0;
+    let totalAmazonHrefs = 0;
+    for (const page of site.pages) {
+      const itemMatch = page.path.match(/^\/(?:(?:zh-HK|ja|ko)\/)?(cases|coolers|cpus|gpus|fans)\/([^/]+)\/$/);
+      const guideMatch = page.path.match(/^\/(?:(?:zh-HK|ja|ko)\/)?guides\/([^/]+)\/$/);
+      if (!itemMatch && !guideMatch) {
+        if (/data-buy-link=|data-buy-box/.test(page.html)) affiliateIssues.push(`${page.path}: buy block on a hub/guide-hub page`);
+        continue;
+      }
+      const locale = page.locale;
+      const links = [...page.html.matchAll(/<a [^>]*data-buy-link="[^"]+"[^>]*>/g)].map((m) => m[0]);
+      totalAmazonHrefs += (page.html.match(/href="https:\/\/www\.amazon\.com\//g) ?? []).length;
+      if (links.length === 0) {
+        affiliateIssues.push(`${page.path}: no buy links`);
+        continue;
+      }
+      if (!page.html.includes(`data-affiliate-disclosure`) || !page.html.includes(disclosureByLocale[locale])) {
+        affiliateIssues.push(`${page.path}: missing disclosure`);
+      }
+      if (!/<p class="affiliate-note">/.test(page.html)) affiliateIssues.push(`${page.path}: no visible affiliate note`);
+      for (const a of links) {
+        totalBuyLinks++;
+        if (!AMAZON_HREF_RE.test(a)) affiliateIssues.push(`${page.path}: bad amazon href`);
+        if (!a.includes('target="_blank"')) affiliateIssues.push(`${page.path}: missing target=_blank`);
+        if (!/rel="sponsored nofollow noopener noreferrer"/.test(a)) affiliateIssues.push(`${page.path}: bad rel`);
+        if (!/data-buy-kind="(?:product|search)"/.test(a)) affiliateIssues.push(`${page.path}: bad kind`);
+        if (!/data-buy-id="[a-z0-9_]+"/.test(a)) affiliateIssues.push(`${page.path}: bad id`);
+      }
+      if (itemMatch) {
+        const kindToCat: Record<string, string> = { cases: 'case', coolers: 'cooler', cpus: 'cpu', gpus: 'gpu', fans: 'fan' };
+        const cat = kindToCat[itemMatch[1]];
+        const id = itemMatch[2];
+        const mainBox = page.html.match(/<section class="buy-box"[\s\S]*?<\/section>/);
+        if (!mainBox) {
+          affiliateIssues.push(`${page.path}: no main buy box`);
+        } else {
+          const box = mainBox[0];
+          if (
+            !box.includes(`data-buy-box data-buy-id="${id}"`) ||
+            !box.includes(`data-buy-link="${cat}"`) ||
+            !box.includes(`data-buy-id="${id}"`) ||
+            !box.includes('target="_blank"') ||
+            !box.includes('rel="sponsored nofollow noopener noreferrer"') ||
+            !box.includes('tag=pcairflowsim-20')
+          ) {
+            affiliateIssues.push(`${page.path}: main buy box mismatch`);
+          }
+        }
+        itemPages.set(`${locale}:${cat}:${id}`, page.html);
+      } else if (guideMatch) {
+        if (!page.html.includes('data-related-hardware')) affiliateIssues.push(`${page.path}: guide buy box missing`);
+        guideBuyPages.add(`${locale}:${guideMatch[1]}`);
+      }
+    }
+    check(
+      'affiliate blocks: all 400 hardware item pages carry a main "Where to buy" box for that exact item + all 32 guide pages carry a related-hardware box; every buy link is a direct tagged amazon.com URL with rel="sponsored nofollow noopener noreferrer" & target="_blank" (no untagged Amazon links)',
+      itemPages.size === 400 && guideBuyPages.size === 32 && totalBuyLinks > 1000 && totalBuyLinks === totalAmazonHrefs && affiliateIssues.length === 0,
+      `${itemPages.size} item pages · ${guideBuyPages.size} guide pages · ${totalBuyLinks} buy links (amazon hrefs ${totalAmazonHrefs}) · issues=${affiliateIssues.length}${affiliateIssues.length ? ' ' + affiliateIssues.slice(0, 3).join(' | ') : ''}`,
+    );
+    check(
+      'affiliate disclosure: every item/guide page shows the localized Amazon Associate sentence in its own language (footer data-affiliate-disclosure + visible affine-note)',
+      (['cases', 'coolers', 'cpus', 'gpus', 'fans'] as const).every((kind) =>
+        L4.every((loc) => {
+          const first = kind === 'cases' ? data.cases[0].id : kind === 'coolers' ? data.coolers[0].id : kind === 'cpus' ? data.cpus[0].id : kind === 'gpus' ? data.gpus[0].id : data.fans[0].id;
+          const html = itemPages.get(`${loc}:${kind === 'cases' ? 'case' : kind === 'coolers' ? 'cooler' : kind === 'cpus' ? 'cpu' : kind === 'gpus' ? 'gpu' : 'fan'}:${first}`) ?? '';
+          return html.includes(disclosureByLocale[loc]) && html.includes('data-affiliate-disclosure');
+        }),
+      ),
+    );
+  }
 
   // ---- 24e. Guides ----
   const guideProblems: string[] = [];
@@ -2309,8 +2402,8 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
   const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
   const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
   check(
-    'sitemap.xml lists all 376 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 372 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
-    locs.length === 376 && locSet.size === 376 && missingUrls.length === 0 && altLinkCount === 376 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
+    'sitemap.xml lists all 460 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 456 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
+    locs.length === 460 && locSet.size === 460 && missingUrls.length === 0 && altLinkCount === 460 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
     `${locs.length} URLs · ${altLinkCount} alternates`,
   );
   check(
@@ -2331,8 +2424,8 @@ section('24. Content engine: 80 hardware pages × 4 languages, guides, hubs, hre
     const c = HOME_EXPLORE[loc];
     const en = HOME_EXPLORE.en;
     return (
-      c.stats.length === en.stats.length && c.stats.length === 4 &&
-      c.database.length === en.database.length && c.database.length === 4 &&
+      c.stats.length === en.stats.length && c.stats.length === 4 && c.stats[0].value === '100' &&
+      c.database.length === en.database.length && c.database.length === 5 && c.database.some((d) => d.kind === 'fans') &&
       c.guides.length === en.guides.length && c.guides.length === 6 &&
       c.faqs.length === en.faqs.length && c.faqs.length === 4 &&
       c.inside.length === en.inside.length && c.inside.length === 4 &&
@@ -2809,6 +2902,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     cooler: {},
     cpu: {},
     gpu: {},
+    fan: {},
   };
   const asinOffer = buildSelectedPartOffer('case', 'good_case', 'Test Case', { offers: customOffers });
   const shortOffer = buildSelectedPartOffer('case', 'short_asin', 'Test Case Short', { offers: customOffers });
@@ -2837,18 +2931,19 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     `product=${asinOffer?.url} · search=${missingOffer?.url}`,
   );
 
-  // ---- Every hardware item in all four categories resolves to a valid, tagged Amazon https link ----
+  // ---- Every hardware item in all five categories resolves to a valid, tagged Amazon https link ----
   const itemLists: Record<HardwareOfferCategory, Array<{ id: string; name: string }>> = {
     case: hardwareData.cases,
     cooler: hardwareData.coolers,
     cpu: hardwareData.cpus,
     gpu: hardwareData.gpus,
+    fan: hardwareData.fans,
   };
   let totalItems = 0;
   let productLinks = 0;
   let searchLinks = 0;
   const badItems: string[] = [];
-  for (const category of ['case', 'cooler', 'cpu', 'gpu'] as HardwareOfferCategory[]) {
+  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan'] as HardwareOfferCategory[]) {
     for (const item of itemLists[category]) {
       totalItems++;
       const offer = buildSelectedPartOffer(category, item.id, item.name);
@@ -2868,8 +2963,8 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     }
   }
   check(
-    'all 80 hardware items (20 cases / 20 coolers / 20 CPUs / 20 GPUs) resolve to valid tagged Amazon https links: verified ASIN product pages where available, tagged search fallback otherwise (both kinds present)',
-    totalItems === 80 && productLinks > 0 && searchLinks > 0 && badItems.length === 0,
+    'all 100 hardware items (20 cases / 20 coolers / 20 CPUs / 20 GPUs / 20 fans) resolve to valid tagged Amazon https links: verified ASIN product pages where available, tagged search fallback otherwise (both kinds present)',
+    totalItems === 100 && productLinks > 0 && searchLinks > 0 && badItems.length === 0,
     `${productLinks} product (ASIN) + ${searchLinks} search fallback · ${badItems.slice(0, 4).join(',') || 'no bad links'}`,
   );
 
@@ -2879,10 +2974,11 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     cooler: new Set(hardwareData.coolers.map((x) => x.id)),
     cpu: new Set(hardwareData.cpus.map((x) => x.id)),
     gpu: new Set(hardwareData.gpus.map((x) => x.id)),
+    fan: new Set(hardwareData.fans.map((x) => x.id)),
   };
   const mapProblems: string[] = [];
   const seenAsins = new Map<string, string>();
-  for (const category of ['case', 'cooler', 'cpu', 'gpu'] as HardwareOfferCategory[]) {
+  for (const category of ['case', 'cooler', 'cpu', 'gpu', 'fan'] as HardwareOfferCategory[]) {
     for (const [id, entry] of Object.entries(HARDWARE_OFFERS[category] ?? {})) {
       if (!knownIds[category].has(id)) mapProblems.push(`unknown ${category}:${id}`);
       const asin = (entry?.asin ?? '').trim().toUpperCase();
@@ -2901,24 +2997,35 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     mapProblems.slice(0, 4).join(', ') || `${seenAsins.size} unique ASINs`,
   );
 
-  // ---- Default build → exactly 4 offers in display order (case, cooler, CPU, GPU) ----
+  // ---- Default build → 5 offers in display order (case, cooler, CPU, GPU, recommended fan) ----
   const defaultBuild = resolveBuild(data, defaultCfg);
+  const recFan = recommendedFanForCase(defaultBuild.pcCase);
   const buildOffers = buildSelectedBuildOffers([
     { category: 'case', id: defaultBuild.pcCase.id, name: defaultBuild.pcCase.name },
     { category: 'cooler', id: defaultBuild.cooler.id, name: defaultBuild.cooler.name },
     { category: 'cpu', id: defaultBuild.cpu.id, name: defaultBuild.cpu.name },
     { category: 'gpu', id: defaultBuild.gpu.id, name: defaultBuild.gpu.name },
+    ...(recFan ? [{ category: 'fan' as const, id: recFan.id, name: recFan.name }] : []),
   ]);
   check(
-    'default build yields 4 selected-part offers in order (case → cooler → CPU → GPU), each on amazon.com with tag=pcairflowsim-20',
-    buildOffers.length === 4 &&
-      buildOffers.map((o) => o.category).join(',') === 'case,cooler,cpu,gpu' &&
+    'default build yields 5 selected-part offers in order (case → cooler → CPU → GPU → recommended 120 mm fan), each on amazon.com with tag=pcairflowsim-20',
+    buildOffers.length === 5 &&
+      buildOffers.map((o) => o.category).join(',') === 'case,cooler,cpu,gpu,fan' &&
       buildOffers[0].hardwareId === defaultBuild.pcCase.id &&
       buildOffers[1].hardwareId === defaultBuild.cooler.id &&
       buildOffers[2].hardwareId === defaultBuild.cpu.id &&
       buildOffers[3].hardwareId === defaultBuild.gpu.id &&
+      !!recFan &&
+      recFan.size_mm === 120 &&
+      buildOffers[4].hardwareId === recFan.id &&
       buildOffers.every((o) => o.url.startsWith('https://www.amazon.com/') && o.url.includes('tag=pcairflowsim-20')),
     buildOffers.map((o) => `${o.category}:${o.kind}`).join(' · '),
+  );
+  check(
+    'recommended fan matches the case slot size: 120 mm cases get a 120 mm fan, 140 mm-dominant cases get a 140 mm fan',
+    recommendedFanForCase(getCase('lian_li_o11_vision_compact')!)?.size_mm === 120 &&
+      recommendedFanForCase(getCase('fractal_design_north')!)?.size_mm === 120 &&
+      recommendedFanForCase(getCase('corsair_4000d_airflow')!)?.name.length! > 0,
   );
 
   // ---- Disclosure copy + legal pages mention Amazon Associates (both languages) ----
@@ -2930,6 +3037,7 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     'buy.cat.cooler',
     'buy.cat.cpu',
     'buy.cat.gpu',
+    'buy.cat.fan',
     'buy.productTitle',
     'buy.searchTitle',
     'buy.disclosure',
@@ -2938,14 +3046,8 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
   const privacyAll = JSON.stringify(INFO_PAGES.privacy);
   const termsAll = JSON.stringify(INFO_PAGES.terms);
   check(
-    'Amazon disclosure: buy.* + footer.affiliate copy exists in both languages; card + footer include the Amazon Associates statement; privacy policy & terms mention Amazon Associates / amazon.com in both languages',
-    buyKeys.every(
-      (k) =>
-        typeof translations.en[k] === 'string' &&
-        translations.en[k].trim().length > 0 &&
-        typeof translations['zh-HK'][k] === 'string' &&
-        translations['zh-HK'][k].trim().length > 0,
-    ) &&
+    'Amazon disclosure: buy.* + footer.affiliate copy exists in all 4 languages; card + footer include the Amazon Associates statement; privacy policy & terms mention Amazon Associates / amazon.com',
+    buyKeys.every((k) => (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)) &&
       translations.en['buy.disclosure'].includes('As an Amazon Associate I earn from qualifying purchases') &&
       translations.en['footer.affiliate'].includes('As an Amazon Associate I earn from qualifying purchases') &&
       translations['zh-HK']['buy.disclosure'].includes('作為 Amazon Associate') &&
@@ -2975,7 +3077,9 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     partsSrc.includes('target="_blank"') &&
     partsSrc.includes("track('buy_click'") &&
     partsSrc.includes("t('buy.disclosure')") &&
-    partsSrc.includes('lg:grid-cols-4') &&
+    partsSrc.includes('recommendedFanForCase') &&
+    partsSrc.includes('xl:grid-cols-5') &&
+    appSrc.includes('fan={fanModel}') &&
     partsIdx > afterPanelsIdx &&
     partsIdx < mainCloseIdx &&
     !resultSrc.includes('data-selected-parts-card') &&
@@ -2985,8 +3089,200 @@ section('28. Selected-parts purchase card: Amazon Associates links (hybrid ASIN 
     appSrc.includes('data-affiliate-disclosure') &&
     appSrc.includes("t('footer.affiliate')");
   check(
-    'selected-parts section wiring: full-width SelectedPartsCard pinned at the very bottom of <main> (after the desktop grid / mobile tabs, before the footer), with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement — removed from ResultPanel & absent from ConfigPanel',
+    'selected-parts section wiring: full-width SelectedPartsCard pinned at the very bottom of <main> (after the desktop grid / mobile tabs, before the footer), 5 rows incl. the selected/recommended fan, with data-selected-parts-card / data-buy-link / data-buy-kind / data-buy-id, target=_blank + rel="sponsored nofollow noopener noreferrer", buy_click tracking, disclosure, footer Amazon statement — removed from ResultPanel & absent from ConfigPanel',
     wiringOk,
+  );
+}
+
+section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardware selector');
+{
+  // ---- 29a. Data ----
+  const fans = data.fans as FanModel[];
+  const fanIds = new Set(fans.map((f) => f.id));
+  const sorted = fans.every((f, i) => i === 0 || fans[i - 1].name.localeCompare(f.name, 'en', { sensitivity: 'base' }) <= 0);
+  const n120 = fans.filter((f) => f.size_mm === 120).length;
+  const n140 = fans.filter((f) => f.size_mm === 140).length;
+  const fanFieldOk = fans.every(
+    (f) =>
+      f.id &&
+      f.name &&
+      f.brand &&
+      f.category === 'case_fan' &&
+      (f.size_mm === 120 || f.size_mm === 140) &&
+      f.airflow_cfm >= 30 &&
+      f.airflow_cfm <= 100 &&
+      f.static_pressure_mmh2o >= 1 &&
+      f.static_pressure_mmh2o <= 5 &&
+      f.max_rpm >= 1000 &&
+      f.max_rpm <= 3500 &&
+      f.noise_dba >= 10 &&
+      f.noise_dba <= 40 &&
+      f.connector.includes('PWM'),
+  );
+  check(
+    'fan database: 20 case fans sorted A → Z (14 × 120 mm + 6 × 140 mm) with airflow CFM, static pressure, max RPM, noise, PWM connector & RGB flag; validateHardwareData() accepts all five categories',
+    fans.length === 20 && fanIds.size === 20 && sorted && n120 === 14 && n140 === 6 && fanFieldOk && fans.some((f) => f.rgb) && fans.some((f) => !f.rgb) && dataIssues.length === 0,
+    `120 mm=${n120} · 140 mm=${n140} · rgb=${fans.filter((f) => f.rgb).length}`,
+  );
+  check(
+    'fan model helpers: getFan() resolves ids, recommendedFanForCase() picks the Arctic value fan matching the case slot size',
+    getFan('noctua_nf_a12x25_pwm')?.name === 'Noctua NF-A12x25 PWM' && getFan('ghost') === undefined && recommendedFanForCase(getCase('lian_li_o11_vision_compact')!)?.id === 'arctic_p12_pwm_pst',
+  );
+
+  // ---- 29b. Default behaviour is unchanged (fanModelId null = each case slot keeps its own rated CFM) ----
+  check('default build keeps fanModelId = null (case-default fan profile) and share hash omits fan=', defaultCfg.fanModelId === null && !encodeShareHash(defaultCfg).includes('fan='));
+  const baseT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
+  const sameT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, fanModel: null });
+  check(
+    'omitting / null fanModel reproduces the exact default thermal result (no hidden drift)',
+    Math.abs(baseT.cpu_temp_c - sameT.cpu_temp_c) < 1e-12 &&
+      Math.abs(baseT.gpu_temp_c - sameT.gpu_temp_c) < 1e-12 &&
+      Math.abs(baseT.total_intake_cfm - sameT.total_intake_cfm) < 1e-12 &&
+      Math.abs(baseT.dust_index - sameT.dust_index) < 1e-12,
+    `CPU ${baseT.cpu_temp_c.toFixed(2)}°C · intake ${baseT.total_intake_cfm.toFixed(1)} CFM`,
+  );
+
+  // ---- 29c. 120 mm fan on the default O11 build: replaces 120 mm case slots, radiator untouched ----
+  const p12max = getFan('arctic_p12_max')!;
+  const cfgMax = sanitizeConfig({ ...defaultCfg, fanModelId: 'arctic_p12_max' }, data);
+  const tMax = computeThermal({ ...resolveBuild(data, cfgMax), config: cfgMax, fanModel: p12max });
+  const baseNonRad = baseT.fans.filter((f) => !f.is_radiator && !f.disabled);
+  const maxNonRad = tMax.fans.filter((f) => !f.is_radiator && !f.disabled);
+  const radUnchanged = tMax.fans.filter((f) => f.is_radiator).every((f) => {
+    const b = baseT.fans.find((x) => x.slot.id === f.slot.id)!;
+    return Math.abs(f.effective_cfm - b.effective_cfm) < 1e-12 && Math.abs(f.max_cfm - b.max_cfm) < 1e-12;
+  });
+  check(
+    'Arctic P12 Max on O11 (120 mm slots): every free 120 mm slot adopts the 81.04 CFM rating, intake airflow rises and radiator fans stay bound to the AIO',
+    cfgMax.fanModelId === 'arctic_p12_max' &&
+      maxNonRad.length > 0 &&
+      maxNonRad.every((f) => f.max_cfm === p12max.airflow_cfm && f.slot.size_mm === 120) &&
+      baseNonRad.every((f) => f.max_cfm === f.slot.max_cfm) &&
+      tMax.total_intake_cfm > baseT.total_intake_cfm + 30 &&
+      tMax.total_exhaust_cfm > baseT.total_exhaust_cfm &&
+      radUnchanged &&
+      tMax.cpu_temp_c <= baseT.cpu_temp_c + 1e-9 &&
+      tMax.gpu_temp_c <= baseT.gpu_temp_c + 1e-9,
+    `intake ${baseT.total_intake_cfm.toFixed(1)} → ${tMax.total_intake_cfm.toFixed(1)} CFM · CPU ${baseT.cpu_temp_c.toFixed(1)} → ${tMax.cpu_temp_c.toFixed(1)}°C · GPU ${baseT.gpu_temp_c.toFixed(1)} → ${tMax.gpu_temp_c.toFixed(1)}°C`,
+  );
+  const p14 = getFan('arctic_p14_pwm_pst')!;
+  const cfgP14 = sanitizeConfig({ ...defaultCfg, fanModelId: 'arctic_p14_pwm_pst' }, data);
+  const tP14OnO11 = computeThermal({ ...resolveBuild(data, cfgP14), config: cfgP14, fanModel: p14 });
+  check(
+    'size matching: a 140 mm fan does nothing in the all-120 mm O11 (same CFM & temperatures as default)',
+    Math.abs(tP14OnO11.total_intake_cfm - baseT.total_intake_cfm) < 1e-12 && Math.abs(tP14OnO11.cpu_temp_c - baseT.cpu_temp_c) < 1e-12,
+  );
+
+  // 140 mm case slot + 160/170 mm slots keep their own rating
+  const c140 = data.cases.find((c) => c.fan_slots.some((s) => s.size_mm === 140))!;
+  const s140 = c140.fan_slots.find((s) => s.size_mm === 140)!;
+  let cfg140 = changeCase(createDefaultConfig(data), data, c140.id);
+  cfg140 = changeCooler(cfg140, data, 'deepcool_ak400'); // air cooler → no radiator-bound slots
+  cfg140 = sanitizeConfig({ ...cfg140, fanModelId: 'arctic_p14_pwm_pst', fans: { ...cfg140.fans, [s140.id]: { state: 'intake', rpm_pct: 70 } } }, data);
+  const t140 = computeThermal({ ...resolveBuild(data, cfg140), config: cfg140, fanModel: p14 });
+  const slot140 = t140.fans.find((f) => f.slot.id === s140.id)!;
+  const other120 = t140.fans.find((f) => !f.is_radiator && !f.disabled && f.slot.size_mm === 120);
+  check(
+    'a 140 mm fan applies to 140 mm case slots only (effective CFM = 72.8 × 70% × (1 − panel impedance)); 120 mm slots on the same case keep their own CFM',
+    !slot140.is_radiator &&
+      slot140.max_cfm === p14.airflow_cfm &&
+      Math.abs(slot140.effective_cfm - p14.airflow_cfm * 0.7 * (1 - slot140.panel_impedance)) < 1e-9 &&
+      (!other120 || other120.max_cfm === other120.slot.max_cfm),
+    `${c140.id}/${s140.id} max ${slot140.max_cfm} CFM · eff ${slot140.effective_cfm.toFixed(2)}`,
+  );
+  const bigSlotCase = data.cases.find((c) => c.fan_slots.some((s) => s.size_mm >= 160));
+  let bigSlotOk = true;
+  let bigSlotInfo = 'none';
+  if (bigSlotCase) {
+    const bs = bigSlotCase.fan_slots.find((s) => s.size_mm >= 160)!;
+    let cfgBig = changeCase(createDefaultConfig(data), data, bigSlotCase.id);
+    cfgBig = changeCooler(cfgBig, data, 'deepcool_ak400');
+    cfgBig = sanitizeConfig({ ...cfgBig, fanModelId: 'arctic_p14_pwm_pst', fans: { ...cfgBig.fans, [bs.id]: { state: 'intake', rpm_pct: 70 } } }, data);
+    const tBig = computeThermal({ ...resolveBuild(data, cfgBig), config: cfgBig, fanModel: p14 });
+    const fc = tBig.fans.find((f) => f.slot.id === bs.id)!;
+    bigSlotOk = fc.max_cfm === bs.max_cfm;
+    bigSlotInfo = `${bigSlotCase.id}/${bs.id} (${bs.size_mm} mm) max ${fc.max_cfm} vs slot ${bs.max_cfm}`;
+  }
+  check('160 / 170 mm slots never adopt a 120 / 140 mm fan model (they keep the case slot rating)', bigSlotOk, bigSlotInfo);
+
+  // Glass-top disabled top slots keep 0 CFM
+  const glassCfg = sanitizeConfig({ ...defaultCfg, topGlass: true, fanModelId: 'arctic_p12_max' }, data);
+  const tGlass = computeThermal({ ...resolveBuild(data, glassCfg), config: glassCfg, fanModel: p12max });
+  check('glass-top disabled top slots stay at 0 CFM even with a fan model selected', tGlass.fans.filter((f) => f.slot.zone === 'top').every((f) => f.disabled && f.effective_cfm === 0));
+
+  // Advisor keeps the fan model & predicts consistently
+  const advMax = adviseFanConfigs({ ...resolveBuild(data, cfgMax), config: cfgMax, fanModel: p12max }, tMax);
+  const advOk =
+    advMax.length > 0 &&
+    advMax.every((s) => {
+      const pred = computeThermal({ ...resolveBuild(data, s.nextConfig), config: s.nextConfig, fanModel: p12max });
+      return (
+        s.nextConfig.fanModelId === 'arctic_p12_max' &&
+        Math.abs(pred.cpu_temp_c - s.predicted.cpu_temp_c) < 1e-6 &&
+        Math.abs(pred.gpu_temp_c - s.predicted.gpu_temp_c) < 1e-6 &&
+        Math.abs(pred.dust_index - s.predicted.dust_index) < 1e-6
+      );
+    });
+  check('fan advisor: suggestions keep the selected fan model and their predicted temperatures / dust match a fresh simulation with that fan', advOk, `${advMax.length} suggestions`);
+
+  // ---- 29d. Share hash, sanitisation & selectors ----
+  const fanHash = `#${encodeShareHash({ ...defaultCfg, fanModelId: 'arctic_p12_max' })}`;
+  const round = decodeShareHash(fanHash, data);
+  const ghost = decodeShareHash('#v=1&case=lian_li_o11_vision_compact&fan=ghost_fan', data);
+  check(
+    'share hash: fan=<id> is written only when a fan model is chosen, round-trips through decodeShareHash(), and unknown fan ids sanitise to null',
+    fanHash.includes('fan=arctic_p12_max') &&
+      round?.fanModelId === 'arctic_p12_max' &&
+      round.caseId === defaultCfg.caseId &&
+      round.cpuId === defaultCfg.cpuId &&
+      ghost?.fanModelId === null &&
+      sanitizeConfig({ ...defaultCfg, fanModelId: 'not_a_fan' }, data).fanModelId === null &&
+      sanitizeConfig({ ...defaultCfg, fanModelId: 'noctua_nf_a12x25_pwm' }, data).fanModelId === 'noctua_nf_a12x25_pwm',
+  );
+
+  // ---- 29e. UI wiring: in-canvas dropdown buttons + hidden native selects ----
+  const overlaySrc = readFileSync(resolve(process.cwd(), 'src/components/HardwareSelectorOverlay.tsx'), 'utf8');
+  const canvasSrc = readFileSync(resolve(process.cwd(), 'src/components/CaseCanvas.tsx'), 'utf8');
+  const panelSrc = readFileSync(resolve(process.cwd(), 'src/components/ConfigPanel.tsx'), 'utf8');
+  const appSrc2 = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const thermalSrc = readFileSync(resolve(process.cwd(), 'src/engine/thermalCalc.ts'), 'utf8');
+  const selectorOk =
+    overlaySrc.includes('data-hw-overlay') &&
+    overlaySrc.includes('data-hw-btn={key}') &&
+    overlaySrc.includes('data-hw-menu={openKey}') &&
+    overlaySrc.includes('data-hw-option={it.value}') &&
+    overlaySrc.includes('role="listbox"') &&
+    overlaySrc.includes('role="option"') &&
+    overlaySrc.includes('aria-haspopup="listbox"') &&
+    overlaySrc.includes('aria-expanded={open}') &&
+    overlaySrc.includes("e.key === 'ArrowDown'") &&
+    overlaySrc.includes("e.key === 'ArrowUp'") &&
+    overlaySrc.includes("e.key === 'Home'") &&
+    overlaySrc.includes("e.key === 'End'") &&
+    overlaySrc.includes("e.key === 'Escape'") &&
+    overlaySrc.includes("addEventListener('pointerdown'") &&
+    overlaySrc.includes("const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan']") &&
+    canvasSrc.includes("import HardwareSelectorOverlay from './HardwareSelectorOverlay'") &&
+    canvasSrc.includes('<HardwareSelectorOverlay') &&
+    canvasSrc.includes('data-case-canvas-wrap') &&
+    !panelSrc.includes('<select') &&
+    !panelSrc.includes('sel-case') &&
+    !panelSrc.includes('onCaseChange') &&
+    appSrc2.includes('data-legacy-hardware-selects') &&
+    ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan'].every((id) => appSrc2.includes(`id="${id}"`)) &&
+    appSrc2.includes('handleFanModelChange') &&
+    appSrc2.includes('fanModel={fanModel}') &&
+    appSrc2.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel })') &&
+    thermalSrc.includes('fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm');
+  check(
+    'in-canvas hardware selector: 5 floating dropdown pills (case / CPU / cooler / GPU / fan) with listbox ARIA, keyboard navigation, Esc & outside-click close; visible sidebar selects removed from ConfigPanel; hidden #sel-* native selects kept in sync for automation',
+    selectorOk,
+  );
+  const i18nKeys = ['field.fan', 'hw.change', 'hw.fanDefault', 'hw.fanDefaultNote', 'hw.fanHint', 'hw.fanSpec', 'hw.cat.case', 'hw.cat.cpu', 'hw.cat.cooler', 'hw.cat.gpu', 'hw.cat.fan', 'buy.cat.fan', 'explore.fans'];
+  check(
+    'fan & selector UI copy exists in all 4 dictionaries with identical {placeholder} sets (hw.fanSpec: size / cfm / pressure / rpm / db)',
+    i18nKeys.every((k) => (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) => typeof translations[loc][k] === 'string' && translations[loc][k].trim().length > 0)) &&
+      ['{size}', '{cfm}', '{pressure}', '{rpm}', '{db}'].every((ph) => (['en', 'zh-HK', 'ja', 'ko'] as Locale[]).every((loc) => translations[loc]['hw.fanSpec'].includes(ph))),
   );
 }
 

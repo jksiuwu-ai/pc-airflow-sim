@@ -1,5 +1,4 @@
 import type { JSX, ReactNode } from 'react';
-import type { HardwareData } from '../data';
 import type {
   AirflowDirection,
   AioFanMode,
@@ -12,25 +11,18 @@ import type {
   PcCase,
   RadiatorZone,
   SimConfig,
-  ThermalResult,
 } from '../types/hardware';
 import { AMBIENT_MAX_C, AMBIENT_MIN_C } from '../engine/build';
 import { fanLabel, formatNumber, translate } from '../i18n/translations';
 
 export interface ConfigPanelProps {
-  data: HardwareData;
   config: SimConfig;
   pcCase: PcCase;
   cpu: Cpu;
   gpu: Gpu;
   cooler: Cooler;
   mountOptions: MountOption[];
-  thermal: ThermalResult;
   locale: Locale;
-  onCaseChange: (id: string) => void;
-  onCpuChange: (id: string) => void;
-  onGpuChange: (id: string) => void;
-  onCoolerChange: (id: string) => void;
   onTopGlassChange: (on: boolean) => void;
   onAirDirectionChange: (dir: AirflowDirection) => void;
   onAioZoneChange: (zone: RadiatorZone) => void;
@@ -73,7 +65,6 @@ function SectionLabel({ children, tone = 'cyan' }: { children: ReactNode; tone?:
 
 export default function ConfigPanel(props: ConfigPanelProps) {
   const {
-    data,
     config,
     pcCase,
     cpu,
@@ -81,10 +72,6 @@ export default function ConfigPanel(props: ConfigPanelProps) {
     cooler,
     mountOptions,
     locale,
-    onCaseChange,
-    onCpuChange,
-    onGpuChange,
-    onCoolerChange,
     onTopGlassChange,
     onAirDirectionChange,
     onAioZoneChange,
@@ -93,44 +80,6 @@ export default function ConfigPanel(props: ConfigPanelProps) {
     onLoadChange,
   } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
-
-  const airCoolers = data.coolers.filter((c) => c.type === 'air');
-  const aioCoolers = data.coolers.filter((c) => c.type === 'aio');
-  const caseAirHint = t('hint.case', {
-    depth: formatNumber(pcCase.dimensions_mm.depth, 0),
-    height: formatNumber(pcCase.dimensions_mm.height, 0),
-    maxGpu: pcCase.clearances_mm.max_gpu_length,
-    maxCooler: pcCase.clearances_mm.max_cooler_height,
-    volume: formatNumber(pcCase.volume_liters, 1),
-  });
-  const cpuHint = t('hint.cpu', {
-    socket: cpu.socket,
-    idle: cpu.power_w.idle,
-    gaming: cpu.power_w.gaming,
-    stress: cpu.power_w.stress,
-    tjmax: cpu.thermal_spec.tj_max_c,
-  });
-  const gpuHint = t('hint.gpu', {
-    length: gpu.dimensions_mm.length,
-    slots: formatNumber(gpu.dimensions_mm.slots, 1),
-    idle: gpu.power_w.idle,
-    gaming: gpu.power_w.gaming,
-    stress: gpu.power_w.stress,
-    tjmax: gpu.thermal_spec.tj_max_c,
-  });
-  const coolerHint =
-    cooler.type === 'air'
-      ? t('hint.cooler.air', {
-          tdp: cooler.cooling_spec.max_tdp_w,
-          height: cooler.dimensions_mm.height_z,
-          res: formatNumber(cooler.cooling_spec.thermal_resistance_c_per_w, 3),
-        })
-      : t('hint.cooler.aio', {
-          size: cooler.radiator_spec.size_mm,
-          thickness: cooler.radiator_spec.total_thickness_mm,
-          tdp: cooler.cooling_spec.max_tdp_w,
-          res: formatNumber(cooler.cooling_spec.thermal_resistance_c_per_w, 3),
-        });
 
   const selectedMount = mountOptions.find((o) => o.zone === config.aioZone);
   const boundSlotNames = selectedMount
@@ -154,57 +103,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
         </span>
       </div>
 
-      {/* --- Hardware selectors --- */}
-      <div className="mt-4 space-y-3.5">
-        <div>
-          <label className="field-label" htmlFor="sel-case">{t('field.case')}</label>
-          <select id="sel-case" className="select-dark" value={pcCase.id} onChange={(e) => onCaseChange(e.target.value)}>
-            {data.cases.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <p className="field-hint">{caseAirHint}</p>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sel-cpu">{t('field.cpu')}</label>
-          <select id="sel-cpu" className="select-dark" value={cpu.id} onChange={(e) => onCpuChange(e.target.value)}>
-            {data.cpus.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <p className="field-hint">{cpuHint}</p>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sel-cooler">{t('field.cooler')}</label>
-          <select id="sel-cooler" className="select-dark" value={cooler.id} onChange={(e) => onCoolerChange(e.target.value)}>
-            <optgroup label={t('cooler.group.air')}>
-              {airCoolers.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </optgroup>
-            <optgroup label={t('cooler.group.aio')}>
-              {aioCoolers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.radiator_spec.size_mm}mm / {c.radiator_spec.total_thickness_mm}mm
-                </option>
-              ))}
-            </optgroup>
-          </select>
-          <p className="field-hint">{coolerHint}</p>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sel-gpu">{t('field.gpu')}</label>
-          <select id="sel-gpu" className="select-dark" value={gpu.id} onChange={(e) => onGpuChange(e.target.value)}>
-            {data.gpus.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-          <p className="field-hint">{gpuHint}</p>
-        </div>
-      </div>
+      {/* Hardware (case / CPU / cooler / GPU / fan) is chosen with the dropdown buttons floating on the case canvas. */}
 
       {/* --- Top glass mode --- */}
       {pcCase.layout.supports_top_glass_mode && (

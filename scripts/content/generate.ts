@@ -7,6 +7,7 @@ import type {
   AirCooler,
   Cooler,
   Cpu,
+  FanModel,
   FanSlot,
   Gpu,
   LoadMode,
@@ -15,6 +16,7 @@ import type {
   SimConfig,
   ThermalResult,
 } from '../../src/types/hardware.ts';
+import { buildSelectedPartOffer, type HardwareOfferCategory } from '../../src/config/hardwareOffers.ts';
 import { changeCase, changeCooler, createDefaultConfig, resolveBuild, sanitizeConfig } from '../../src/engine/build.ts';
 import { computeThermal } from '../../src/engine/thermalCalc.ts';
 import { evaluateRadiatorMounts } from '../../src/engine/compatibility.ts';
@@ -46,10 +48,11 @@ import {
 import { LOCALES, LOCALE_HTML_LANG, LOCALE_PREFIX, localizeContentPath } from '../../src/i18n/locales.ts';
 
 /**
- * Static SEO content generator: 80 hardware profile pages + editorial guides + hub pages, each in
- * 4 locales — English (default root paths), zh-HK (/zh-HK/...), ja (/ja/...), ko (/ko/...) — wired
- * together with internal links, hreflang alternates, JSON-LD, sitemap entries and simulator deep
- * links preloaded with share hashes.
+ * Static SEO content generator: 100 hardware profile pages (20 cases, 20 coolers, 20 CPUs, 20 GPUs,
+ * 20 case fans) + editorial guides + hub pages, each in 4 locales — English (default root paths),
+ * zh-HK (/zh-HK/...), ja (/ja/...), ko (/ko/...) — wired together with internal links, hreflang
+ * alternates, JSON-LD, sitemap entries, Amazon Associates purchase links (via HARDWARE_OFFERS) and
+ * simulator deep links preloaded with share hashes.
  *
  * Run via `npm run build` (after `vite build`) or `npm run content`.
  */
@@ -76,7 +79,7 @@ export interface GeneratedSite {
   stats: { pages: number; items: number; guides: number; hubs: number };
 }
 
-const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus'];
+const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus', 'fans'];
 
 /** 4-language literal map (en is the default locale). */
 type L4 = Record<Locale, string>;
@@ -297,6 +300,130 @@ function chipsHtml(items: Array<{ href: string; label: string }>): string {
 }
 
 // ---------------------------------------------------------------------------
+// Amazon Associates purchase blocks (reuse HARDWARE_OFFERS via hardwareOffers.ts)
+// Links are direct amazon.com URLs with the public tracking ID, rel="sponsored nofollow
+// noopener noreferrer", target="_blank", and never show prices / stock.
+// ---------------------------------------------------------------------------
+
+type OfferPart = { category: HardwareOfferCategory; id: string; name: string };
+
+function hubForOfferCategory(category: HardwareOfferCategory): HubKind {
+  switch (category) {
+    case 'case':
+      return 'cases';
+    case 'cooler':
+      return 'coolers';
+    case 'cpu':
+      return 'cpus';
+    case 'gpu':
+      return 'gpus';
+    default:
+      return 'fans';
+  }
+}
+
+function findOfferPart(data: HardwareData, id: string): OfferPart | null {
+  const pcCase = data.cases.find((x) => x.id === id);
+  if (pcCase) return { category: 'case', id: pcCase.id, name: pcCase.name };
+  const cooler = data.coolers.find((x) => x.id === id);
+  if (cooler) return { category: 'cooler', id: cooler.id, name: cooler.name };
+  const cpu = data.cpus.find((x) => x.id === id);
+  if (cpu) return { category: 'cpu', id: cpu.id, name: cpu.name };
+  const gpu = data.gpus.find((x) => x.id === id);
+  if (gpu) return { category: 'gpu', id: gpu.id, name: gpu.name };
+  const fan = data.fans.find((x) => x.id === id);
+  if (fan) return { category: 'fan', id: fan.id, name: fan.name };
+  return null;
+}
+
+function affiliateDisclosure(locale: Locale): string {
+  return tr(
+    locale,
+    'As an Amazon Associate I earn from qualifying purchases.',
+    '作為 Amazon Associate，我哋會從合資格購買中賺取佣金。',
+    'Amazon のアソシエイトとして、適格な購入から手数料を得ることがあります。',
+    'Amazon 어소시에이트로서 적격 구매 시 수수료를 받을 수 있습니다.',
+  );
+}
+
+function buyButtonHtml(
+  locale: Locale,
+  category: HardwareOfferCategory,
+  id: string,
+  name: string,
+  small = false,
+): string {
+  const offer = buildSelectedPartOffer(category, id, name);
+  if (!offer) return '';
+  const label =
+    offer.kind === 'product'
+      ? tr(locale, 'Buy on Amazon', '喺 Amazon 買', 'Amazon で購入', 'Amazon에서 구매')
+      : tr(locale, 'View on Amazon', '喺 Amazon 睇下', 'Amazon で見る', 'Amazon에서 보기');
+  return `<a class="btn btn-buy${small ? ' btn-sm' : ''}" href="${esc(offer.url)}" target="_blank" rel="sponsored nofollow noopener noreferrer" data-buy-link="${category}" data-buy-kind="${offer.kind}" data-buy-id="${esc(id)}">${esc(label)} ↗</a>`;
+}
+
+function buyBoxHtml(locale: Locale, category: HardwareOfferCategory, id: string, name: string): string {
+  const offer = buildSelectedPartOffer(category, id, name);
+  if (!offer) return '';
+  const btn = buyButtonHtml(locale, category, id, name);
+  const note = tr(
+    locale,
+    'Affiliate link (sponsored) — opens Amazon in a new tab. Price and availability are shown on Amazon.',
+    '聯盟連結（贊助）——會喺新分頁開 Amazon；價錢同庫存以 Amazon 為準。',
+    'アフィリエイトリンク（スポンサー）— Amazon を新しいタブで開きます。価格と在庫は Amazon でご確認ください。',
+    '어필리에이트 링크(스폰서) — 새 탭에서 Amazon을 엽니다. 가격과 재고는 Amazon에서 확인하세요.',
+  );
+  return `<section class="buy-box" data-buy-box data-buy-id="${esc(id)}">
+  <div class="buy-box-copy">
+    <p class="buy-kicker">${esc(tr(locale, 'Where to buy', '邊度買', '購入先', '구매처'))}</p>
+    <h2 class="buy-name">${esc(name)}</h2>
+    <p class="buy-note">${esc(note)} <span class="buy-merchant">${esc(offer.merchant)}</span></p>
+  </div>
+  ${btn}
+</section>
+<p class="affiliate-note">${esc(affiliateDisclosure(locale))}</p>`;
+}
+
+function inlineBuy(locale: Locale, category: HardwareOfferCategory, id: string, name: string): string {
+  const offer = buildSelectedPartOffer(category, id, name);
+  if (!offer) return '—';
+  const label = tr(locale, 'Buy ↗', '選購 ↗', '購入 ↗', '구매 ↗');
+  return `<a class="buy-inline" href="${esc(offer.url)}" target="_blank" rel="sponsored nofollow noopener noreferrer" data-buy-link="${category}" data-buy-kind="${offer.kind}" data-buy-id="${esc(id)}">${esc(label)}</a>`;
+}
+
+/** Contextual hardware boxes at the end of each guide (2–3 relevant, buyable parts). */
+const GUIDE_HARDWARE: Record<string, string[]> = {
+  'case-airflow-basics': ['lian_li_o11_vision_compact', 'fractal_design_north', 'arctic_p12_pwm_pst'],
+  'positive-vs-negative-pressure': ['arctic_p12_pwm_pst', 'noctua_nf_a12x25_pwm', 'lian_li_o11_vision_compact'],
+  'aio-radiator-placement': ['arctic_lf3_360', 'lian_li_hydroshift_360', 'corsair_titan_360_rx'],
+  'air-cooler-direction-and-clearance': ['noctua_nh_d15_g2', 'thermalright_ps120_se', 'bequiet_dark_rock_elite'],
+  'gpu-flow-through-and-case-airflow': ['rtx_5080', 'lian_li_o11_vision_compact', 'lian_li_lancool_217'],
+  'glass-top-vs-mesh-top': ['lian_li_o11_vision_compact', 'lian_li_lancool_216', 'arctic_p12_pwm_pst'],
+  'fan-count-rpm-and-noise-tradeoff': ['noctua_nf_a12x25_pwm', 'arctic_p12_pwm_pst', 'arctic_p12_max'],
+  'how-the-simulator-works': ['lian_li_o11_vision_compact', 'rtx_5080', 'arctic_lf3_360'],
+};
+
+function relatedHardwareHtml(locale: Locale, data: HardwareData, ids: string[]): string {
+  const parts = ids.map((id) => findOfferPart(data, id)).filter((p): p is OfferPart => !!p);
+  const cards = parts
+    .map((p) => {
+      const btn = buyButtonHtml(locale, p.category, p.id, p.name, true);
+      if (!btn) return '';
+      return `<div class="buy-card">
+      <a class="buy-card-name" href="${itemPath(locale, hubForOfferCategory(p.category), p.id)}">${esc(p.name)}</a>
+      ${btn}
+    </div>`;
+    })
+    .filter(Boolean);
+  if (cards.length === 0) return '';
+  return `<section class="section" data-related-hardware>
+  <h2 class="sec">${esc(tr(locale, 'Related hardware', '相關硬件', '関連ハードウェア', '관련 하드웨어'))}</h2>
+  <div class="buy-grid">${cards.join('')}</div>
+  <p class="affiliate-note">${esc(affiliateDisclosure(locale))}</p>
+</section>`;
+}
+
+// ---------------------------------------------------------------------------
 // Case pages
 // ---------------------------------------------------------------------------
 
@@ -506,11 +633,19 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
   );
 
   const gpuRows = data.gpus.map((g) => ({
-    cells: [`<a href="${itemPath(locale, 'gpus', g.id)}">${esc(g.name)}</a>`, `${g.dimensions_mm.length} mm`, gpuFitCell(locale, pcCase, g)],
+    cells: [
+      `<a href="${itemPath(locale, 'gpus', g.id)}">${esc(g.name)}</a>`,
+      `${g.dimensions_mm.length} mm`,
+      gpuFitCell(locale, pcCase, g),
+      pcCase.clearances_mm.max_gpu_length >= g.dimensions_mm.length ? inlineBuy(locale, 'gpu', g.id, g.name) : '—',
+    ],
     numeric: [1],
     nameCol: true,
   }));
-  const gpuTable = tableHtml([tr(locale, 'Graphics card', '顯示卡'), tr(locale, 'Length', '長度'), tr(locale, 'Fit in this case', '相容性')], gpuRows);
+  const gpuTable = tableHtml(
+    [tr(locale, 'Graphics card', '顯示卡'), tr(locale, 'Length', '長度'), tr(locale, 'Fit in this case', '相容性'), tr(locale, 'Buy', '選購', '購入', '구매')],
+    gpuRows,
+  );
 
   const airRows = data.coolers
     .filter((c): c is AirCooler => c.type === 'air')
@@ -554,6 +689,7 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this case →', '用呢個機箱開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'cases')}">${esc(tr(locale, 'All cases', '所有機箱'))}</a>
   </div>
+  ${buyBoxHtml(locale, 'case', pcCase.id, pcCase.name)}
   ${stats}
 
   <section class="section">
@@ -738,12 +874,17 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
 
   // Case compatibility rows
   const caseRows = data.cases.map((c) => ({
-    cells: [`<a href="${itemPath(locale, 'cases', c.id)}">${esc(c.name)}</a>`, `${c.clearances_mm.max_cooler_height} mm`, coolerFitCell(locale, c, cooler)],
+    cells: [
+      `<a href="${itemPath(locale, 'cases', c.id)}">${esc(c.name)}</a>`,
+      `${c.clearances_mm.max_cooler_height} mm`,
+      coolerFitCell(locale, c, cooler),
+      cleanMountFor(data, c, cooler) ? inlineBuy(locale, 'case', c.id, c.name) : '—',
+    ],
     numeric: [1],
     nameCol: true,
   }));
   const caseTable = tableHtml(
-    [tr(locale, 'Case', '機箱'), tr(locale, 'Max cooler height', '散熱器限高'), tr(locale, 'Fit', '相容性')],
+    [tr(locale, 'Case', '機箱'), tr(locale, 'Max cooler height', '散熱器限高'), tr(locale, 'Fit', '相容性'), tr(locale, 'Buy', '選購', '購入', '구매')],
     caseRows,
   );
   const fitCases = data.cases.filter((c) => cleanMountFor(data, c, cooler));
@@ -852,6 +993,7 @@ function coolerBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareD
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this cooler →', '用呢款散熱器開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'coolers')}">${esc(tr(locale, 'All coolers', '所有散熱器'))}</a>
   </div>
+  ${buyBoxHtml(locale, 'cooler', cooler.id, cooler.name)}
   ${stats}
 
   <section class="section">
@@ -1000,12 +1142,19 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
       `${round(r.gaming.cpu_temp_c)}°C`,
       `${round(r.stress.cpu_temp_c)}°C`,
       tempBadge(locale, r.stress.cpu_temp_c, cpu.thermal_spec.tj_max_c, r.stress.cpu_throttled),
+      inlineBuy(locale, 'cooler', r.cooler.id, r.cooler.name),
     ],
     numeric: [1, 2],
     nameCol: true,
   }));
   const coolerTable = tableHtml(
-    [tr(locale, 'Cooler', '散熱器'), tr(locale, 'Gaming estimate', '打機估算'), tr(locale, 'Stress estimate', '滿載估算'), tr(locale, 'Stress vs Tj max', '滿載距上限')],
+    [
+      tr(locale, 'Cooler', '散熱器'),
+      tr(locale, 'Gaming estimate', '打機估算'),
+      tr(locale, 'Stress estimate', '滿載估算'),
+      tr(locale, 'Stress vs Tj max', '滿載距上限'),
+      tr(locale, 'Buy', '選購', '購入', '구매'),
+    ],
     coolerRows,
   );
 
@@ -1056,6 +1205,7 @@ function cpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this CPU →', '用呢粒 CPU 開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'cpus')}">${esc(tr(locale, 'All CPUs', '所有處理器'))}</a>
   </div>
+  ${buyBoxHtml(locale, 'cpu', cpu.id, cpu.name)}
   ${stats}
 
   <section class="section">
@@ -1150,11 +1300,19 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
   ];
 
   const caseRows = data.cases.map((c) => ({
-    cells: [`<a href="${itemPath(locale, 'cases', c.id)}">${esc(c.name)}</a>`, `${c.clearances_mm.max_gpu_length} mm`, gpuFitCell(locale, c, gpu)],
+    cells: [
+      `<a href="${itemPath(locale, 'cases', c.id)}">${esc(c.name)}</a>`,
+      `${c.clearances_mm.max_gpu_length} mm`,
+      gpuFitCell(locale, c, gpu),
+      c.clearances_mm.max_gpu_length >= gpu.dimensions_mm.length ? inlineBuy(locale, 'case', c.id, c.name) : '—',
+    ],
     numeric: [1],
     nameCol: true,
   }));
-  const caseTable = tableHtml([tr(locale, 'Case', '機箱'), tr(locale, 'Max GPU length', '顯示卡限長'), tr(locale, 'Fit', '相容性')], caseRows);
+  const caseTable = tableHtml(
+    [tr(locale, 'Case', '機箱'), tr(locale, 'Max GPU length', '顯示卡限長'), tr(locale, 'Fit', '相容性'), tr(locale, 'Buy', '選購', '購入', '구매')],
+    caseRows,
+  );
 
   const tempStats = statsHtml([
     { label: tr(locale, 'Gaming — GPU', '打機 — GPU'), value: `${round(t.gpu_temp_c)}°C`, note: `${fmt(t.power_gpu_w)} W · ${tr(locale, 'headroom', '距上限')} ${fmt(gpu.thermal_spec.tj_max_c - round(t.gpu_temp_c))}°C` },
@@ -1215,6 +1373,7 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this GPU →', '用呢張顯示卡開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'gpus')}">${esc(tr(locale, 'All GPUs', '所有顯示卡'))}</a>
   </div>
+  ${buyBoxHtml(locale, 'gpu', gpu.id, gpu.name)}
   ${stats}
 
   <section class="section">
@@ -1259,6 +1418,240 @@ function gpuBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData
 // ---------------------------------------------------------------------------
 // Guide pages and hubs
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Case fan pages
+// ---------------------------------------------------------------------------
+
+function referenceCaseForFan(data: HardwareData, fan: FanModel): PcCase {
+  const fits = (c: PcCase): boolean => c.fan_slots.some((s) => s.size_mm === fan.size_mm);
+  const preferred = data.cases.find((c) => c.id === 'lian_li_o11_vision_compact');
+  if (preferred && fits(preferred)) return preferred;
+  return data.cases.find(fits) ?? data.cases[0];
+}
+
+function fanTitle(locale: Locale, fan: FanModel): string {
+  return tr(
+    locale,
+    `${fan.name}: Airflow, Static Pressure, RPM & Noise`,
+    `${fan.name}：風量、靜壓、轉速與噪音`,
+    `${fan.name}：風量・静圧・回転数・騒音`,
+    `${fan.name}: 풍량, 정압, RPM 및 소음`,
+  );
+}
+
+function fanDescription(locale: Locale, fan: FanModel): string {
+  return tr(
+    locale,
+    `${fan.name} (${fan.size_mm} mm): ${fan.airflow_cfm} CFM, ${fan.static_pressure_mmh2o} mmH₂O static pressure, up to ${fan.max_rpm} RPM and ${fan.noise_dba} dB(A). Case slot compatibility and where to buy.`,
+    `${fan.name}（${fan.size_mm} mm）：風量 ${fan.airflow_cfm} CFM、靜壓 ${fan.static_pressure_mmh2o} mmH₂O、最高轉速 ${fan.max_rpm} RPM、噪音 ${fan.noise_dba} dB(A)。機箱風扇槽位相容性同購買連結。`,
+    `${fan.name}（${fan.size_mm} mm）：風量 ${fan.airflow_cfm} CFM、静圧 ${fan.static_pressure_mmh2o} mmH₂O、最高回転数 ${fan.max_rpm} RPM、騒音値 ${fan.noise_dba} dB(A)。ケースファンスロット互換性と購入先。`,
+    `${fan.name} (${fan.size_mm} mm): 풍량 ${fan.airflow_cfm} CFM, 정압 ${fan.static_pressure_mmh2o} mmH₂O, 최고 ${fan.max_rpm} RPM, 소음 ${fan.noise_dba} dB(A). 케이스 팬 슬롯 호환성 및 구매처.`,
+  );
+}
+
+function fanBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareData, c: SimConfig) => ThermalResult, fan: FanModel): string {
+  const path = itemPath(locale, 'fans', fan.id);
+  const refCase = referenceCaseForFan(data, fan);
+  const preset = buildPreset(data, thermalOf, refCase, bestCoolerForCase(data, refCase).id, { fanModelId: fan.id, load: 'gaming' });
+  const cta = simLink(locale, preset.hash);
+  const t = preset.thermal;
+  const rgbLabel = fan.rgb ? 'RGB' : tr(locale, 'No RGB', '無 RGB', 'RGB なし', 'RGB 없음');
+  const compatCases = data.cases.filter((c) => c.fan_slots.some((s) => s.size_mm === fan.size_mm));
+  const totalSlots = data.cases.reduce((sum, c) => sum + c.fan_slots.filter((s) => s.size_mm === fan.size_mm).length, 0);
+
+  const stats = statsHtml([
+    { label: tr(locale, 'Size', '尺寸', 'サイズ', '크기'), value: `${fan.size_mm} mm`, note: rgbLabel },
+    { label: tr(locale, 'Max airflow', '最大風量', '最大風量', '최대 풍량'), value: `${fan.airflow_cfm} CFM`, note: tr(locale, 'rated by the maker', '官方額定值', 'メーカー定格値', '제조사 정격') },
+    { label: tr(locale, 'Static pressure', '靜壓', '静圧', '정압'), value: `${fan.static_pressure_mmh2o} mmH₂O`, note: tr(locale, 'against filters & fins', '對抗隔塵網同鰭片', 'フィルター・フィン向け', '필터·핀 대응') },
+    { label: tr(locale, 'Max speed', '最高轉速', '最高回転数', '최고 속도'), value: `${fan.max_rpm} RPM`, note: fan.connector },
+    { label: tr(locale, 'Noise level', '噪音', '騒音値', '소음'), value: `${fan.noise_dba} dB(A)`, note: tr(locale, 'at maximum speed', '最高轉速時', '最高回転時', '최고 속도 기준') },
+    { label: tr(locale, 'Case fit', '機箱相容', 'ケース適合', '케이스 호환'), value: `${compatCases.length} / ${data.cases.length}`, note: tr(locale, `${totalSlots} × ${fan.size_mm} mm slots`, `${totalSlots} 個 ${fan.size_mm} mm 槽位`, `${totalSlots} × ${fan.size_mm} mm スロット`, `${totalSlots}개 ${fan.size_mm} mm 슬롯`) },
+  ]);
+
+  const lead = tr(
+    locale,
+    `The ${fan.name} is a ${fan.size_mm} mm case fan rated for ${fan.airflow_cfm} CFM and ${fan.static_pressure_mmh2o} mmH₂O of static pressure, spinning up to ${fan.max_rpm} RPM at a maximum noise level of ${fan.noise_dba} dB(A). In our database ${compatCases.length} of ${data.cases.length} cases have at least one ${fan.size_mm} mm fan slot for it.`,
+    `${fan.name} 係一把 ${fan.size_mm} mm 機箱風扇，額定風量 ${fan.airflow_cfm} CFM、靜壓 ${fan.static_pressure_mmh2o} mmH₂O，最高轉速 ${fan.max_rpm} RPM，最高噪音 ${fan.noise_dba} dB(A)。資料庫 20 款機箱入面有 ${compatCases.length} 款設有 ${fan.size_mm} mm 風扇槽位。`,
+    `${fan.name} は ${fan.size_mm} mm ケースファンで、風量 ${fan.airflow_cfm} CFM、静圧 ${fan.static_pressure_mmh2o} mmH₂O、最高回転数 ${fan.max_rpm} RPM、最大騒音値 ${fan.noise_dba} dB(A)。データベースの ${data.cases.length} ケース中 ${compatCases.length} ケースに ${fan.size_mm} mm ファンスロットがあります。`,
+    `${fan.name}은(는) ${fan.size_mm} mm 케이스 팬으로 풍량 ${fan.airflow_cfm} CFM, 정압 ${fan.static_pressure_mmh2o} mmH₂O, 최고 ${fan.max_rpm} RPM, 최대 소음 ${fan.noise_dba} dB(A)입니다. 데이터베이스의 ${data.cases.length}개 케이스 중 ${compatCases.length}개에 ${fan.size_mm} mm 팬 슬롯이 있습니다.`,
+  );
+
+  const specRows: Array<[string, string]> = [
+    [tr(locale, 'Brand', '品牌', 'ブランド', '브랜드'), esc(fan.brand)],
+    [tr(locale, 'Category', '類別', 'カテゴリ', '카테고리'), esc(KIND_LABEL.fans[locale])],
+    [tr(locale, 'Size', '尺寸', 'サイズ', '크기'), `${fan.size_mm} mm`],
+    [tr(locale, 'Max airflow', '最大風量', '最大風量', '최대 풍량'), `${fan.airflow_cfm} CFM`],
+    [tr(locale, 'Static pressure', '靜壓', '静圧', '정압'), `${fan.static_pressure_mmh2o} mmH₂O`],
+    [tr(locale, 'Max speed', '最高轉速', '最高回転数', '최고 속도'), `${fan.max_rpm} RPM`],
+    [tr(locale, 'Noise level', '噪音', '騒音値', '소음'), `${fan.noise_dba} dB(A)`],
+    [tr(locale, 'Connector', '接頭', 'コネクタ', '커넥터'), esc(fan.connector)],
+    [tr(locale, 'Lighting', '燈光', 'ライティング', '조명'), esc(rgbLabel)],
+  ];
+
+  const caseRows = data.cases.map((c) => {
+    const compat = c.fan_slots.filter((s) => s.size_mm === fan.size_mm);
+    const zoneCounts = new Map<string, number>();
+    for (const s of compat) zoneCounts.set(s.zone, (zoneCounts.get(s.zone) ?? 0) + 1);
+    const compatText =
+      compat.length === 0
+        ? `<span class="t-muted">—</span>`
+        : `<span class="t-fit">${esc(
+            Array.from(zoneCounts.entries())
+              .map(([zone, count]) => `${zoneName(locale, zone)} ×${count}`)
+              .join(tr(locale, ', ', '、', '、', ', ')),
+          )}</span>`;
+    return {
+      cells: [`<a href="${itemPath(locale, 'cases', c.id)}">${esc(c.name)}</a>`, `${c.fan_slots.length}`, `${compat.length}`, compatText],
+      numeric: [1, 2],
+      nameCol: true,
+    };
+  });
+  const caseTable = tableHtml(
+    [
+      tr(locale, 'Case', '機箱', 'ケース', '케이스'),
+      tr(locale, 'Fan slots', '風扇槽位', 'ファンスロット', '팬 슬롯'),
+      tr(locale, `${fan.size_mm} mm slots`, `${fan.size_mm} mm 槽位`, `${fan.size_mm} mm スロット`, `${fan.size_mm} mm 슬롯`),
+      tr(locale, 'Zones', '位置', 'ゾーン', '구역'),
+    ],
+    caseRows,
+  );
+
+  const refStats = statsHtml([
+    { label: tr(locale, 'CPU', 'CPU', 'CPU', 'CPU'), value: `${round(t.cpu_temp_c)}°C`, note: `${preset.cpu.name} · ${fmt(t.power_cpu_w)} W` },
+    { label: tr(locale, 'GPU', 'GPU', 'GPU', 'GPU'), value: `${round(t.gpu_temp_c)}°C`, note: `${preset.gpu.name} · ${fmt(t.power_gpu_w)} W` },
+    { label: tr(locale, 'Case air average', '機箱平均氣溫', 'ケース内平均気温', '케이스 내부 평균'), value: `${fmt1(t.case_avg_temp_c)}°C`, note: tr(locale, 'ambient 24°C', '室溫 24°C', '室温 24°C', '실내 24°C') },
+    { label: tr(locale, 'Intake airflow', '入風總量', '吸気合計', '흡기 합계'), value: `${fmt1(t.total_intake_cfm)} CFM`, note: `${tr(locale, 'Pressure', '氣壓', '気圧', '압력')}: ${pressureName(locale, t.pressure)}` },
+    { label: tr(locale, 'Effective exchange', '有效換氣', '実効換気量', '실효 환기량'), value: `${fmt1(t.effective_exchange_cfm)} CFM`, note: `${tr(locale, 'Dust index', '入塵指數', 'ホコリ指数', '먼지 지수')}: ${t.dust_index}/100` },
+    { label: tr(locale, 'Radiator fans', '冷排風扇', 'ラジエーターファン', '라디에이터 팬'), value: preset.cooler.cooling_spec.fan_count + '× ' + preset.cooler.cooling_spec.fan_size_mm + ' mm', note: tr(locale, 'bound to the cooler', '跟散熱器聯動', 'クーラー連動', '쿨러 연동') },
+  ]);
+
+  const faqs: Array<{ q: string; a: string }> = [
+    {
+      q: tr(
+        locale,
+        `How much airflow does the ${fan.name} move?`,
+        `${fan.name} 風量有幾多？`,
+        `${fan.name} の風量はどのくらいですか？`,
+        `${fan.name}의 풍량은 얼마인가요?`,
+      ),
+      a: tr(
+        locale,
+        `It is rated for ${fan.airflow_cfm} CFM at up to ${fan.max_rpm} RPM, with ${fan.static_pressure_mmh2o} mmH₂O of static pressure and a maximum noise level of ${fan.noise_dba} dB(A).`,
+        `官方額定風量 ${fan.airflow_cfm} CFM（最高 ${fan.max_rpm} RPM），靜壓 ${fan.static_pressure_mmh2o} mmH₂O，最高噪音 ${fan.noise_dba} dB(A)。`,
+        `定格風量 ${fan.airflow_cfm} CFM（最高 ${fan.max_rpm} RPM）、静圧 ${fan.static_pressure_mmh2o} mmH₂O、最大騒音値 ${fan.noise_dba} dB(A) です。`,
+        `정격 풍량 ${fan.airflow_cfm} CFM(최고 ${fan.max_rpm} RPM), 정압 ${fan.static_pressure_mmh2o} mmH₂O, 최대 소음 ${fan.noise_dba} dB(A)입니다.`,
+      ),
+    },
+    {
+      q: tr(
+        locale,
+        `Which fan slots does the ${fan.name} fit?`,
+        `${fan.name} 裝得落邊啲風扇槽位？`,
+        `${fan.name} はどのファンスロットに取り付けられますか？`,
+        `${fan.name}은(는) 어떤 팬 슬롯에 장착되나요?`,
+      ),
+      a: tr(
+        locale,
+        `It is a ${fan.size_mm} mm fan, so it fits ${fan.size_mm} mm case fan slots. ${compatCases.length} of our ${data.cases.length} cases have at least one such slot (${totalSlots} slots in total). 160 / 170 mm slots keep the case's own default fan rating.`,
+        `佢係 ${fan.size_mm} mm 風扇，對應 ${fan.size_mm} mm 機箱風扇槽位。資料庫 20 款機箱中有 ${compatCases.length} 款設有至少一個 ${fan.size_mm} mm 槽位（合共 ${totalSlots} 個）。160／170 mm 槽位會沿用機箱預設風扇額定值。`,
+        `${fan.size_mm} mm ファンなので、${fan.size_mm} mm のケースファンスロットに対応します。データベースの ${data.cases.length} ケース中 ${compatCases.length} ケースに該当スロットがあり、合計 ${totalSlots} スロットです。160／170 mm スロットはケース標準の定格値のままです。`,
+        `${fan.size_mm} mm 팬이므로 ${fan.size_mm} mm 케이스 팬 슬롯에 맞습니다. 데이터베이스의 ${data.cases.length}개 케이스 중 ${compatCases.length}개에 해당 슬롯이 있으며 총 ${totalSlots}개입니다. 160／170 mm 슬롯은 케이스 기본 정격을 유지합니다.`,
+      ),
+    },
+    {
+      q: tr(
+        locale,
+        `Does choosing the ${fan.name} change the simulation results?`,
+        `揀 ${fan.name} 會唔會改變模擬結果？`,
+        `${fan.name} を選ぶとシミュレーション結果は変わりますか？`,
+        `${fan.name}을(를) 선택하면 시뮬레이션 결과가 달라지나요?`,
+      ),
+      a: tr(
+        locale,
+        `Yes. When selected as the case fan model it replaces the rated CFM of ${fan.size_mm} mm case fan slots, which changes airflow, pressure, dust and estimated temperatures. Radiator fans stay bound to the CPU cooler's own rating, and the case-default option reproduces the original numbers.`,
+        `會。喺模擬器揀咗佢做機箱風扇型號之後，${fan.size_mm} mm 機箱風扇槽位會改用佢嘅額定 CFM，風量、氣壓、入塵同溫度估算都會跟住變。冷排風扇維持散熱器本身嘅額定值；揀「機箱預設」就會還原原本數字。`,
+        `はい。ケースファンモデルとして選択すると ${fan.size_mm} mm ケースファンスロットの定格 CFM が置き換わり、風量・気圧・ホコリ・推定温度が変わります。ラジエーターファンは CPU クーラー標準のままで、「ケース標準」を選ぶと元の数値に戻ります。`,
+        `네. 케이스 팬 모델로 선택하면 ${fan.size_mm} mm 케이스 팬 슬롯의 정격 CFM이 대체되어 풍량, 압력, 먼지, 추정 온도가 달라집니다. 라디에이터 팬은 CPU 쿨러 정격을 유지하며, '케이스 기본'을 선택하면 원래 수치로 돌아갑니다.`,
+      ),
+    },
+  ];
+
+  const alternatives = data.fans.filter((f) => f.id !== fan.id && f.size_mm === fan.size_mm).slice(0, 3).map((f) => f.id);
+
+  const body = `${crumbsHtml([
+    { label: tr(locale, 'Home', '首頁', 'ホーム', '홈'), href: homePath(locale) },
+    { label: KIND_LABEL.fans[locale], href: hubPath(locale, 'fans') },
+    { label: fan.name },
+  ])}
+<article>
+  <p class="kicker">${esc(KIND_KICKER.fans[locale])}</p>
+  <h1>${esc(fan.name)}</h1>
+  <p class="lead">${esc(lead)}</p>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated', '最後更新'))} ${esc(tr(locale, '25 December 2026', '2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${fan.size_mm} mm</span>${fan.rgb ? '<span class="pill pill-orange">RGB</span>' : ''}</div>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this fan →', '用呢款風扇開啟模擬器 →', 'このファンでシミュレーターを開く →', '이 팬으로 시뮬레이터 열기 →'))}</a>
+    <a class="btn" href="${hubPath(locale, 'fans')}">${esc(tr(locale, 'All case fans', '所有機箱風扇', 'すべてのケースファン', '모든 케이스 팬'))}</a>
+  </div>
+  ${buyBoxHtml(locale, 'fan', fan.id, fan.name)}
+  ${stats}
+
+  <section class="section">
+    <h2 class="sec">${esc(tr(locale, 'Specifications', '詳細規格', '仕様', '사양'))}</h2>
+    ${kvTable(locale, specRows)}
+  </section>
+
+  <section class="section">
+    <h2 class="sec">${esc(tr(locale, `Case fan-slot compatibility (${data.cases.length} cases)`, `機箱風扇槽位相容性（${data.cases.length} 款機箱）`, `ケースファンスロット互換性（${data.cases.length} ケース）`, `케이스 팬 슬롯 호환성 (${data.cases.length}개)`))}</h2>
+    ${caseTable}
+    <p class="note">${esc(
+      tr(
+        locale,
+        'Only slots whose frame size matches the fan (120 or 140 mm) use the fan airflow. 160 / 170 mm slots and radiator-bound slots keep their own ratings.',
+        '只有尺寸相符（120 或 140 mm）嘅機箱風扇槽位會採用呢款風扇嘅風量；160／170 mm 槽位同冷排聯動槽位維持原本額定值。',
+        'ファンフレームサイズ（120 または 140 mm）が一致するスロットのみ、このファンの風量を使用します。160／170 mm スロットとラジエーター連動スロットは元の定格値のままです。',
+        '팬 프레임 크기(120 또는 140 mm)가 일치하는 슬롯에만 이 팬의 풍량이 적용됩니다. 160／170 mm 슬롯과 라디에이터 연동 슬롯은 원래 정격을 유지합니다.',
+      ),
+    )}</p>
+  </section>
+
+  <section class="section">
+    <h2 class="sec">${esc(tr(locale, 'Reference build estimate', '預設配置溫度估算', '参考構成の推定温度', '참고 구성 추정치'))}</h2>
+    <div class="panel">
+      <p class="mt-0">${esc(
+        tr(
+          locale,
+          `Reference configuration: ${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}, case fan model ${fan.name}, 24°C ambient, gaming load.`,
+          `參考配置：${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}、機箱風扇型號 ${fan.name}、室溫 24°C、打機負載。`,
+          `参考構成：${refCase.name}、${preset.cpu.name}、${preset.gpu.name}、${preset.cooler.name}、ケースファンモデル ${fan.name}、室温 24°C、ゲーミング負荷。`,
+          `참고 구성: ${refCase.name}, ${preset.cpu.name}, ${preset.gpu.name}, ${preset.cooler.name}, 케이스 팬 모델 ${fan.name}, 실내 24°C, 게이밍 부하.`,
+        ),
+      )}</p>
+      ${refStats}
+      <p class="note">${esc(tr(locale, 'Model estimates for comparison only — not laboratory measurements.', '數值為模型估算，僅供比較參考，並非實驗室測量結果。', 'モデル推定値は比較用 — 実験室測定ではありません。', '모델 추정치는 비교용 — 실험실 측정이 아닙니다.'))}</p>
+    </div>
+  </section>
+
+  ${faqHtml(locale, faqs)}
+  ${relatedHardwareHtml(locale, data, alternatives)}
+  ${relatedGuidesHtml(locale, ['fan-count-rpm-and-noise-tradeoff', 'case-airflow-basics', 'positive-vs-negative-pressure'])}
+  ${ctaBandHtml(locale, cta, tr(locale, `Try the ${fan.name} in the simulator`, `喺模擬器試下 ${fan.name}`, `シミュレーターで ${fan.name} を試す`, `시뮬레이터에서 ${fan.name} 사용해 보기`))}
+</article>`;
+
+  return JSON.stringify({
+    body,
+    meta: {
+      title: fanTitle(locale, fan),
+      description: fanDescription(locale, fan),
+      path,
+      name: fan.name,
+      brand: fan.brand,
+      category: 'Case fan',
+      kind: 'fan' as const,
+      faqs,
+    },
+  });
+}
 
 function guideSimLink(locale: Locale, guide: Guide, data: HardwareData): string {
   const cfg = sanitizeConfig({ ...createDefaultConfig(data), ambientC: 24, load: 'gaming', ...(guide.simPatch ?? {}) }, data);
@@ -1306,6 +1699,7 @@ function guideBody(locale: Locale, data: HardwareData, guide: Guide): string {
 ${sectionsHtml}
   </div>
   ${faqHtml(locale, g.faqs)}
+  ${relatedHardwareHtml(locale, data, GUIDE_HARDWARE[guide.slug] ?? [])}
   ${relatedGuidesHtml(locale, guide.related)}
   ${ctaBandHtml(locale, cta)}
 </article>`;
@@ -1355,14 +1749,28 @@ function hubCards(locale: Locale, kind: HubKind, data: HardwareData): string {
       )
       .join('')}</div>`;
   }
-  return `<div class="cards">${data.gpus
-    .map((g) => {
-      const fit = data.cases.filter((c) => c.clearances_mm.max_gpu_length >= g.dimensions_mm.length).length;
-      return `<a class="card" href="${itemPath(locale, 'gpus', g.id)}">
+  if (kind === 'gpus') {
+    return `<div class="cards">${data.gpus
+      .map((g) => {
+        const fit = data.cases.filter((c) => c.clearances_mm.max_gpu_length >= g.dimensions_mm.length).length;
+        return `<a class="card" href="${itemPath(locale, 'gpus', g.id)}">
         <div class="card-top"><span class="pill pill-cyan">${esc(g.architecture)}</span><span class="pill pill-orange">${esc(tr(locale, `${g.power_w.stress} W stress`, `滿載 ${g.power_w.stress} W`, `ストレス ${g.power_w.stress} W`, `스트레스 ${g.power_w.stress} W`))}</span></div>
         <h3>${esc(g.name)}</h3>
         <p>${esc(tr(locale, `${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} slots · ${g.power_w.gaming} W gaming`, `長 ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} 槽 · 打機 ${g.power_w.gaming} W`, `長さ ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} スロット · ゲーミング ${g.power_w.gaming} W`, `길이 ${g.dimensions_mm.length} mm · ${fmt1(g.dimensions_mm.slots)} 슬롯 · 게이밍 ${g.power_w.gaming} W`))}</p>
         <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases →`, `${fit}/${data.cases.length} 款機箱裝得落 →`, `${fit}/${data.cases.length} ケースに適合 →`, `${fit}/${data.cases.length}개 케이스 호환 →`))}</span>
+      </a>`;
+      })
+      .join('')}</div>`;
+  }
+  // Case fans
+  return `<div class="cards">${data.fans
+    .map((f) => {
+      const fit = data.cases.filter((c) => c.fan_slots.some((s) => s.size_mm === f.size_mm)).length;
+      return `<a class="card" href="${itemPath(locale, 'fans', f.id)}">
+        <div class="card-top"><span class="pill pill-cyan">${f.size_mm} mm</span>${f.rgb ? '<span class="pill pill-orange">RGB</span>' : ''}</div>
+        <h3>${esc(f.name)}</h3>
+        <p>${esc(tr(locale, `${f.airflow_cfm} CFM · ${f.static_pressure_mmh2o} mmH₂O`, `${f.airflow_cfm} CFM · ${f.static_pressure_mmh2o} mmH₂O`))}<br>${esc(tr(locale, `${f.max_rpm} RPM · ${f.noise_dba} dB(A)`, `${f.max_rpm} RPM · ${f.noise_dba} dB(A)`))}</p>
+        <span class="card-meta">${esc(tr(locale, `Fits ${fit}/${data.cases.length} cases →`, `${fit}/${data.cases.length} 款機箱有 ${f.size_mm} mm 槽位 →`, `${fit}/${data.cases.length} ケースに対応 →`, `${fit}/${data.cases.length}개 케이스 호환 →`))}</span>
       </a>`;
     })
     .join('')}</div>`;
@@ -1467,6 +1875,32 @@ function hubBody(locale: Locale, data: HardwareData, kind: HubKind): string {
         ko: '2슬롯 1080p 카드부터 355 mm 플래그십까지. 모든 GPU 페이지에 치수, 전력, 플로스루 폐열, 20개 케이스의 장착 여부와 여유를 정리했습니다.',
       },
     },
+    fans: {
+      title: {
+        en: 'Case Fan Database: 20 Popular 120 mm & 140 mm Fans Compared',
+        'zh-HK': '機箱風扇資料庫：20 款人氣 120 mm／140 mm 風扇比較',
+        ja: 'ケースファンデータベース：人気 120 mm・140 mm ファン 20 種を比較',
+        ko: '케이스 팬 데이터베이스: 인기 120 mm·140 mm 팬 20종 비교',
+      },
+      desc: {
+        en: 'Compare 20 popular 120 mm and 140 mm case fans by airflow (CFM), static pressure, maximum RPM, noise level and which PC cases have matching fan slots.',
+        'zh-HK': '比較 20 款人氣 120 mm 同 140 mm 機箱風扇嘅風量（CFM）、靜壓、最高轉速、噪音，以及邊啲機箱有對應風扇槽位。',
+        ja: '人気の 120 mm・140 mm ケースファン 20 種を風量（CFM）、静圧、最高回転数、騒音値、対応するケースファンスロットで比較。',
+        ko: '인기 있는 120 mm·140 mm 케이스 팬 20종을 풍량(CFM), 정압, 최고 RPM, 소음, 호환 케이스 팬 슬롯으로 비교하세요.',
+      },
+      h1: {
+        en: 'Case Fan Database',
+        'zh-HK': '機箱風扇資料庫',
+        ja: 'ケースファンデータベース',
+        ko: '케이스 팬 데이터베이스',
+      },
+      lead: {
+        en: 'Twenty of the most popular 120 mm and 140 mm case fans with the airflow, static pressure, speed and noise ratings the simulator uses when you pick a fan model. Open any fan for specifications, case slot compatibility and a reference build estimate.',
+        'zh-HK': '收錄 20 款最受歡迎嘅 120 mm 同 140 mm 機箱風扇，包括模擬器揀風扇型號時會用到嘅風量、靜壓、轉速同噪音數據。打開任何一款可以睇到規格、機箱槽位相容性同參考配置估算。',
+        ja: 'シミュレーターでファンモデルを選ぶときに使う風量・静圧・回転数・騒音データを備えた、人気の 120 mm・140 mm ケースファン 20 種。各ファンを開くと仕様、ケーススロット互換性、参考構成の推定値を確認できます。',
+        ko: '시뮬레이터에서 팬 모델을 선택할 때 사용하는 풍량·정압·회전수·소음 데이터를 갖춘 인기 120 mm·140 mm 케이스 팬 20종. 각 팬을 열면 사양, 케이스 슬롯 호환성, 참고 구성 추정치를 볼 수 있습니다.',
+      },
+    },
   };
   const meta = info[kind];
   const path = hubPath(locale, kind);
@@ -1565,7 +1999,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         title: string;
         description: string;
         path: string;
-        kind: 'case' | 'cooler' | 'cpu' | 'gpu';
+        kind: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan';
         name: string;
         brand: string;
         category?: string;
@@ -1582,6 +2016,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
       cooler: { hub: hubPath(locale, 'coolers'), label: KIND_LABEL.coolers[locale] },
       cpu: { hub: hubPath(locale, 'cpus'), label: KIND_LABEL.cpus[locale] },
       gpu: { hub: hubPath(locale, 'gpus'), label: KIND_LABEL.gpus[locale] },
+      fan: { hub: hubPath(locale, 'fans'), label: KIND_LABEL.fans[locale] },
     };
     const hub = hubForKind[m.kind];
     const graph: unknown[] = [
@@ -1590,7 +2025,16 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
         '@type': 'Product',
         name: m.name,
         brand: { '@type': 'Brand', name: m.brand },
-        category: m.kind === 'case' ? 'Computer case' : m.kind === 'cooler' ? 'CPU cooler' : m.kind === 'cpu' ? 'Processor' : 'Graphics card',
+        category:
+          m.kind === 'case'
+            ? 'Computer case'
+            : m.kind === 'cooler'
+              ? 'CPU cooler'
+              : m.kind === 'cpu'
+                ? 'Processor'
+                : m.kind === 'gpu'
+                  ? 'Graphics card'
+                  : 'Case fan',
         description: m.description,
         url: canonical,
         image: `${siteUrlArg}/og-image.png`,
@@ -1614,10 +2058,18 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     });
   };
 
-  // ---- Hardware item pages (80 items × 4 locales) ----------------------------
+  // ---- Hardware item pages (100 items × 4 locales) ---------------------------
   for (const kind of HUB_KINDS) {
-    const list: Array<PcCase | Cooler | Cpu | Gpu> =
-      kind === 'cases' ? data.cases : kind === 'coolers' ? data.coolers : kind === 'cpus' ? data.cpus : data.gpus;
+    const list: Array<PcCase | Cooler | Cpu | Gpu | FanModel> =
+      kind === 'cases'
+        ? data.cases
+        : kind === 'coolers'
+          ? data.coolers
+          : kind === 'cpus'
+            ? data.cpus
+            : kind === 'gpus'
+              ? data.gpus
+              : data.fans;
     for (const item of list) {
       for (const locale of LOCALES) {
         const parsed = JSON.parse(
@@ -1627,7 +2079,9 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
               ? coolerBody(locale, data, thermalOf, item as Cooler)
               : kind === 'cpus'
                 ? cpuBody(locale, data, thermalOf, item as Cpu)
-                : gpuBody(locale, data, thermalOf, item as Gpu),
+                : kind === 'gpus'
+                  ? gpuBody(locale, data, thermalOf, item as Gpu)
+                  : fanBody(locale, data, thermalOf, item as FanModel),
         );
         const html = renderItemPage(locale, parsed, siteUrl);
         addRawPage(locale, itemPath(locale, kind, item.id), html);
@@ -1760,8 +2214,8 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
   files.set('sitemap.xml', sitemap);
   files.set('robots.txt', robots);
 
-  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length) * LOCALES.length;
-  const hubs = (HUB_KINDS.length + 1) * LOCALES.length; // 4 hubs + guides hub, per locale
+  const items = (data.cases.length + data.coolers.length + data.cpus.length + data.gpus.length + data.fans.length) * LOCALES.length;
+  const hubs = (HUB_KINDS.length + 1) * LOCALES.length; // 5 hubs + guides hub, per locale
   return {
     pages,
     files,

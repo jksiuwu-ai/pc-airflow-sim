@@ -4,7 +4,7 @@ import ConfigPanel from './components/ConfigPanel';
 import CaseCanvas from './components/CaseCanvas';
 import ResultPanel from './components/ResultPanel';
 import SelectedPartsCard from './components/SelectedPartsCard';
-import { hardwareData } from './data';
+import { getFan, hardwareData } from './data';
 import type {
   AirflowDirection,
   AioFanMode,
@@ -300,21 +300,22 @@ export default function App() {
 
   // ---- Derived model --------------------------------------------------------
   const { pcCase, cpu, gpu, cooler } = useMemo(() => resolveBuild(hardwareData, config), [config]);
+  const fanModel = useMemo(() => (config.fanModelId ? getFan(config.fanModelId) ?? null : null), [config.fanModelId]);
   const mountOptions = useMemo(
     () => (cooler.type === 'aio' ? evaluateRadiatorMounts(pcCase, cooler, config.topGlass) : []),
     [pcCase, cooler, config.topGlass],
   );
   const thermal = useMemo(
-    () => computeThermal({ pcCase, cpu, gpu, cooler, config }),
-    [pcCase, cpu, gpu, cooler, config],
+    () => computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel }),
+    [pcCase, cpu, gpu, cooler, config, fanModel],
   );
   const compatIssues = useMemo(
     () => checkCompatibility(pcCase, cooler, gpu, mountOptions, config.aioZone),
     [pcCase, cooler, gpu, mountOptions, config.aioZone],
   );
   const advice = useMemo(
-    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config }, thermal),
-    [pcCase, cpu, gpu, cooler, config, thermal],
+    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config, fanModel }, thermal),
+    [pcCase, cpu, gpu, cooler, config, fanModel, thermal],
   );
 
   // Clamp the selected fan if the case layout no longer has the slot.
@@ -336,6 +337,9 @@ export default function App() {
   };
   const handleCoolerChange = (coolerId: string): void => {
     setConfig((c) => changeCooler(c, hardwareData, coolerId));
+  };
+  const handleFanModelChange = (fanModelId: string | null): void => {
+    setConfig((c) => sanitizeConfig({ ...c, fanModelId }, hardwareData));
   };
   const handleTopGlassChange = (on: boolean): void => {
     setConfig((c) => setTopGlassMode(c, hardwareData, on));
@@ -498,19 +502,13 @@ export default function App() {
   // ---- Panels ---------------------------------------------------------------
   const configPanel = (
     <ConfigPanel
-      data={hardwareData}
       config={config}
       pcCase={pcCase}
       cpu={cpu}
       gpu={gpu}
       cooler={cooler}
       mountOptions={mountOptions}
-      thermal={thermal}
       locale={locale}
-      onCaseChange={handleCaseChange}
-      onCpuChange={handleCpuChange}
-      onGpuChange={handleGpuChange}
-      onCoolerChange={handleCoolerChange}
       onTopGlassChange={handleTopGlassChange}
       onAirDirectionChange={handleAirDirectionChange}
       onAioZoneChange={handleAioZoneChange}
@@ -523,10 +521,12 @@ export default function App() {
   const canvasPanel = (
     <CaseCanvas
       canvasRef={canvasElRef}
+      data={hardwareData}
       pcCase={pcCase}
       cpu={cpu}
       gpu={gpu}
       cooler={cooler}
+      fanModel={fanModel}
       config={config}
       thermal={thermal}
       locale={locale}
@@ -543,6 +543,11 @@ export default function App() {
       onAioZoneChange={handleAioZoneChange}
       onToggleAirDirection={handleToggleAirDirection}
       onResetFans={handleResetFans}
+      onCaseChange={handleCaseChange}
+      onCpuChange={handleCpuChange}
+      onCoolerChange={handleCoolerChange}
+      onGpuChange={handleGpuChange}
+      onFanModelChange={handleFanModelChange}
     />
   );
 
@@ -574,6 +579,52 @@ export default function App() {
         paused={paused}
         onTogglePause={handleTogglePause}
       />
+
+      {/* Hidden native selects mirroring the in-canvas dropdown buttons: keep the #sel-* controls
+          available for assistive tooling, automation and legacy scripts (placed outside <main> so
+          the purchase section stays the last block inside <main>, right above the footer). */}
+      <div hidden data-legacy-hardware-selects>
+        <label htmlFor="sel-case">{t('field.case')}</label>
+        <select id="sel-case" value={pcCase.id} onChange={(e) => handleCaseChange(e.target.value)}>
+          {hardwareData.cases.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-cpu">{t('field.cpu')}</label>
+        <select id="sel-cpu" value={cpu.id} onChange={(e) => handleCpuChange(e.target.value)}>
+          {hardwareData.cpus.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-cooler">{t('field.cooler')}</label>
+        <select id="sel-cooler" value={cooler.id} onChange={(e) => handleCoolerChange(e.target.value)}>
+          <optgroup label={t('cooler.group.air')}>
+            {hardwareData.coolers.filter((c) => c.type === 'air').map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </optgroup>
+          <optgroup label={t('cooler.group.aio')}>
+            {hardwareData.coolers.filter((c) => c.type === 'aio').map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {c.radiator_spec.size_mm}mm / {c.radiator_spec.total_thickness_mm}mm
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <label htmlFor="sel-gpu">{t('field.gpu')}</label>
+        <select id="sel-gpu" value={gpu.id} onChange={(e) => handleGpuChange(e.target.value)}>
+          {hardwareData.gpus.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-fan">{t('field.fan')}</label>
+        <select id="sel-fan" value={fanModel?.id ?? ''} onChange={(e) => handleFanModelChange(e.target.value || null)}>
+          <option value="">{t('hw.fanDefault')}</option>
+          {hardwareData.fans.map((f) => (
+            <option key={f.id} value={f.id}>{f.name}</option>
+          ))}
+        </select>
+      </div>
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">
         {isDesktop ? (
@@ -617,7 +668,7 @@ export default function App() {
         )}
 
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
-        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} locale={locale} />
+        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} locale={locale} />
       </main>
 
       <footer className="mt-2">
@@ -634,6 +685,7 @@ export default function App() {
                 ['coolers', 'explore.coolers', '/coolers/'],
                 ['cpus', 'explore.cpus', '/cpus/'],
                 ['gpus', 'explore.gpus', '/gpus/'],
+                ['fans', 'explore.fans', '/fans/'],
               ] as const
             ).map(([id, key, href]) => (
               <a
