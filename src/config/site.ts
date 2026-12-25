@@ -33,7 +33,7 @@ export const OG_IMAGE_PATH = '/og-image.png';
  *   - ANALYTICS_ENDPOINT: optional collector URL; receives JSON `{ event, props, path, ts }` via sendBeacon.
  * Leave both empty to ship with no third-party requests at all.
  */
-export const CF_BEACON_TOKEN = '';
+export const CF_BEACON_TOKEN = '8b8ef4847d864cda9a586fb249153433';
 export const ANALYTICS_ENDPOINT = '';
 
 /** Absolute URL helper for canonical / Open Graph tags. */
