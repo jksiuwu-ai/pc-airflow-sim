@@ -198,6 +198,18 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   const slotRatedCfm = (slot: PcCase['fan_slots'][number]): number =>
     fanModel && fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm;
 
+  // Static-pressure-aware restriction: a fan that can hold pressure loses less flow to the
+  // same panel/radiator impedance. Reference ≈2.2 mmH2O (typical 120mm PWM case fan);
+  // slot-default fans publish no SP curve, so they keep the neutral factor 1.
+  const spFactorFor = (slot: PcCase['fan_slots'][number]): number => {
+    const sp = fanModel && fanModel.size_mm === slot.size_mm ? fanModel.static_pressure_mmh2o : undefined;
+    return sp ? clamp(2.2 / sp, 0.6, 1.5) : 1;
+  };
+  // Fraction of free-air flow surviving a restriction. Impedance bites a little harder at
+  // low RPM (laminar losses dominate), which keeps the 100% calibration point unchanged.
+  const flowFactor = (impedance: number, rpmFrac: number, spFactor: number): number =>
+    clamp(1 - impedance * spFactor * (1 + 0.4 * (1 - clamp(rpmFrac, 0, 1))), 0.05, 1);
+
   // -------------------------------------------------------------------------
   // 1. Resolve AIO binding (glass-top mode may disable the top position)
   // -------------------------------------------------------------------------
@@ -243,7 +255,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
       const rpm = clamp(config.aioRpmPct, 0, 100);
       const state: FanState = config.aioFanMode;
       const maxCfm = aioTotalCfm / boundCount;
-      const cfm = maxCfm * (rpm / 100) * (1 - slot.panel_impedance) * (1 - aioFinImpedance);
+      const cfm = maxCfm * (rpm / 100) * flowFactor(slot.panel_impedance, rpm / 100, 1) * (1 - aioFinImpedance);
       return {
         slot,
         state,
@@ -262,7 +274,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     const storedRpm = setting ? setting.rpm_pct : slot.default_rpm_pct;
     const rpm = state === 'none' ? 0 : clamp(storedRpm, 0, 100);
     const ratedCfm = slotRatedCfm(slot);
-    const cfm = state === 'none' ? 0 : ratedCfm * (rpm / 100) * (1 - slot.panel_impedance);
+    const cfm = state === 'none' ? 0 : ratedCfm * (rpm / 100) * flowFactor(slot.panel_impedance, rpm / 100, spFactorFor(slot));
     return {
       slot,
       state,
@@ -619,6 +631,17 @@ export function computeThermal(input: ThermalInput): ThermalResult {
         A[i][i + 1] -= g;
       }
     }
+    // Top intake jets blow downwards across the CPU zone: carry a share of the top zone's
+    // heat (e.g. from an intake radiator) down into the CPU zone instead of only mixing.
+    if (topIntakeCfm > 0.01) {
+      const down = 0.35 * topIntakeCfm * derate;
+      A[Z_TOP][Z_TOP] += down;
+      A[Z_CPU][Z_TOP] -= down;
+      // The jet continues downwards through the CPU zone into the GPU zone.
+      const down2 = 0.22 * topIntakeCfm * derate;
+      A[Z_CPU][Z_CPU] += down2;
+      A[Z_GPU][Z_CPU] -= down2;
+    }
     if (f[3] > 0) A[Z_TOP][Z_TOP] += f[3];
     const rhs = q.map((v, idx) => v / AIR_HEAT_CAPACITY_W_PER_CFM_K + extraHeat[idx]);
     const tau = solveLinear(A, rhs);
@@ -691,7 +714,16 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   else rawCpuNoPlume = tauNoPlume[radiatorZoneIdx];
 
   const gpuPlumeToCpu = Math.max(0, rawCpuIntake - rawCpuNoPlume) * retentionGain;
-  const cpuDumpToGpu = aioIntake ? Math.max(0, tau[Z_GPU] - tauNoCpu[Z_GPU]) * retentionGain : 0;
+  // Heated-stream term: air leaving an intake radiator is warmer than ambient by
+  // ΔT = P_cpu / (ρcp · CFM_rad). A zone-dependent share of that stream reaches the GPU
+  // intake directly; only the part the zonal solve missed is added on top.
+  const RAD_DUMP_FRACTION: Record<RadiatorZone, number> = { top: 0.3, front: 0.55, side: 0.45, bottom: 0.5 };
+  const tauDumpToGpu = aioIntake ? Math.max(0, tau[Z_GPU] - tauNoCpu[Z_GPU]) : 0;
+  const explicitDumpToGpu = aioIntake && aioZone && radiatorCfm > 0.01
+    ? (powerCpu / (AIR_HEAT_CAPACITY_W_PER_CFM_K * radiatorCfm)) * RAD_DUMP_FRACTION[aioZone]
+    : 0;
+  const dumpExtraToGpu = Math.max(0, explicitDumpToGpu - tauDumpToGpu);
+  const cpuDumpToGpu = aioIntake ? (tauDumpToGpu + dumpExtraToGpu) * retentionGain : 0;
 
   // Negative pressure recirculation through gaps
   const negRatio =
@@ -702,7 +734,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   // Closed-loop retention gain 1/(1−ρ) on the zone-derived intake rises
   const retentionExtra = Math.max(rawCpuIntake, rawGpuIntake) * (retentionGain - 1);
   const dTCpuIntake = rawCpuIntake * retentionGain + cpuNegFactor * dTNegRecirc;
-  const dTGpuIntake = rawGpuIntake * retentionGain + dTNegRecirc;
+  const dTGpuIntake = rawGpuIntake * retentionGain + dTNegRecirc + dumpExtraToGpu * retentionGain;
 
   // ---- Estimated RAM temperature -------------------------------------------
   // The DIMMs sit right of the CPU socket in the CPU zone. They breathe the local
@@ -724,16 +756,25 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   const ramRise = ramTemp - ambient;
 
   // ---- Final predicted temperatures ---------------------------------------
+  // Airflow-dependent cooler resistance: the published resistance is the 100%-speed
+  // reference; lower radiator airflow raises it with diminishing returns (exponent < 1).
+  const aioRpmFrac = clamp(config.aioRpmPct / 100, 0.04, 1);
+  const coolerResistanceEff = isAio && boundOption !== null
+    ? cooler.cooling_spec.thermal_resistance_c_per_w * clamp(Math.pow(1 / aioRpmFrac, 0.25), 1, 2.2)
+    : cooler.cooling_spec.thermal_resistance_c_per_w;
+  // GPU cooler resistance stays at its reference value: the card's own fan curve
+  // compensates for case-exchange changes, which the zonal intake term already captures.
+  const gpuResistanceEff = gpu.thermal_spec.cooler_resistance_c_per_w;
   const cpuRaw =
     ambient +
     dTCpuIntake +
     cpu.thermal_spec.base_hotspot_offset_c +
-    powerCpu * (cpu.thermal_spec.die_to_ihs_resistance_c_per_w + cooler.cooling_spec.thermal_resistance_c_per_w);
+    powerCpu * (cpu.thermal_spec.die_to_ihs_resistance_c_per_w + coolerResistanceEff);
   const gpuRaw =
     ambient +
     dTGpuIntake +
     gpu.thermal_spec.base_temp_offset_c +
-    powerGpu * gpu.thermal_spec.cooler_resistance_c_per_w;
+    powerGpu * gpuResistanceEff;
   const cpuTemp = Math.min(cpu.thermal_spec.tj_max_c, cpuRaw);
   const gpuTemp = Math.min(gpu.thermal_spec.tj_max_c, gpuRaw);
   const cpuThrottled = cpuRaw >= cpu.thermal_spec.tj_max_c;

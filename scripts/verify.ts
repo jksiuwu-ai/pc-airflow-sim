@@ -109,16 +109,21 @@ function tempFormulaCheck(label: string, cfg: SimConfig, thermal: ThermalResult)
   const b = resolveBuild(data, cfg);
   const pCpu = b.cpu.power_w[cfg.load];
   const pGpu = b.gpu.power_w[cfg.load];
+  const clamp01 = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+  const coolerResistanceEff = b.cooler.type === 'aio' && thermal.aio_bound
+    ? b.cooler.cooling_spec.thermal_resistance_c_per_w * clamp01(Math.pow(1 / clamp01(cfg.aioRpmPct / 100, 0.04, 1), 0.25), 1, 2.2)
+    : b.cooler.cooling_spec.thermal_resistance_c_per_w;
+  const gpuResistanceEff = b.gpu.thermal_spec.cooler_resistance_c_per_w;
   const cpuRaw =
     cfg.ambientC +
     thermal.dT_cpu_intake_c +
     b.cpu.thermal_spec.base_hotspot_offset_c +
-    pCpu * (b.cpu.thermal_spec.die_to_ihs_resistance_c_per_w + b.cooler.cooling_spec.thermal_resistance_c_per_w);
+    pCpu * (b.cpu.thermal_spec.die_to_ihs_resistance_c_per_w + coolerResistanceEff);
   const gpuRaw =
     cfg.ambientC +
     thermal.dT_gpu_intake_c +
     b.gpu.thermal_spec.base_temp_offset_c +
-    pGpu * b.gpu.thermal_spec.cooler_resistance_c_per_w;
+    pGpu * gpuResistanceEff;
   assert.ok(Math.abs(cpuRaw - thermal.cpu_temp_raw_c) < 1e-9, `${label}: CPU formula mismatch`);
   assert.ok(Math.abs(gpuRaw - thermal.gpu_temp_raw_c) < 1e-9, `${label}: GPU formula mismatch`);
   assert.ok(Math.abs(Math.min(b.cpu.thermal_spec.tj_max_c, cpuRaw) - thermal.cpu_temp_c) < 1e-9, `${label}: CPU clamp`);
@@ -411,7 +416,7 @@ section('8. Air-cooler airflow diagnostics & derate');
   const topSteal = computeThermal({ ...resolveBuild(data, topStealCfg), config: topStealCfg });
   check('top-front exhaust stealing tower intake detected', topSteal.diagnostics.some((d) => d.code === 'diag.top_steal_tower') && topSteal.derate_breakdown.top_steal > 0.01);
   check('top steal lowers derate factor & raises CPU intake', topSteal.derate_factor < base.thermal.derate_factor);
-  check('top_1 (behind the socket, x < socket) is not counted as a stealer', Math.abs(topSteal.derate_breakdown.top_steal - 0.18 * (2 * 62 * 0.65 * 0.86) / base.thermal.total_intake_cfm) < 1e-9);
+  check('top_1 (behind the socket, x < socket) is not counted as a stealer', Math.abs(topSteal.derate_breakdown.top_steal - 0.18 * (2 * 62 * 0.65 * 0.8404) / base.thermal.total_intake_cfm) < 1e-9);
   console.log(`    top steal: breakdown=${topSteal.derate_breakdown.top_steal.toFixed(3)} derate=${topSteal.derate_factor.toFixed(3)} dT_cpu_in=${topSteal.dT_cpu_intake_c.toFixed(2)} (base ${base.thermal.dT_cpu_intake_c.toFixed(2)})`);
 
   // adjacent short circuit + top steal: top_1 intake, top_2 exhaust
@@ -426,7 +431,7 @@ section('8. Air-cooler airflow diagnostics & derate');
   }, data);
   const shortT = computeThermal({ ...resolveBuild(data, shortCfg), config: shortCfg });
   check('adjacent intake/exhaust short circuit detected', shortT.diagnostics.some((d) => d.code === 'diag.short_circuit' && d.params?.zone === 'top') && shortT.derate_breakdown.short_circuit > 0);
-  check('short circuit wasted CFM = 0.5 × min(fan CFMs)', Math.abs(shortT.short_circuit_wasted_cfm - 0.5 * Math.min(62 * 0.65 * 0.86, 62 * 0.65 * 0.86)) < 0.01);
+  check('short circuit wasted CFM = 0.5 × min(fan CFMs)', Math.abs(shortT.short_circuit_wasted_cfm - 0.5 * Math.min(62 * 0.65 * 0.8404, 62 * 0.65 * 0.8404)) < 0.01);
   console.log(`    short circuit: wasted=${shortT.short_circuit_wasted_cfm.toFixed(2)} CFM p=${shortT.derate_breakdown.short_circuit.toFixed(3)} derate=${shortT.derate_factor.toFixed(3)}`);
 
   // rear collision: rear_1 intake while tower is R→L
@@ -462,6 +467,21 @@ section('9. AIO thermal coupling: top exhaust radiator vs intake radiator + RTX 
   check('side intake → GPU runs hotter than with top exhaust', sideIntake.thermal.gpu_temp_c > topRad.thermal.gpu_temp_c);
   check('side intake → CPU runs cooler than with top exhaust', sideIntake.thermal.cpu_temp_c < topRad.thermal.cpu_temp_c);
   tempFormulaCheck('side intake', sideIntake.cfg, sideIntake.thermal);
+
+  // Top intake radiator: heated air must be transported downwards into the CPU/GPU zones,
+  // not just pool in the top zone (regression: top-mount dump used to vanish).
+  const topIntake = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', aioZone: 'top', aioFanMode: 'intake', aioRpmPct: 70 });
+  check('top intake radiator dumps CPU heat towards the GPU zone (cpu_dump_to_gpu > 0.3°C)', topIntake.thermal.cpu_dump_to_gpu_c > 0.3, `cpu_dump=${topIntake.thermal.cpu_dump_to_gpu_c.toFixed(2)}°C CPU=${topIntake.thermal.cpu_temp_c.toFixed(1)} GPU=${topIntake.thermal.gpu_temp_c.toFixed(1)}`);
+  tempFormulaCheck('top intake', topIntake.cfg, topIntake.thermal);
+
+  // Airflow-dependent AIO resistance: 100% radiator speed must beat 50% by a realistic
+  // margin (previously the constant resistance made this almost a no-op).
+  const rpm50Cfg = sanitizeConfig({ ...topRad.cfg, aioRpmPct: 50 }, data);
+  const rpm50T = computeThermal({ ...resolveBuild(data, rpm50Cfg), config: rpm50Cfg });
+  const rpm100Cfg = sanitizeConfig({ ...topRad.cfg, aioRpmPct: 100 }, data);
+  const rpm100T = computeThermal({ ...resolveBuild(data, rpm100Cfg), config: rpm100Cfg });
+  check('AIO RPM 50% → 100% lowers CPU temp by ≥1°C (airflow-scaled resistance)', rpm100T.cpu_temp_c < rpm50T.cpu_temp_c - 1.0, `50%=${rpm50T.cpu_temp_c.toFixed(1)}°C · 100%=${rpm100T.cpu_temp_c.toFixed(1)}°C`);
+  tempFormulaCheck('aio rpm100', rpm100Cfg, rpm100T);
 
   // 5080 gaming default should not raise the high-power GPU warning
   const defaultT = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg });
@@ -3209,10 +3229,10 @@ section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardwar
   const slot140 = t140.fans.find((f) => f.slot.id === s140.id)!;
   const other120 = t140.fans.find((f) => !f.is_radiator && !f.disabled && f.slot.size_mm === 120);
   check(
-    'a 140 mm fan applies to 140 mm case slots only (effective CFM = 72.8 × 70% × (1 − panel impedance)); 120 mm slots on the same case keep their own CFM',
+    'a 140 mm fan applies to 140 mm case slots only (effective CFM = 72.8 × 70% × static-pressure-aware panel factor); 120 mm slots on the same case keep their own CFM',
     !slot140.is_radiator &&
       slot140.max_cfm === p14.airflow_cfm &&
-      Math.abs(slot140.effective_cfm - p14.airflow_cfm * 0.7 * (1 - slot140.panel_impedance)) < 1e-9 &&
+      Math.abs(slot140.effective_cfm - p14.airflow_cfm * 0.7 * (1 - slot140.panel_impedance * Math.min(1.5, Math.max(0.6, 2.2 / p14.static_pressure_mmh2o)) * 1.12)) < 1e-9 &&
       (!other120 || other120.max_cfm === other120.slot.max_cfm),
     `${c140.id}/${s140.id} max ${slot140.max_cfm} CFM · eff ${slot140.effective_cfm.toFixed(2)}`,
   );
@@ -3543,7 +3563,7 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
       sidebarSrc.includes("diagnostics: false") &&
       sidebarSrc.includes("advice: false") &&
       sidebarSrc.includes('aria-expanded={expanded}') &&
-      sidebarSrc.includes('data-sidebar-alert={alert}') &&
+      sidebarSrc.includes("data-sidebar-alert={alert ?? 'none'}") &&
       resultSrc3.includes("section=\"power\"") &&
       resultSrc3.includes("section=\"diagnostics\""),
   );
@@ -3600,6 +3620,45 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
     return html.includes(`href="${lp('/psus/', loc)}"`);
   });
   check('static pages link to the PSU hub (localized /psus/ path) from the header/footer navigation', navOk);
+}
+
+// ===========================================================================
+section('31. Calibration benchmarks vs published references (delta-over-ambient)');
+{
+  // Hardware & Co (LF3 360, Intel 253 W): 50% PWM delta 56.7 vs 100% PWM delta 50.1 → −6.6°C.
+  const lf3Base = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', cpuId: 'intel_i9_14900k', gpuId: 'rx_7600', load: 'stress', aioZone: 'top', aioFanMode: 'exhaust' });
+  const rpm50 = computeThermal({ ...resolveBuild(data, sanitizeConfig({ ...lf3Base.cfg, aioRpmPct: 50 }, data)), config: sanitizeConfig({ ...lf3Base.cfg, aioRpmPct: 50 }, data) });
+  const rpm100 = computeThermal({ ...resolveBuild(data, sanitizeConfig({ ...lf3Base.cfg, aioRpmPct: 100 }, data)), config: sanitizeConfig({ ...lf3Base.cfg, aioRpmPct: 100 }, data) });
+  const rpmDrop = rpm50.cpu_temp_c - rpm100.cpu_temp_c;
+  check('LF3 360 @253W: model RPM 50%→100% drop in published band (measured −6.6°C)', rpmDrop > 3 && rpmDrop < 10, `model −${rpmDrop.toFixed(1)}°C (50%=${rpm50.cpu_temp_c.toFixed(1)} · 100%=${rpm100.cpu_temp_c.toFixed(1)})`);
+
+  // Club386 (NH-D15 G2, Intel 253W, max fan): CPU 87.0°C absolute ≈65°C over ~22°C ambient, open bench.
+  // Simulator runs in-case at 24°C ambient, so allow +9°C of headroom.
+  const nhd = make({ caseId: 'corsair_4000d_airflow', coolerId: 'noctua_nh_d15_g2', cpuId: 'intel_i9_14900k', gpuId: 'rx_7600', load: 'stress' });
+  const nhdDelta = nhd.thermal.cpu_temp_c - nhd.thermal.ambient_c;
+  check('NH-D15 G2 @253W Intel: model delta-over-ambient within published band (~65°C open bench)', nhdDelta > 56 && nhdDelta < 74, `model Δ=${nhdDelta.toFixed(1)}°C (CPU ${nhd.thermal.cpu_temp_c.toFixed(1)}°C)`);
+  tempFormulaCheck('nhd15 intel', nhd.cfg, nhd.thermal);
+
+  // Igor's Lab (PS120 SE, 7900X, 200W, 40 dB(A), open bench): Die-average delta 69.3°C.
+  // Simulator reports a hotspot-style reading in-case, so allow a −7/+9°C band.
+  const ps = make({ caseId: 'corsair_4000d_airflow', coolerId: 'thermalright_ps120_se', cpuId: 'amd_7900x', gpuId: 'rx_7600', load: 'stress' });
+  const psDelta = ps.thermal.cpu_temp_c - ps.thermal.ambient_c;
+  check('PS120 SE @200W AMD: model delta-over-ambient within published band (~69°C open bench)', psDelta > 62 && psDelta < 78, `model Δ=${psDelta.toFixed(1)}°C (CPU ${ps.thermal.cpu_temp_c.toFixed(1)}°C)`);
+  tempFormulaCheck('ps120 amd', ps.cfg, ps.thermal);
+
+  // Bottom-mount intake radiator must also dump CPU heat towards the GPU zone.
+  const botIn = make({ caseId: 'lian_li_o11_vision_compact', coolerId: 'arctic_lf3_360', gpuId: 'rtx_5090', cpuId: 'amd_9800x3d', load: 'stress', aioZone: 'bottom', aioFanMode: 'intake', aioRpmPct: 70 });
+  check('bottom intake radiator dumps CPU heat (cpu_dump_to_gpu > 0.3°C)', botIn.thermal.aio_bound && botIn.thermal.cpu_dump_to_gpu_c > 0.3, `cpu_dump=${botIn.thermal.cpu_dump_to_gpu_c.toFixed(2)}°C`);
+
+  // Static-pressure retention: at the same marked RPM, a high-SP fan keeps more of its
+  // rated flow through the same panel impedance than a low-SP fan.
+  const retentionOf = (fanId: string): number => {
+    const fm = getFan(fanId)!;
+    const t = computeThermal({ ...resolveBuild(data, defaultCfg), config: defaultCfg, fanModel: fm });
+    const f = t.fans.find((x) => x.slot.id === 'side_1')!;
+    return f.effective_cfm / (fm.airflow_cfm * (f.rpm_pct / 100));
+  };
+  check('high-static-pressure fan retains more flow through panel impedance than a low-SP fan', retentionOf('arctic_p12_max') > retentionOf('corsair_af120_elite'), `P12 Max=${retentionOf('arctic_p12_max').toFixed(3)} vs AF120 Elite=${retentionOf('corsair_af120_elite').toFixed(3)}`);
 }
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

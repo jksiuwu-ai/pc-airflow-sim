@@ -339,16 +339,31 @@ export function buildCfdMask(
     });
   } else if (cooler.type === 'aio') {
     if (thermal.aio_bound && geo.radiator) {
-      const rg = rangeOfRect(geo.radiator.rect);
-      const cells: number[] = [];
-      for (let j = rg.j0; j <= rg.j1; j++) {
-        for (let i = rg.i0; i <= rg.i1; i++) {
-          if (!inInterior(i, j)) continue;
-          const idx = j * cols + i;
-          if (solid[idx]) continue;
-          cells.push(idx);
-        }
+      // Intake radiator: place the heat just downstream (inside the case) of the radiator
+      // face, on non-vent interior cells, so the heated plume advects into the chamber
+      // instead of being pinned/reset at the vent boundary. Exhaust keeps radiator cells.
+      const radRect = geo.radiator.rect;
+      const intakeZone = config.aioFanMode === 'intake' ? thermal.aio_zone : null;
+      let heatRect = radRect;
+      if (intakeZone) {
+        const d = fanFlowDirection(intakeZone, 'intake');
+        heatRect = { ...radRect, x: radRect.x + d.x * 0.05, y: radRect.y + d.y * 0.05 };
       }
+      const collectCells = (rect: Rect, skipVent: boolean): number[] => {
+        const rg = rangeOfRect(rect);
+        const cells: number[] = [];
+        for (let j = rg.j0; j <= rg.j1; j++) {
+          for (let i = rg.i0; i <= rg.i1; i++) {
+            if (!inInterior(i, j)) continue;
+            const idx = j * cols + i;
+            if (solid[idx] || open[idx] || (skipVent && vent[idx])) continue;
+            cells.push(idx);
+          }
+        }
+        return cells;
+      };
+      let cells = collectCells(heatRect, intakeZone !== null);
+      if (cells.length === 0) cells = collectCells(radRect, false);
       if (cells.length > 0 && powerCpu > 0.01) {
         const per = (powerCpu * heatPerWatt) / cells.length;
         for (const idx of cells) {

@@ -80,7 +80,7 @@
       "socket": "LGA1851",
       "power_w": { "idle": 18, "gaming": 95, "stress": 245 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.105,
+        "die_to_ihs_resistance_c_per_w": 0.078,
         "base_hotspot_offset_c": 4,
         "tj_max_c": 105
       }
@@ -92,7 +92,7 @@
       "socket": "LGA1851",
       "power_w": { "idle": 16, "gaming": 85, "stress": 215 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.112,
+        "die_to_ihs_resistance_c_per_w": 0.084,
         "base_hotspot_offset_c": 4,
         "tj_max_c": 105
       }
@@ -104,7 +104,7 @@
       "socket": "LGA1700",
       "power_w": { "idle": 22, "gaming": 125, "stress": 253 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.118,
+        "die_to_ihs_resistance_c_per_w": 0.08,
         "base_hotspot_offset_c": 5,
         "tj_max_c": 100
       }
@@ -116,7 +116,7 @@
       "socket": "LGA1851",
       "power_w": { "idle": 14, "gaming": 65, "stress": 159 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.130,
+        "die_to_ihs_resistance_c_per_w": 0.100,
         "base_hotspot_offset_c": 4,
         "tj_max_c": 105
       }
@@ -200,7 +200,7 @@
       "socket": "LGA1700",
       "power_w": { "idle": 22, "gaming": 120, "stress": 253 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.118,
+        "die_to_ihs_resistance_c_per_w": 0.08,
         "base_hotspot_offset_c": 5,
         "tj_max_c": 100
       }
@@ -212,7 +212,7 @@
       "socket": "LGA1700",
       "power_w": { "idle": 20, "gaming": 105, "stress": 253 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.120,
+        "die_to_ihs_resistance_c_per_w": 0.082,
         "base_hotspot_offset_c": 5,
         "tj_max_c": 100
       }
@@ -224,7 +224,7 @@
       "socket": "LGA1700",
       "power_w": { "idle": 15, "gaming": 68, "stress": 181 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.140,
+        "die_to_ihs_resistance_c_per_w": 0.107,
         "base_hotspot_offset_c": 4,
         "tj_max_c": 100
       }
@@ -236,7 +236,7 @@
       "socket": "LGA1700",
       "power_w": { "idle": 16, "gaming": 72, "stress": 181 },
       "thermal_spec": {
-        "die_to_ihs_resistance_c_per_w": 0.135,
+        "die_to_ihs_resistance_c_per_w": 0.102,
         "base_hotspot_offset_c": 4,
         "tj_max_c": 100
       }
