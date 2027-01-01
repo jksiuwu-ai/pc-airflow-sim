@@ -74,7 +74,7 @@ function changeKey(ch: AdviceChange): string {
 
 export function adviseFanConfigs(input: ThermalInput, currentThermal: ThermalResult): AdviceSuggestion[] {
   const { pcCase, cooler, config } = input;
-  const baseScore = scoreThermal(currentThermal);
+
   const calcById = new Map(currentThermal.fans.map((f) => [f.slot.id, f]));
   const candidates: Array<{
     id: string;
@@ -354,13 +354,26 @@ export function adviseFanConfigs(input: ThermalInput, currentThermal: ThermalRes
   // -------------------------------------------------------------------------
   // C. Simulate, score & select
   // -------------------------------------------------------------------------
-  const seen = new Set<string>([configKey(config)]);
+  return rankCandidates(input, currentThermal, candidates, computeThermal);
+}
+
+/** Re-score only the zonal shortlist with the same CFD estimator as the current build. */
+export function refineAdvice(input: ThermalInput, current: ThermalResult, shortlist: AdviceSuggestion[],
+  estimate: (candidate: ThermalInput) => ThermalResult) {
+  return rankCandidates(input, current, shortlist.map(s => ({ ...s, config: s.nextConfig })), estimate);
+}
+
+function rankCandidates(input: ThermalInput, currentThermal: ThermalResult,
+  candidates: (Pick<AdviceSuggestion, 'id' | 'changes' | 'headlineKey' | 'headlineParams' | 'hideChanges'> & { config: SimConfig })[],
+  estimate: (candidate: ThermalInput) => ThermalResult): AdviceSuggestion[] {
+  const baseScore = scoreThermal(currentThermal);
+  const seen = new Set<string>([configKey(input.config)]);
   const scored: AdviceSuggestion[] = [];
   for (const cand of candidates) {
     const key = configKey(cand.config);
     if (seen.has(key)) continue;
     seen.add(key);
-    const t = computeThermal({ ...input, config: cand.config });
+    const t = estimate({ ...input, config: cand.config });
     const score = scoreThermal(t);
     const improvement = score - baseScore;
     if (!Number.isFinite(improvement) || improvement < ADVICE_MIN_IMPROVEMENT) continue;

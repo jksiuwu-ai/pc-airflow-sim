@@ -1,3 +1,4 @@
+import { LocalHeat } from './LocalHeat';
 import type { JSX } from 'react';
 import type {
   AdviceChange,
@@ -266,6 +267,7 @@ function ResultPanel(props: ResultPanelProps) {
           <span className="text-slate-400">{t('load.' + config.load)} · {totalPower} W</span>
         </div>
 
+        <LocalHeat locale={locale} heat={thermal.local_heat} />
       </SidebarSection>
 
       {/* Airflow & pressure */}
@@ -594,6 +596,7 @@ function ResultPanel(props: ResultPanelProps) {
                   </div>
                   <button
                     type="button"
+                    data-advice-id={s.id}
                     onClick={() => onApplySuggestion(s.nextConfig, s.id)}
                     className="shrink-0 rounded-lg border border-cyan-400/50 bg-cyan-400/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-100 transition hover:bg-cyan-400/25 active:translate-y-px"
                   >

@@ -2093,10 +2093,33 @@ section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hr
     for (const g of GUIDES) expected.add(lp(`/guides/${g.slug}/`, locale));
     for (const h of ['guides', 'cases', 'coolers', 'cpus', 'gpus', 'fans', 'psus']) expected.add(lp(`/${h}/`, locale));
   }
+  for (const locale of L4) {
+    expected.add(lp('/lab/', locale));
+    expected.add(lp('/methodology/', locale));
+    const links = [...pages.get(lp('/lab/',locale))!.html.matchAll(/class="card" href="([^"]+)"/g)];
+    assert.equal(links.length,10);
+    for (const link of links) expected.add(link[1]);
+    for (const link of links) {
+      const image = pages.get(link[1])!.html.match(/src="(\/lab-[a-z0-9-]+\.webp)"/)?.[1];
+      assert.ok(image && existsSync(resolve('public',image.slice(1))), link[1]);
+    }
+    const runs = [...links.map(link => link[1]), ...data.cases.map(c=>lp(`/cases/${c.id}/`,locale))];
+    for (const path of runs) {
+      const configs = [...pages.get(path)!.html.matchAll(/class="lab-run" href="([^"]+)"/g)];
+      assert.equal(configs.length,path.includes('/cases/') ? 4 : 3, path);
+      for (const [,url] of configs) {
+        const [root, hash] = url.replaceAll('&amp;', '&').split('#');
+        assert.equal(root,LOCALE_HOME[locale]);
+        const decoded = decodeShareHash('#'+hash,data);
+        assert.ok(decoded && encodeShareHash(decoded) === hash);
+        if (path.includes('/cases/')) assert.ok(path.endsWith('/'+decoded.caseId+'/'));
+      }
+    }
+  }
   const missingPaths = [...expected].filter((p) => !pages.has(p));
   check(
-    'generator emits 540 content pages: 480 hardware (20 cases + 20 coolers + 20 CPUs + 20 GPUs + 20 fans + 20 PSUs, ×4) + 32 guide + 28 hub, covering every item and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
-    site.pages.length === 540 && site.stats.items === 480 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 28 && GUIDES.length >= 8 && expected.size === 540 && missingPaths.length === 0,
+    'generator emits 588 content pages: 480 hardware (20 cases + 20 coolers + 20 CPUs + 20 GPUs + 20 fans + 20 PSUs, ×4) + 32 guide + 28 hub + 48 lab/method, covering every item and guide in English (root), zh-HK, ja and ko (the 4 simulator homes are SPA entries at /, /zh-HK/, /ja/, /ko/)',
+    site.pages.length === 588 && site.stats.items === 480 && site.stats.guides === GUIDES.length * 4 && site.stats.hubs === 28 && GUIDES.length >= 8 && expected.size === 588 && missingPaths.length === 0,
     `${site.pages.length} pages · ${GUIDES.length} guides × 4 · missing=${missingPaths.length}`,
   );
   check(
@@ -2201,7 +2224,7 @@ section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hr
     if (/NaN|undefined|\[object Object\]|\{brand\}|\{name\}/.test(stripHtml(page.html))) textArtifacts.push(page.path);
   }
   check(
-    'internal link mesh: every site-absolute href across all 540 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
+    'internal link mesh: every site-absolute href across all 588 content pages resolves to a generated page, a simulator home (/, /zh-HK/, /ja/, /ko/) or a real public asset (0 broken links)',
     totalLinks > 10000 && brokenLinks.length === 0,
     `${totalLinks} links · broken=${brokenLinks.length}${brokenLinks.length ? ' ' + brokenLinks.slice(0, 3).join(' | ') : ''}`,
   );
@@ -2440,8 +2463,8 @@ section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hr
   const missingUrls = [...wantUrls].filter((u) => !locSet.has(u));
   const altLinkCount = (site.sitemap.match(/<xhtml:link rel="alternate"/g) ?? []).length;
   check(
-    'sitemap.xml lists all 544 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 540 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
-    locs.length === 544 && locSet.size === 544 && missingUrls.length === 0 && altLinkCount === 544 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
+    'sitemap.xml lists all 592 URLs (4 simulator homes /, /zh-HK/, /ja/, /ko/ + 588 content pages) with 5 hreflang alternates per URL (en, zh-HK, ja, ko, x-default → English) in the xhtml namespace',
+    locs.length === 592 && locSet.size === 592 && missingUrls.length === 0 && altLinkCount === 592 * 5 && site.sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'),
     `${locs.length} URLs · ${altLinkCount} alternates`,
   );
   check(
@@ -3318,7 +3341,8 @@ section('29. Case fans (20 models), fan-aware thermal engine & in-canvas hardwar
     ['sel-case', 'sel-cpu', 'sel-cooler', 'sel-gpu', 'sel-fan'].every((id) => appSrc2.includes(`id="${id}"`)) &&
     appSrc2.includes('handleFanModelChange') &&
     appSrc2.includes('fanModel={fanModel}') &&
-    appSrc2.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu })') &&
+    appSrc2.includes('const input = { pcCase, cpu, gpu, cooler, config, fanModel, psu }') &&
+    appSrc2.includes('computeThermal(input)') &&
     thermalSrc.includes('fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm');
   check(
     'in-canvas hardware selector: 6 floating dropdown pills (case / CPU / cooler / GPU / fan / PSU) with listbox ARIA, keyboard navigation, Esc & outside-click close; visible sidebar selects removed from ConfigPanel; hidden #sel-* native selects kept in sync for automation',
@@ -3525,7 +3549,8 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
   const shareSrc3 = readFileSync(resolve(process.cwd(), 'src/utils/shareState.ts'), 'utf8');
   const psuUiOk =
     appSrc3.includes('const { pcCase, cpu, gpu, cooler, psu } = useMemo(() => resolveBuild(hardwareData, config)') &&
-    appSrc3.includes('computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu })') &&
+    appSrc3.includes('const input = { pcCase, cpu, gpu, cooler, config, fanModel, psu }') &&
+    appSrc3.includes('computeThermal(input)') &&
     appSrc3.includes('onPsuChange={handlePsuChange}') &&
     appSrc3.includes('psu={psu}') &&
     appSrc3.includes('id="sel-psu"') &&
@@ -3660,5 +3685,8 @@ section('31. Calibration benchmarks vs published references (delta-over-ambient)
   };
   check('high-static-pressure fan retains more flow through panel impedance than a low-SP fan', retentionOf('arctic_p12_max') > retentionOf('corsair_af120_elite'), `P12 Max=${retentionOf('arctic_p12_max').toFixed(3)} vs AF120 Elite=${retentionOf('corsair_af120_elite').toFixed(3)}`);
 }
+
+section('32. Local CFD coupling and paired temperature references');
+await import('./localHeat');
 
 console.log(`\nALL CHECKS PASSED: ${passed} assertions ✓`);

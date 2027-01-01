@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocalHeat } from './useLocalHeat';
+import { Learn } from './components/Learn';
 import Header from './components/Header';
 import ConfigPanel from './components/ConfigPanel';
 import CaseCanvas from './components/CaseCanvas';
@@ -307,19 +309,16 @@ export default function App() {
     () => (cooler.type === 'aio' ? evaluateRadiatorMounts(pcCase, cooler, config.topGlass) : []),
     [pcCase, cooler, config.topGlass],
   );
-  const thermal = useMemo(
-    () => computeThermal({ pcCase, cpu, gpu, cooler, config, fanModel, psu }),
-    [pcCase, cpu, gpu, cooler, config, fanModel, psu],
-  );
+  const job = useMemo(() => {
+    const input = { pcCase, cpu, gpu, cooler, config, fanModel, psu };
+    const thermal = computeThermal(input);
+    return { input, thermal, advice: adviseFanConfigs(input, thermal) };
+  }, [pcCase, cpu, gpu, cooler, config, fanModel, psu]);
+  const { thermal, advice } = useLocalHeat(job, paused);
   const compatIssues = useMemo(
     () => checkCompatibility(pcCase, cooler, gpu, mountOptions, config.aioZone),
     [pcCase, cooler, gpu, mountOptions, config.aioZone],
   );
-  const advice = useMemo(
-    () => adviseFanConfigs({ pcCase, cpu, gpu, cooler, config, fanModel, psu }, thermal),
-    [pcCase, cpu, gpu, cooler, config, fanModel, psu, thermal],
-  );
-
   // Clamp the selected fan if the case layout no longer has the slot.
   useEffect(() => {
     if (selectedFanId && !pcCase.fan_slots.some((s) => s.id === selectedFanId)) {
@@ -539,6 +538,7 @@ export default function App() {
       fanModel={fanModel}
       psu={psu}
       config={config}
+      flowThermal={job.thermal}
       thermal={thermal}
       locale={locale}
       paused={paused}
@@ -687,6 +687,7 @@ export default function App() {
           </div>
         )}
 
+        <Learn locale={locale} />
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
         <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />
       </main>

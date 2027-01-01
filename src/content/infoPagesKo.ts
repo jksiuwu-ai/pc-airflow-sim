@@ -7,6 +7,7 @@ export const INFO_PAGES_KO: Record<InfoPageId, InfoPageContent> = {
     kicker: '이 도구 소개',
     title: 'PC 공기흐름·열 시뮬레이터 소개',
     blocks: [
+        { heading: '개발 목적', paragraphs: ['새 팬을 구입하기 전에 기존 팬 배치를 바꿔 볼 수 있도록 만들었습니다. 실험실은 부품과 부하, 배치를 공개합니다. 제휴 수수료는 결과에 영향을 주지 않습니다.'] },
       {
         heading: '무엇인가요?',
         paragraphs: [
@@ -73,8 +74,8 @@ export const INFO_PAGES_KO: Record<InfoPageId, InfoPageContent> = {
       {
         heading: '트래픽 분석',
         paragraphs: [
-          '기본 빌드는 제3자 분석 요청을 보내지 않습니다. 운영자가 개인정보 친화적인 쿠키 없는 분석(예: Cloudflare Web Analytics)을 활성화하면 집계 페이지뷰와 익명 상호작용 이벤트(언어 전환, 공유 링크 복사, PNG 내보내기, 어드바이저 제안 적용, 사용된 CFD 백엔드 등)만 기록됩니다.',
-          '이 이벤트에는 이름, 이메일 주소, IP 기반 프로필, 하드웨어 설정 내용이 포함되지 않으며 광고 프로필 생성에 사용되지 않습니다.',
+          '운영 시뮬레이터는 Cloudflare Web Analytics 비콘을 불러와 트래픽과 성능을 분석합니다.',
+          '이미지 내보내기와 구매 링크 클릭은 페이지 메모리에 기록됩니다. 별도의 이벤트 수집 주소는 설정하지 않았습니다.',
         ],
       },
       {

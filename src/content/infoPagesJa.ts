@@ -7,6 +7,7 @@ export const INFO_PAGES_JA: Record<InfoPageId, InfoPageContent> = {
     kicker: 'このツールについて',
     title: 'PC エアフロー＆サーマルシミュレーターについて',
     blocks: [
+        { heading: '開発の目的', paragraphs: ['買い足す前に手持ちのファンで配置を試せるようにしました。気流ラボでは機材、負荷、配置を公開しています。紹介料は結果に影響しません。'] },
       {
         heading: 'これは何？',
         paragraphs: [
@@ -73,8 +74,8 @@ export const INFO_PAGES_JA: Record<InfoPageId, InfoPageContent> = {
       {
         heading: 'アクセス解析',
         paragraphs: [
-          'デフォルトのビルドでは第三者解析リクエストを送信しません。運営者がプライバシー重視の cookieless 解析（例：Cloudflare Web Analytics）を有効にした場合、集計ページビューと匿名の操作イベント（言語切替、共有リンクのコピー、PNG 出力、アドバイザー提案の適用、使用された CFD バックエンドなど）のみが記録されます。',
-          'これらのイベントに氏名、メールアドレス、IP に基づくプロファイル、ハードウェア設定の内容は含まれず、広告プロファイルの作成には使われません。',
+          '本番のシミュレーターはCloudflare Web Analyticsのビーコンを読み込み、アクセスと性能を分析します。',
+          '画像出力や購入リンクのクリックはページのメモリーに記録されます。独立したイベント収集先は設定していません。',
         ],
       },
       {

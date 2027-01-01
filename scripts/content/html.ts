@@ -149,6 +149,7 @@ function headHtml(opts: PageOpts): string {
 
 function headerHtml(locale: Locale, path: string): string {
   const nav: Array<[string, string]> = [
+    [homePath(locale)+'lab/', tr(locale,'Lab','實驗室','ラボ','실험실')],
     [guidesHubPath(locale), tr(locale, 'Guides', '指南', 'ガイド', '가이드')],
     [hubPath(locale, 'cases'), KIND_LABEL_SHORT.cases[locale]],
     [hubPath(locale, 'coolers'), KIND_LABEL_SHORT.coolers[locale]],
@@ -209,6 +210,8 @@ function footerHtml(locale: Locale, path: string): string {
         <h2>${esc(tr(locale, 'Explore', '探索', '探索', '탐색'))}</h2>
         <ul>
           <li><a href="${simPath(locale)}">${esc(tr(locale, 'Airflow simulator', '風道模擬器', 'エアフローシミュレーター', '공기흐름 시뮬레이터'))}</a></li>
+          <li><a href="${homePath(locale)}lab/">${tr(locale,'Airflow Lab','風道實驗室','気流ラボ','기류 실험실')}</a></li>
+          <li><a href="${homePath(locale)}methodology/">${tr(locale,'Methodology','計算方法','計算方法','계산 방법')}</a></li>
           <li><a href="${guidesHubPath(locale)}">${esc(tr(locale, 'All guides', '所有指南', 'すべてのガイド', '모든 가이드'))}</a></li>
           <li><a href="${hubPath(locale, 'cases')}">${esc(tr(locale, 'Cases (20)', '機箱（20）', 'ケース（20）', '케이스 (20)'))}</a></li>
           <li><a href="${hubPath(locale, 'coolers')}">${esc(tr(locale, 'CPU coolers (20)', 'CPU 散熱器（20）', 'CPU クーラー（20）', 'CPU 쿨러 (20)'))}</a></li>

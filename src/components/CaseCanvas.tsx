@@ -37,6 +37,7 @@ export interface CaseCanvasProps {
   psu: Psu;
   config: SimConfig;
   thermal: ThermalResult;
+  flowThermal: ThermalResult;
   locale: Locale;
   /** True while the simulation (CFD solver, particles, canvas loop) is paused to save CPU / GPU. */
   paused: boolean;
@@ -140,6 +141,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     psu,
     config,
     thermal,
+    flowThermal,
     locale,
     paused,
     selectedFanId,
@@ -230,7 +232,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   // Rebuild particle sources + hand the scene to the 2D CFD pipeline whenever the model changes.
   // (The built-in heuristic field is created immediately as a fallback; CFD snapshots override it.)
   useEffect(() => {
-    simRef.current?.setModel({ geo, thermal, pcCase, cooler, gpu, config });
+    simRef.current?.setModel({ geo, thermal: flowThermal, pcCase, cooler, gpu, config });
     if (!cfdRef.current) {
       cfdRef.current = new CfdClient({
         onSnapshot: (field, status) => {
@@ -240,8 +242,8 @@ export default function CaseCanvas(props: CaseCanvasProps) {
         onStatus: (status) => pushCfdStatus(status, true),
       });
     }
-    cfdRef.current.setScene({ geo, thermal, pcCase, cooler, gpu, config });
-  }, [geo, thermal, pcCase, cooler, gpu, config, pushCfdStatus]);
+    cfdRef.current.setScene({ geo, thermal: flowThermal, pcCase, cooler, gpu, config });
+  }, [geo, flowThermal, pcCase, cooler, gpu, config, pushCfdStatus]);
 
   useEffect(
     () => () => {

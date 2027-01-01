@@ -58,6 +58,8 @@ import { LOCALES, LOCALE_HTML_LANG, LOCALE_PREFIX, localizeContentPath } from '.
  * Run via `npm run build` (after `vite build`) or `npm run content`.
  */
 
+import { caseLab, labPages } from './lab';
+
 export interface GenerateOptions {
   siteUrl: string;
   /** ISO date (YYYY-MM-DD) used for sitemap lastmod. Defaults to today (UTC). */
@@ -77,7 +79,7 @@ export interface GeneratedSite {
   files: Map<string, string>;
   sitemap: string;
   robots: string;
-  stats: { pages: number; items: number; guides: number; hubs: number };
+  stats: { pages: number; items: number; guides: number; lab: number; hubs: number };
 }
 
 const HUB_KINDS: HubKind[] = ['cases', 'coolers', 'cpus', 'gpus', 'fans', 'psus'];
@@ -588,7 +590,7 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
 
   const lead = tr(
     locale,
-    `The ${pcCase.name} is a ${caseCategory(locale, pcCase.category).toLowerCase()} case measuring ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm (${fmt1(pcCase.volume_liters)} L). It accepts graphics cards up to ${pcCase.clearances_mm.max_gpu_length} mm and CPU air coolers up to ${pcCase.clearances_mm.max_cooler_height} mm, with ${pcCase.fan_slots.length} fan slots and ${pcCase.radiator_mounts.length} radiator mount zones.`,
+    `The ${pcCase.name} is ${/^[aeiou]/i.test(caseCategory(locale, pcCase.category)) ? 'an' : 'a'} ${caseCategory(locale, pcCase.category).toLowerCase()} case measuring ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm (${fmt1(pcCase.volume_liters)} L). It accepts graphics cards up to ${pcCase.clearances_mm.max_gpu_length} mm and CPU air coolers up to ${pcCase.clearances_mm.max_cooler_height} mm, with ${pcCase.fan_slots.length} fan slots and ${pcCase.radiator_mounts.length} radiator mount zones.`,
     `${pcCase.name} 係一款${caseCategory(locale, pcCase.category)}機箱，尺寸 ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm（${fmt1(pcCase.volume_liters)} L）。顯示卡限長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU 風冷限高 ${pcCase.clearances_mm.max_cooler_height} mm，設有 ${pcCase.fan_slots.length} 個風扇槽位同 ${pcCase.radiator_mounts.length} 個冷排安裝區。`,
     `${pcCase.name} は${caseCategory(locale, pcCase.category)}ケースで、サイズは ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm（${fmt1(pcCase.volume_liters)} L）。GPU 最大長 ${pcCase.clearances_mm.max_gpu_length} mm、CPU 空冷クーラー最大高 ${pcCase.clearances_mm.max_cooler_height} mm、ファンスロット ${pcCase.fan_slots.length}、ラジエーター取り付け位置 ${pcCase.radiator_mounts.length} か所。`,
     `${pcCase.name}은(는) ${caseCategory(locale, pcCase.category)} 케이스로 크기는 ${fmt(d.depth)} × ${fmt(d.width)} × ${fmt(d.height)} mm(${fmt1(pcCase.volume_liters)} L)입니다. GPU 최대 길이 ${pcCase.clearances_mm.max_gpu_length} mm, CPU 공랭 쿨러 최대 높이 ${pcCase.clearances_mm.max_cooler_height} mm, 팬 슬롯 ${pcCase.fan_slots.length}개, 라디에이터 장착 구역 ${pcCase.radiator_mounts.length}곳.`,
@@ -689,13 +691,13 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
   <p class="kicker">${esc(KIND_KICKER.cases[locale])}</p>
   <h1>${esc(pcCase.name)}</h1>
   <p class="lead">${esc(lead)}</p>
-  <div class="meta-row"><span>${esc(tr(locale, 'Updated', '最後更新'))} ${esc(tr(locale, '25 December 2026', '2026 年 12 月 25 日'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(caseCategory(locale, pcCase.category))}</span>${pcCase.layout.supports_top_glass_mode ? `<span class="pill pill-amber">${esc(tr(locale, 'Glass-top option', '可選玻璃頂'))}</span>` : ''}${pcCase.layout.vertical_gpu_only ? `<span class="pill pill-orange">${esc(tr(locale, 'Vertical GPU', '豎裝 GPU'))}</span>` : ''}</div>
+  <div class="meta-row"><span>${esc(tr(locale, 'Updated', '最後更新'))} ${esc(tr(locale, '1 January 2027', '2027 年 1 月 1 日', '2027年1月1日', '2027년 1월 1일'))}</span><span class="dot"></span><span class="pill pill-cyan">${esc(caseCategory(locale, pcCase.category))}</span>${pcCase.layout.supports_top_glass_mode ? `<span class="pill pill-amber">${esc(tr(locale, 'Glass-top option', '可選玻璃頂'))}</span>` : ''}${pcCase.layout.vertical_gpu_only ? `<span class="pill pill-orange">${esc(tr(locale, 'Vertical GPU', '豎裝 GPU'))}</span>` : ''}</div>
   <div class="cta-row">
     <a class="btn btn-primary" href="${cta}">${esc(tr(locale, 'Open simulator with this case →', '用呢個機箱開啟模擬器 →'))}</a>
     <a class="btn" href="${hubPath(locale, 'cases')}">${esc(tr(locale, 'All cases', '所有機箱'))}</a>
   </div>
-  ${buyBoxHtml(locale, 'case', pcCase.id, pcCase.name)}
   ${stats}
+  ${caseLab(locale,data,pcCase)}
 
   <section class="section">
     <h2 class="sec">${esc(tr(locale, 'Specifications', '詳細規格'))}</h2>
@@ -747,6 +749,7 @@ function caseBody(locale: Locale, data: HardwareData, thermalOf: (d: HardwareDat
     </div>
   </section>
 
+  ${buyBoxHtml(locale, 'case', pcCase.id, pcCase.name)}
   ${faqHtml(locale, faqs)}
   ${relatedGuidesHtml(locale, ['case-airflow-basics', pcCase.layout.supports_top_glass_mode ? 'glass-top-vs-mesh-top' : 'positive-vs-negative-pressure', 'fan-count-rpm-and-noise-tradeoff'])}
   ${ctaBandHtml(locale, cta, tr(locale, `Try the ${pcCase.name} in the simulator`, `喺模擬器試下 ${pcCase.name}`, `シミュレーターで ${pcCase.name} を試す`, `시뮬레이터에서 ${pcCase.name} 사용해 보기`))}
@@ -2439,6 +2442,12 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     }
     sitemapEntries.push({ enPath: guidesHubPath('en'), changefreq: 'weekly', priority: '0.8', lastmod: builtAt });
   }
+  for (const locale of LOCALES) {
+    for (const [path, html] of labPages(locale, data, siteUrl)) {
+      addRawPage(locale, path, html);
+      if (locale === 'en') sitemapEntries.push({ enPath: path, changefreq: 'monthly', priority: '0.8', lastmod: builtAt });
+    }
+  }
   // The four simulator homes are SPA HTML files built by Vite: `/` (English, default), `/zh-HK/`,
   // `/ja/`, `/ko/`. They are listed first in the sitemap as one 4-locale hreflang group.
   sitemapEntries.unshift({ enPath: '/', changefreq: 'weekly', priority: '1.0', lastmod: builtAt });
@@ -2480,7 +2489,7 @@ export function generateSite(opts: GenerateOptions): GeneratedSite {
     files,
     sitemap,
     robots,
-    stats: { pages: pages.length, items, guides: GUIDES.length * LOCALES.length, hubs },
+    stats: { pages: pages.length, lab: pages.length - items - GUIDES.length * LOCALES.length - hubs, items, guides: GUIDES.length * LOCALES.length, hubs },
   };
 }
 

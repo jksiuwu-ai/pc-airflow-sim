@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { JSX } from 'react';
 import type { Locale } from '../types/hardware';
 import { translate } from '../i18n/translations';
+import { LOCALE_HOME } from '../i18n/locales';
 import HomeExploreContent from './HomeExplore';
 
 export interface IntroPopupProps {
@@ -107,6 +108,9 @@ export default function IntroPopup({ open, locale, onClose }: IntroPopupProps): 
         </header>
 
         <div className="nice-scroll flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+          <a className="mb-4 inline-block text-sm font-semibold text-cyan-300 hover:underline" href={LOCALE_HOME[locale]+'lab/'}>
+            {{en:'Airflow Lab', 'zh-HK':'風道實驗室', ja:'気流ラボ', ko:'기류 실험실'}[locale]} →
+          </a>
           <HomeExploreContent locale={locale} />
         </div>
 

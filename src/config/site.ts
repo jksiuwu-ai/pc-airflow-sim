@@ -23,7 +23,7 @@ export const SITE_NAME_KO = 'PC 공기흐름·열 시뮬레이터';
 export const SITE_VERSION = 'MVP 1.0';
 
 /** ISO date shown on the legal / info pages as "last updated". Bump it whenever those texts change. */
-export const INFO_UPDATED_ISO = '2026-12-25';
+export const INFO_UPDATED_ISO = '2027-01-01';
 
 /** Open Graph / social preview image path (served from public/). */
 export const OG_IMAGE_PATH = '/og-image.png';

@@ -1279,10 +1279,12 @@ const advisorButtons = await page.evaluate(() => [...document.querySelectorAll('
 check('advisor offers at least 3 recommended configurations to choose from', advisorButtons >= 3 && advisorButtons <= 6, `${advisorButtons} apply buttons`);
 check('zone air temperatures & heat retention (0%, cleared) shown for default build', text.includes('分區氣溫升幅') && text.includes('CPU 區') && text.includes('GPU 區') && text.includes('熱滯留／循環率') && text.includes('熱空氣正常排出'));
 check('fan setup advisor shows suggestions with predicted deltas & apply buttons', text.includes('風扇配置建議') && text.includes('套用') && /▼\d/.test(text));
+await page.waitForSelector('[data-local-heat]', { timeout: 20000 });
+check('CFD intake correction reaches the localised results panel', (await bodyText()).includes('局部 CFD'));
 const appliedAdvice = await page.evaluate(() => {
   const sec = [...document.querySelectorAll('section')].find((s) => (s.textContent || '').includes('風扇配置建議'));
   if (!sec) return false;
-  const btn = [...sec.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '套用');
+  const btn = sec.querySelector('button[data-advice-id="aio:mode"]');
   if (!btn) return false;
   btn.click();
   return true;
@@ -1729,7 +1731,7 @@ check(
     mTerms.docTitle.startsWith('免責聲明與使用條款 · ') &&
     /估算/.test(mTerms.text) &&
     /2D CFD/.test(mTerms.text) &&
-    /2026/.test(mTerms.text) &&
+    /2027/.test(mTerms.text) &&
     mTerms.hash.includes('case=lian_li_o11_vision_compact'),
   mTerms ? `${mTerms.docTitle} · ${mTerms.hash.slice(0, 24)}…` : 'missing',
 );
@@ -1877,7 +1879,7 @@ for (const e of homeEntries) {
   }
   if (!html.includes(`rel="alternate" hreflang="x-default" href="${siteOrigin}/"`)) entryIssues.push(`${e.path}: x-default`);
   if (html.includes('%SITE_URL%')) entryIssues.push(`${e.path}: literal placeholder`);
-  if (!html.includes('<div id="root"></div>') || !/src="\/assets\/main-[A-Za-z0-9_-]+\.js"/.test(html)) entryIssues.push(`${e.path}: SPA entry`);
+  if (!html.includes('<div id="root"><!--learn--><section data-learn=') || !html.includes('href="'+e.path+'lab/"') || !html.includes('href="'+e.path+'methodology/"') || !/src="\/assets\/main-[A-Za-z0-9_-]+\.js"/.test(html)) entryIssues.push(`${e.path}: SPA entry`);
   if (!html.includes('type="application/ld+json"')) entryIssues.push(`${e.path}: JSON-LD`);
 }
 check(
@@ -2079,10 +2081,10 @@ const sitemapXml2 = await sitemapRes2.text();
 const sitemapLocs = (sitemapXml2.match(/<loc>/g) || []).length;
 const sitemapAltLinks = (sitemapXml2.match(/<xhtml:link rel="alternate"/g) || []).length;
 check(
-  'sitemap.xml lists all 544 URLs (4 simulator homes + 540 content pages incl. the 80 fan pages, 4 fan hubs, 80 PSU pages & 4 PSU hubs) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
+  'sitemap.xml lists all 592 URLs (4 simulator homes + 588 content pages incl. the 80 fan pages, 4 fan hubs, 80 PSU pages & 4 PSU hubs) with 5 hreflang alternates each (en, zh-HK, ja, ko, x-default)',
   sitemapRes2.status === 200 &&
-    sitemapLocs === 544 &&
-    sitemapAltLinks === 544 * 5 &&
+    sitemapLocs === 592 &&
+    sitemapAltLinks === 592 * 5 &&
     sitemapXml2.includes(`<loc>${siteOrigin}/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/zh-HK/</loc>`) &&
     sitemapXml2.includes(`<loc>${siteOrigin}/ja/</loc>`) &&
@@ -3538,6 +3540,56 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
   await sleep(350);
   await offersMobile.screenshot({ path: path.join(OUT, 'selected-parts-card-mobile.png') });
   await offersMobile.close();
+}
+
+// Check public content without relying on client-side rendering.
+{
+  const lab = await newPage({ width: 390, height: 844 });
+  await lab.setJavaScriptEnabled(false);
+  for (const { path: root } of homeEntries) {
+    for (const [slug, selector, count] of [['','[data-learn]',1],['lab/','.card',10],['lab/radiator/','.lab-run',3],['methodology/','.lab-story',1],['cases/hyte_y70/','.lab-run',4]]) {
+      await lab.goto(urlFor(root+slug));
+      const ok = await lab.evaluate((sel,n) => document.querySelectorAll(sel).length===n &&
+        document.documentElement.scrollWidth<=innerWidth && [...document.images].every(i=>i.naturalWidth>0),selector,count);
+      check('mobile static content, images and width: '+root+slug,ok);
+    }
+  }
+  await lab.setJavaScriptEnabled(true);
+  await lab.goto(urlFor('zh-HK/lab/fan-count/'));
+  const href = await lab.$eval('[data-lab-run="B"]', a=>a.href);
+  await lab.goto(href);
+  await lab.waitForSelector('#sel-gpu');
+  const restoredGPU = await lab.$eval('#sel-gpu', el => el.value);
+  await lab.$$eval('button[role="tab"]', tabs => tabs[1].click());
+  await lab.waitForSelector('[data-local-heat]', {timeout:25000});
+  check('lab B restores six fans and local CFD in the correct language',restoredGPU==='rtx_5090' && await lab.evaluate(()=>
+    location.pathname==='/zh-HK/' &&
+    new URLSearchParams(location.hash.slice(1)).get('fans').split(',').filter(s=>/:[ie]70$/.test(s)).length===6 &&
+    document.querySelectorAll('[data-learn]').length===1));
+  await lab.close();
+}
+
+// Cancel a running probe, edit while paused, then compare the last build with a fresh solve.
+{
+  const p = await newPage({ width: 1440, height: 950 });
+  await p.goto(ZH);
+  await p.select('#sel-cooler', 'noctua_nh_d15');
+  await sleep(230);
+  await p.select('#sel-gpu', 'rtx_3080');
+  await p.click('[data-pause-toggle]');
+  await p.select('#sel-gpu', 'rx_7600');
+  await sleep(800);
+  check('paused edits discard stale local estimates', !(await p.$('[data-local-heat]')));
+  await p.click('[data-pause-toggle]');
+  const readHeat = async () => {
+    await p.waitForSelector('[data-local-heat]', { timeout: 20000 });
+    return p.$eval('[data-local-heat]', el => el.innerText);
+  };
+  const latest = await readHeat();
+  await p.reload();
+  check('resumed CFD result matches a clean load of the final configuration',
+    latest === await readHeat() && await p.$eval('#sel-gpu', el => el.value) === 'rx_7600');
+  await p.close();
 }
 
 console.log('\n=== Errors collected ===');

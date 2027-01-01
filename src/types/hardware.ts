@@ -356,7 +356,16 @@ export interface DerateBreakdown {
   top_steal: number;
 }
 
+export interface LocalFlow {
+  cpu: { stagnant: number; returning: number; plume: number };
+  gpu: { stagnant: number; returning: number; plume: number };
+  /** Row-major 3×3 grid, -1 if no significant hot pocket. */
+  pocket: number;
+  peak: number;
+}
+
 export interface ThermalResult {
+  local_heat?: LocalFlow & { cpu_c: number; gpu_c: number; plume_c: number };
   fans: FanCalc[];
   // Airflow & pressure
   total_intake_cfm: number;

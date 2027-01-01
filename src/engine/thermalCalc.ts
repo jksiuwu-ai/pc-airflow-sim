@@ -16,6 +16,7 @@ import type {
   RadiatorZone,
   SimConfig,
   ThermalResult,
+  LocalFlow,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption, pickDefaultMountZone } from './compatibility';
 import { psuVentsIntoCase } from './geometry';
@@ -188,7 +189,7 @@ interface ShortCircuitGroup {
   wasted: number;
 }
 
-export function computeThermal(input: ThermalInput): ThermalResult {
+export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalResult {
   const { pcCase, cpu, gpu, cooler, config, fanModel } = input;
   /**
    * Rated CFM for a free (non-radiator) case fan slot:
@@ -713,7 +714,25 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   else if (!boundOption) rawCpuNoPlume = 0.5 * tauNoPlume[Z_CPU];
   else rawCpuNoPlume = tauNoPlume[radiatorZoneIdx];
 
-  const gpuPlumeToCpu = Math.max(0, rawCpuIntake - rawCpuNoPlume) * retentionGain;
+  // Scale dimensionless CFD anomalies by the available heat. No extra watts
+  // enter solveZones, and external radiator intakes bypass internal pockets.
+  const negRatio =
+    totalExhaust > totalIntake ? (totalExhaust - totalIntake) / Math.max(totalExhaust, 0.001) : 0;
+  // Weak forced supply amplifies only the measured hot anomaly, independently
+  // of the existing bulk leakage penalty. See the paired panel test.
+  const excess = (probe?: LocalFlow['cpu']) => probe
+    ? Math.min(4, 0.45 * (1 + negRatio) * meanZoneRise * clamp(probe.stagnant + probe.returning, 0, 1)) : 0;
+  const cpuPocket = isAir || (boundOption && !aioIntake) ? excess(local?.cpu) : 0;
+  const gpuPocket = excess(local?.gpu);
+  const zonePlume = Math.max(0, rawCpuIntake - rawCpuNoPlume) * retentionGain;
+  // Additional directed stream above the diffuse 10% baseline. Fit only
+  // the tower coefficient against the paired reference in scripts/localHeat.ts.
+  const direct = local && (isAir || (boundOption && !aioIntake))
+    ? Math.min(3, (isAir ? 4.2 : 0.5) * local.cpu.plume * gpuAirHeat * (gpuFtFrac - 0.1) /
+        (AIR_HEAT_CAPACITY_W_PER_CFM_K * Math.max(40, isAir ? cooler.cooling_spec.max_cfm_total : radiatorCfm)))
+    : 0;
+  const plumeExtra = Math.max(0, direct - cpuPocket);
+  const gpuPlumeToCpu = zonePlume + plumeExtra;
   // Heated-stream term: air leaving an intake radiator is warmer than ambient by
   // ΔT = P_cpu / (ρcp · CFM_rad). A zone-dependent share of that stream reaches the GPU
   // intake directly; only the part the zonal solve missed is added on top.
@@ -726,15 +745,13 @@ export function computeThermal(input: ThermalInput): ThermalResult {
   const cpuDumpToGpu = aioIntake ? (tauDumpToGpu + dumpExtraToGpu) * retentionGain : 0;
 
   // Negative pressure recirculation through gaps
-  const negRatio =
-    totalExhaust > totalIntake ? (totalExhaust - totalIntake) / Math.max(totalExhaust, 0.001) : 0;
   const dTNegRecirc = Math.min(3, negRatio * 4);
   const cpuNegFactor = isAir ? (airR2L ? 0.75 : 0.35) : aioIntake ? 0 : 0.75;
 
   // Closed-loop retention gain 1/(1−ρ) on the zone-derived intake rises
   const retentionExtra = Math.max(rawCpuIntake, rawGpuIntake) * (retentionGain - 1);
-  const dTCpuIntake = rawCpuIntake * retentionGain + cpuNegFactor * dTNegRecirc;
-  const dTGpuIntake = rawGpuIntake * retentionGain + dTNegRecirc + dumpExtraToGpu * retentionGain;
+  const dTCpuIntake = rawCpuIntake * retentionGain + cpuNegFactor * dTNegRecirc + cpuPocket + plumeExtra;
+  const dTGpuIntake = rawGpuIntake * retentionGain + dTNegRecirc + dumpExtraToGpu * retentionGain + gpuPocket;
 
   // ---- Estimated RAM temperature -------------------------------------------
   // The DIMMs sit right of the CPU socket in the CPU zone. They breathe the local
@@ -913,6 +930,7 @@ export function computeThermal(input: ThermalInput): ThermalResult {
     dT_bulk_c: dTBulk,
     dT_cpu_intake_c: dTCpuIntake,
     dT_gpu_intake_c: dTGpuIntake,
+    ...(local && { local_heat: { ...local, cpu_c: cpuPocket + plumeExtra, gpu_c: gpuPocket, plume_c: plumeExtra } }),
     gpu_plume_to_cpu_c: gpuPlumeToCpu,
     cpu_dump_to_gpu_c: cpuDumpToGpu,
     dT_negative_recirc_c: dTNegRecirc,

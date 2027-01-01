@@ -31,6 +31,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
       kicker: 'About this tool',
       title: 'About PC Airflow & Thermal Simulator',
       blocks: [
+          { heading: 'Why we built this', paragraphs: ['A fan purchase often starts with a simpler question. Can the fans I own do more in different positions? Our lab publishes the hardware, load and layout behind each result so you can reproduce the comparison. Affiliate commissions never affect the calculations.'] },
         {
           heading: 'What is this?',
           paragraphs: [
@@ -78,6 +79,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
       kicker: '關於這個工具',
       title: '關於 PC 機箱風道與溫度模擬器',
       blocks: [
+          { heading: '開發初衷', paragraphs: ['買新風扇之前，不妨試下將手上嘅風扇換位。風道實驗室公開每組硬件、負載同佈局，方便大家重做比較。聯盟佣金唔會影響計算結果。'] },
         {
           heading: '呢個係咩？',
           paragraphs: [
@@ -138,7 +140,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: 'Data stored on your device',
           bullets: [
-            'Local storage: `pc-airflow-locale` remembers your language choice (English or 繁體中文); `pc-airflow-config-v1` auto-saves your current build (hardware, fans, load, ambient) in this browser so it is restored when you return. If advertising is enabled, `pc-airflow-consent-ads` remembers your accept/decline choice for advertising cookies. None of it leaves your device.',
+            'Local storage: `pc-airflow-locale` remembers your language choice (English / 繁體中文 / 日本語 / 한국어); `pc-airflow-config-v1` auto-saves your current build (hardware, fans, load, ambient) in this browser so it is restored when you return. If advertising is enabled, `pc-airflow-consent-ads` remembers your accept/decline choice for advertising cookies. None of it leaves your device.',
             'URL hash: the selected hardware, fan states, RPM, ambient temperature, load mode and cooler mount are encoded in the address bar (after the `#`) so a reload or shared link restores the exact build. Treat a share link like any other shared document.',
             'You can clear all of it at any time by clearing site data in your browser settings.',
           ],
@@ -146,8 +148,8 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: 'Traffic analytics',
           paragraphs: [
-            'The default build makes no third-party analytics requests. If the operator enables privacy-friendly, cookieless analytics (for example Cloudflare Web Analytics), only aggregate page views and anonymous interaction events are recorded — such as language switches, share-link copies, PNG exports, advisor suggestions applied and which CFD backend (WebGPU or CPU) was used.',
-            'These events never include your name, e-mail address, IP-based profile or hardware configuration contents, and are not used to build advertising profiles.',
+            'On the production simulator we use Cloudflare Web Analytics for traffic and performance statistics. The browser loads a beacon from Cloudflare.',
+            'The simulator records actions such as configuration exports and purchase clicks in page memory. No separate event collection endpoint is configured.',
           ],
         },
         {
@@ -189,7 +191,7 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: '儲存在你裝置上嘅資料',
           bullets: [
-            '本機儲存（localStorage）：`pc-airflow-locale` 用嚟記住你揀嘅語言（English 或 繁體中文）；`pc-airflow-config-v1` 會自動儲存你目前嘅配置（硬件、風扇、負載、室溫），下次返嚟自動還原；啟用廣告時，`pc-airflow-consent-ads` 會記住你對廣告 cookie 嘅接受／拒絕選擇。呢啲資料全部只留喺你部裝置，唔會傳送俾我哋。',
+            '本機儲存（localStorage）：`pc-airflow-locale` 用嚟記住你揀嘅語言（English / 繁體中文 / 日本語 / 한국어）；`pc-airflow-config-v1` 會自動儲存你目前嘅配置（硬件、風扇、負載、室溫），下次返嚟自動還原；啟用廣告時，`pc-airflow-consent-ads` 會記住你對廣告 cookie 嘅接受／拒絕選擇。呢啲資料全部只留喺你部裝置，唔會傳送俾我哋。',
             '網址 hash：所選硬件、風扇狀態、轉速、環境溫度、負載模式同水冷安裝位會編碼喺網址 `#` 後面，令重新載入或分享連結可以還原同一個配置。分享連結請當作一般共享文件處理。',
             '你隨時可以喺瀏覽器設定清除網站資料，移除以上所有本機資料。',
           ],
@@ -197,8 +199,8 @@ const INFO_PAGES_BASE: Record<InfoPageId, Record<'en' | 'zh-HK', InfoPageContent
         {
           heading: '流量分析',
           paragraphs: [
-            '預設版本唔會發出任何第三方分析請求。如果營運者啟用私隱友善、無 cookie 嘅分析工具（例如 Cloudflare Web Analytics），只會記錄彙總頁面瀏覽量同匿名互動事件——例如切換語言、複製分享連結、匯出 PNG、套用顧問建議，以及用咗邊個 CFD 後端（WebGPU 或 CPU）。',
-            '呢啲事件唔包含你嘅姓名、電郵、以 IP 建立嘅個人檔案或硬件配置內容，亦唔會用嚟建立廣告個人檔案。',
+            '正式版模擬器會載入 Cloudflare Web Analytics 嘅統計程式，用嚟分析網站流量同效能。',
+            '匯出配置同購買連結點擊等操作會記錄喺頁面記憶體，目前冇設定獨立事件收集端點。',
           ],
         },
         {
