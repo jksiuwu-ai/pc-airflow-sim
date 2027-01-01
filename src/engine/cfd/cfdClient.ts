@@ -1,3 +1,4 @@
+import { FrameClock } from '../animation';
 import type { Cooler, Gpu, PcCase, SimConfig, ThermalResult } from '../../types/hardware';
 import type { FlowField } from '../airflowSim';
 import type { Geometry } from '../geometry';
@@ -64,6 +65,7 @@ export class CfdClient {
 
   /** Schedule (debounced) a new CFD scene for the given hardware / fan configuration. */
   setScene(input: CfdSceneInput): void {
+    if(!this.stopped)this.stopInternal();
     this.lastInput = input;
     if (this.sceneTimer !== null) {
       clearTimeout(this.sceneTimer);
@@ -164,13 +166,16 @@ export class CfdClient {
   private runWebGpu(id: number, solver: WebGpuCfdSolver, mask: CfdMask): void {
     // Per-scene guard: an old scene's pending mapAsync must never block or unblock this scene's readback.
     let readPending = false;
-    const tick = (): void => {
+    const compute = new FrameClock(60);
+    const snapshots = new FrameClock(30);
+    const tick = (now:number): void => {
       if (id !== this.runId || this.stopped || this.paused || this.solver !== solver) return;
+      this.raf = requestAnimationFrame(tick);
+      if(!compute.due(now))return;
       const t0 = performance.now();
       solver.runSteps(GPU_STEPS_PER_FRAME);
       const msPerStep = (performance.now() - t0) / GPU_STEPS_PER_FRAME;
-      this.raf = requestAnimationFrame(tick);
-      if (readPending) return;
+      if (readPending || !snapshots.due(now)) return;
       readPending = true;
       void (async () => {
         try {
@@ -182,7 +187,7 @@ export class CfdClient {
           let fluid = 0;
           for (let i = 0; i < solver.n; i++) {
             if (mask.solid[i]) continue;
-            const s = Math.hypot(m.ux[i], m.uy[i]);
+            const s = m.ux[i]*m.ux[i]+m.uy[i]*m.uy[i];
             if (s > maxSpeed) maxSpeed = s;
             const th = m.theta[i];
             if (th > maxTheta) maxTheta = th;
@@ -200,7 +205,7 @@ export class CfdClient {
             CFD_HEAT_REF,
             {
               steps: solver.steps,
-              maxSpeed,
+              maxSpeed: Math.sqrt(maxSpeed),
               maxTheta,
               meanTheta: fluid > 0 ? sumTheta / fluid : 0,
               backend: 'webgpu',

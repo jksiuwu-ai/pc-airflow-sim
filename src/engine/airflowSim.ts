@@ -656,6 +656,8 @@ export function fluidSegment(f:FlowField,x:number,y:number,x1:number,y1:number){
   const sx=f.cols/(b.xMax-b.xMin),sy=f.rows/(b.yMax-b.yMin);
   const steps=Math.max(1,Math.ceil(2*Math.max(Math.abs(x1-x)*sx,Math.abs(y1-y)*sy)));
   let i=Math.floor((x-b.xMin)*sx),j=Math.floor((y-b.yMin)*sy);
+  if(steps===1 && i===Math.floor((x1-b.xMin)*sx) && j===Math.floor((y1-b.yMin)*sy))
+    return i>=1&&i<f.cols-1&&j>=1&&j<f.rows-1&&!f.solid[j*f.cols+i];
   for(let n=1;n<=steps;n++){
     const u=Math.floor((x-b.xMin+(x1-x)*n/steps)*sx);
     const v=Math.floor((y-b.yMin+(y1-y)*n/steps)*sy);
@@ -670,11 +672,15 @@ export class AirflowSimulation {
   private regions:TracerRegion[]=[];
   private assignments:TracerRegion[]=[];
 
-  private assignTracers(field:FlowField){
+  private previous:FlowField|null=null;
+  private receivedAt=0;
+  private interval=1/30;
+
+  private assignTracers(field:FlowField, preserve=false){
     this.regions=tracerRegions(this.model!,field);
     const sum=this.regions.reduce((n,r)=>n+r.weight,0);
     this.assignments=this.particles.map((p,i)=>{
-      p.alive=false;
+      if(!preserve || !this.regions.some(r=>r.id===p.source)) p.alive=false;
       let w=(i+.5)*sum/this.particles.length;
       for(const region of this.regions){
         w-=region.weight;
@@ -693,6 +699,22 @@ export class AirflowSimulation {
     };
     const b=fieldBounds(field);
     const cell=Math.min((b.xMax-b.xMin)/field.cols,(b.yMax-b.yMin)/field.rows);
+    const mix=clamp((this.time-this.receivedAt)/this.interval,0,1);
+    const prev=mix<1?this.previous:null;
+    const {cols,rows}=field;
+    const sx=cols/(b.xMax-b.xMin),sy=rows/(b.yMax-b.yMin);
+    let vx=0,vy=0;
+    const velocity=(x:number,y:number)=>{
+      const gx=clamp((x-b.xMin)*sx-.5,0,cols-1);
+      const gy=clamp((y-b.yMin)*sy-.5,0,rows-1);
+      vx=bilinear(field.vx,cols,rows,gx,gy);
+      vy=bilinear(field.vy,cols,rows,gx,gy);
+      if(prev){
+        vx=f_lerp(bilinear(prev.vx,cols,rows,gx,gy),vx,mix);
+        vy=f_lerp(bilinear(prev.vy,cols,rows,gx,gy),vy,mix);
+      }
+    };
+    const follow=1-Math.exp(-dt/.03);
     for(let i=0;i<this.particles.length;i++){
       const p=this.particles[i],region=this.assignments[i];
       if(!p.alive||p.age+dt>=p.life||isSolidAt(field,p.x,p.y)){
@@ -714,17 +736,23 @@ export class AirflowSimulation {
       }
       p.age+=dt;
       const trail=p.trail;
-      if(!trail||p.age-trail.age>.055)p.trail={x:p.x,y:p.y,age:p.age};
+      if(!trail)p.trail={x:p.x,y:p.y,age:p.age};
+      else {
+        trail.x+=(p.x-trail.x)*follow;
+        trail.y+=(p.y-trail.y)*follow;
+        trail.age=p.age;
+      }
       p.px=p.x;p.py=p.y;
       // Second-order midpoint integration. No artificial velocity, jitter or
       // inertia in CFD mode. The grid already supplies turbulence and heat.
       let left=dt;
       while(left>1e-7){
-        const [ux,uy]=sampleFlow(field,p.x,p.y);
+        velocity(p.x,p.y);
+        const ux=vx,uy=vy;
         const h=Math.min(left,.65*cell/Math.max(.001,Math.abs(ux),Math.abs(uy)));
         const mx=p.x+ux*h*.5,my=p.y+uy*h*.5;
         if(!fluidSegment(field,p.x,p.y,mx,my)){p.life=0;break}
-        const [vx,vy]=sampleFlow(field,mx,my);
+        velocity(mx,my);
         const x=p.x+vx*h,y=p.y+vy*h;
         if(!fluidSegment(field,p.x,p.y,x,y)){p.life=0;break}
         p.x=x;p.y=y;p.vx=vx;p.vy=vy;
@@ -754,14 +782,24 @@ export class AirflowSimulation {
   private baseHeat = 0.1;
   private sourceKey = '';
   private externalField = false;
-  private baseField: FlowField | null = null;
+
 
   get elapsed(): number {
     return this.time;
   }
 
   constructor(count: number = PARTICLE_COUNT) {
-    for (let i = 0; i < count; i++) {
+    this.setParticleCount(count);
+  }
+
+  setParticleCount(count:number) {
+    const old=this.particles.length;
+    if(count===old)return;
+    if(count<old){
+      for(let i=0;i<count;i++)this.particles[i]=this.particles[Math.floor((i+.5)*old/count)];
+      this.particles.length=count;
+    }
+    for (let i = old; i < count; i++) {
       this.particles.push({
         x: 0,
         y: 0,
@@ -777,27 +815,40 @@ export class AirflowSimulation {
         alive: false,
       });
     }
+    if(this.model&&this.externalField&&this.field?.solid)this.assignTracers(this.field,true);
   }
 
   /** Feed an externally computed field (2D CFD solver). Pass null to go back to the built-in field. */
   setExternalField(field: FlowField | null): void {
     if (field) {
-      if(this.model&&field.solid&&(!this.externalField||!this.field?.solid||this.field.rows!==field.rows||this.field.cols!==field.cols))this.assignTracers(field);
+      const old=this.field;
+      this.previous=this.externalField&&old?.solid&&field.solid&&old.rows===field.rows&&old.cols===field.cols&&old.aspect===field.aspect?old:null;
+      this.interval=clamp(this.time-this.receivedAt,1/60,.05);
+      this.receivedAt=this.time;
+      if(this.model&&field.solid&&!this.previous)this.assignTracers(field);
       this.field = field;
       this.externalField = true;
-    } else if (this.baseField) {
-      this.field = this.baseField;
-      this.externalField = false;
+    } else if (this.model) {
+      this.externalField=false;
+      this.setModel(this.model);
     }
   }
 
   /** Rebuild the flow field and sources for a new scene (call when config/geometry changes). */
   setModel(input: SimModelInput): void {
+    const old=this.model;
     this.model = input;
+    // Geometry is memoized independently of fan speed, direction and model.
+    if(this.externalField && this.field?.solid && old?.geo===input.geo &&
+       old.thermal.bracket.gap===input.thermal.bracket.gap){
+      this.assignTracers(this.field,true);
+      return;
+    }
+    this.previous=null;
     const field = buildFlowField(input);
     const aspectChanged = !this.field || Math.abs(this.field.aspect - field.aspect) > 0.002;
     this.field = field;
-    this.baseField = field;
+
     this.externalField = false;
     this.baseHeat = clamp((input.config.ambientC - 15) / 20, 0, 1) * 0.26;
     this.buildSources(input);
@@ -810,8 +861,7 @@ export class AirflowSimulation {
     this.coolerHeat = clamp(0.2 + (input.thermal.power_cpu_w / 125) * 0.55, 0.2, 0.9);
     this.coolerRect = input.geo.cooler.kind === 'air' ? input.geo.cooler.rect : null;
 
-    // When the set of spawn / exhaust sources changes (fan toggled, radiator moved…),
-    // recycle every particle immediately so no stale particles linger in dead zones.
+    // Discard incompatible traces on geometry changes and transitions to heuristic flow.
     const nextKey = `${this.spawns.map((s) => `${s.kind}:${s.sourceId}`).join(',')}|${this.exhausts.map((e) => `${e.x.toFixed(3)}:${e.y.toFixed(3)}`).join(',')}`;
     const sourcesChanged = this.sourceKey !== '' && this.sourceKey !== nextKey;
     this.sourceKey = nextKey;
@@ -990,6 +1040,7 @@ export class AirflowSimulation {
     p.age = 0;
     p.life = 3.4 + Math.random() * 3.6;
     p.size = 1.25 + Math.random() * 1.5;
+    p.trail=undefined;
     p.alive = true;
   }
 

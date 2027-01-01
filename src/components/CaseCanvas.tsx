@@ -1,3 +1,4 @@
+import { AutoDensity, FrameClock, modes, type Quality } from '../engine/animation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type {
@@ -170,6 +171,25 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
 
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const {l}=optimizerLabels(locale);
+  const [quality,setQuality]=useState<Quality>(()=>{
+    try{
+      const value=localStorage.getItem('airflow.quality');
+      if(value && Object.prototype.hasOwnProperty.call(modes,value))return value as Quality;
+    }catch{ /* Private storage may be unavailable. */ }
+    return 'auto';
+  });
+  const [showFps,setShowFps]=useState(()=>{
+    try{return localStorage.getItem('airflow.fps')==='1'}catch{return false}
+  });
+  useEffect(()=>{
+    try{
+      localStorage.setItem('airflow.quality',quality);
+      localStorage.setItem('airflow.fps',showFps?'1':'0');
+    }catch{ /* Keep session settings in memory. */ }
+  },[quality,showFps]);
+  const meter=useRef<HTMLSpanElement>(null);
+  const autoCount=useRef(modes.auto.count);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showVectors, setShowVectors] = useState(false);
   const [draggingRadiator, setDraggingRadiator] = useState(false);
@@ -244,7 +264,10 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           simRef.current?.setExternalField(field);
           pushCfdStatus(status);
         },
-        onStatus: (status) => pushCfdStatus(status, true),
+        onStatus: (status) => {
+          if(status.backend==='heuristic')simRef.current?.setExternalField(null);
+          pushCfdStatus(status, true);
+        },
       });
     }
     cfdRef.current.setScene({ geo, thermal: flowThermal, pcCase, cooler, gpu, config });
@@ -264,9 +287,12 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     cfdRef.current?.setPaused(paused);
   }, [paused]);
 
-  // 60 fps render + particle loop. While paused no animation frame is scheduled at all: no particle
+  // Independent display and simulation clocks. While paused no animation frame is scheduled at all: no particle
   // step, no canvas redraw, and the CFD solver is paused too — a paused page does zero sim work.
   useEffect(() => {
+    const mode=modes[quality];
+    simRef.current?.setParticleCount(quality==='auto'?autoCount.current:mode.count);
+    if(meter.current)meter.current.textContent=paused?'0 FPS':'…';
     if (paused) {
       const canvas = canvasRef.current;
       const scene = sceneRef.current;
@@ -275,20 +301,41 @@ export default function CaseCanvas(props: CaseCanvasProps) {
       return;
     }
     let raf = 0;
+    const clock=new FrameClock(mode.fps);
+    const density=new AutoDensity();
     let last = performance.now();
+    let start:number|undefined,frames=0,work=0;
     const loop = (now: number): void => {
       raf = requestAnimationFrame(loop);
+      if(!clock.due(now))return;
       const canvas = canvasRef.current;
       const scene = sceneRef.current;
       const sim = simRef.current;
       if (!canvas || !scene || !sim) return;
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
+      const before=performance.now();
       renderCanvasFrame(canvas, scene, sim, now, dt);
+      if(start===undefined){
+        start=now;
+        return;
+      }
+      work+=performance.now()-before;
+      frames++;
+      if(now-start>=1000){
+        const fps=frames*1000/(now-start);
+        if(meter.current)meter.current.textContent=Math.round(fps)+' FPS · '+sim.particles.length;
+        if(quality==='auto' && now-start<1500){
+          autoCount.current=density.update(sim.particles.length,fps,work/frames);
+          sim.setParticleCount(autoCount.current);
+        }
+        frames=work=0;
+        start=now;
+      }
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [paused, canvasRef]);
+  }, [paused, canvasRef, quality]);
 
   // While paused, redraw one static frame whenever the visible build / overlay toggles change so the
   // frozen canvas still reflects config edits (thermal HUD, hardware, heatmap/arrow toggles).
@@ -595,6 +642,22 @@ export default function CaseCanvas(props: CaseCanvasProps) {
                   : t('cfd.fallback')}
             {cfdStatus.cols > 0 ? ` · ${cfdStatus.cols}×${cfdStatus.rows}` : ''}
           </span>
+          <button type="button" data-fps-toggle className={showFps?'tool-btn tool-btn-active':'tool-btn'}
+            aria-pressed={showFps} onClick={()=>setShowFps(v=>!v)}
+            title={l('Frames per second · particle count','每秒幀數 · 粒子數','毎秒フレーム数 · 粒子数','초당 프레임 · 입자 수')}>
+            {showFps?<span className="font-mono" ref={meter}>{paused?'0 FPS':'…'}</span>:'FPS'}
+          </button>
+          <label className="tool-btn">
+            {l('Particles','粒子','粒子','입자')}
+            <select data-quality className="bg-slate-950 text-slate-100" value={quality}
+              onChange={e=>setQuality(e.target.value as Quality)}>
+              <option value="auto">{l('Auto','自動','自動','자동')}</option>
+              <option value="eco">{l('Eco','省電','省電力','절전')}</option>
+              <option value="standard">{l('Standard','標準','標準','표준')}</option>
+              <option value="high">{l('High','高','高','높음')}</option>
+              <option value="ultra">{l('Ultra','極高','最高','최고')}</option>
+            </select>
+          </label>
           <button
             type="button"
             className={`tool-btn ${showHeatmap ? 'tool-btn-active' : ''}`}

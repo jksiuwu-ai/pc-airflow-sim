@@ -54,6 +54,24 @@ function run(raw:SimConfig,rows:number,detail=false){
      if((p.px<0)!==(p.x<0)||(p.py<0)!==(p.y<0)||(p.px>geo.aspect)!==(p.x>geo.aspect)||(p.py>1)!==(p.y>1))crossing.add(p.source!);
    }
  }
+ if(raw===photo){
+   const alive=sim.particles.filter(p=>p.alive);
+   const changed={...input,config:{...config,fans:{...config.fans,rear_1:{state:'exhaust' as const,rpm_pct:60}}}};
+   sim.setModel({...changed,geo,thermal:computeThermal(changed)});
+   assert(sim.field===f && alive.length>0 && alive.every(p=>p.alive));
+   sim.setParticleCount(150);
+   assert.equal(sim.particles.length,150);
+   assert(sim.particles.some(p=>p.alive));
+   sim.setParticleCount(600);
+   sim.setExternalField({...f,vx:f.vx.map(v=>v*.8)});
+   sim.step(1/120);
+   assert.equal(sim.particles.length,600);
+   for(const p of sim.particles){
+     if(p.alive&&p.trail)assert(fluidSegment(f,p.trail.x,p.trail.y,p.x,p.y));
+   }
+   sim.setExternalField(null);
+   assert(!sim.field?.solid);
+ }
  if(detail){
    console.log(rows,config.gpuId,config.gpuRoute,config.rearGapMm,{outward,returned,near,hot},[...crossing].join(','));
    if(thermal.bracket.cfm>.01)assert(outward>0&&near>0&&hot>0);

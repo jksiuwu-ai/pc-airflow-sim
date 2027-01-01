@@ -1,3 +1,4 @@
+import { FrameClock } from '../animation';
 import type { Cooler, Gpu, PcCase, SimConfig, ThermalResult } from '../../types/hardware';
 import type { Geometry } from '../geometry';
 import { CFD_HEAT_REF, CFD_VEL_TO_SIM } from './cfdTypes';
@@ -82,6 +83,7 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
   let stepsPerBatch = 5;
   let msPerStep = 2;
 
+  const snapshots=new FrameClock(30);
   const tick = (): void => {
     if (paused || currentRun !== msg.runId) return;
     const t0 = performance.now();
@@ -93,6 +95,10 @@ ctx.onmessage = (ev: MessageEvent<CfdWorkerIn>) => {
     if (elapsed > 20 && stepsPerBatch > 2) stepsPerBatch--;
     else if (elapsed < 7 && stepsPerBatch < 9) stepsPerBatch++;
 
+    if(!snapshots.due(performance.now())){
+      timer=setTimeout(tick,8);
+      return;
+    }
     const st = solver.stats();
     // The solver keeps using mask.solid for bounce-back, so hand the main thread a copy.
     const solidCopy = new Uint8Array(mask.solid);

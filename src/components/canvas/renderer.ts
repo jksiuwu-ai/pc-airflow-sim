@@ -184,17 +184,19 @@ function drawPill(
 // Heatmap helper (cached per flow field)
 // ---------------------------------------------------------------------------
 
-const heatCanvasCache = new WeakMap<FlowField, HTMLCanvasElement>();
+let heatCache: {field:FlowField;canvas:HTMLCanvasElement;img:ImageData}|undefined;
 
 function getHeatCanvas(field: FlowField): HTMLCanvasElement | null {
-  const cached = heatCanvasCache.get(field);
-  if (cached) return cached;
-  const canvas = document.createElement('canvas');
-  canvas.width = field.cols;
-  canvas.height = field.rows;
+  if(heatCache?.field===field)return heatCache.canvas;
+  const canvas = heatCache?.canvas ?? document.createElement('canvas');
+  const resize=canvas.width!==field.cols || canvas.height!==field.rows;
+  if(resize){
+    canvas.width=field.cols;
+    canvas.height=field.rows;
+  }
   const hctx = canvas.getContext('2d');
   if (!hctx) return null;
-  const img = hctx.createImageData(field.cols, field.rows);
+  const img = heatCache&&!resize?heatCache.img:hctx.createImageData(field.cols, field.rows);
   const b = fieldBounds(field);
   const domW = b.xMax - b.xMin;
   const domH = b.yMax - b.yMin;
@@ -240,7 +242,7 @@ function getHeatCanvas(field: FlowField): HTMLCanvasElement | null {
     }
   }
   hctx.putImageData(img, 0, 0);
-  heatCanvasCache.set(field, canvas);
+  heatCache={field,canvas,img};
   return canvas;
 }
 
@@ -1196,7 +1198,12 @@ function drawParticleStreak(
   x: number, y: number, px: number, py: number,
   heat: number, size: number, alpha = 1,
 ): void {
-  if (Math.hypot(x - px, y - py) > 42) return;
+  const dx=px-x,dy=py-y,d2=dx*dx+dy*dy;
+  if(d2>42*42){
+    const scale=42/Math.sqrt(d2);
+    px=x+dx*scale;
+    py=y+dy*scale;
+  }
   const [r, g, b] = heatColor(heat);
   ctx.strokeStyle = `rgba(${r},${g},${b},${0.16 * alpha})`;
   ctx.lineWidth = size * 3.1;
@@ -1249,9 +1256,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: Airf
     const y = l.caseY + p.y * l.scale;
     const px = l.caseX + (p.trail?.x??p.px) * l.scale;
     const py = l.caseY + (p.trail?.y??p.py) * l.scale;
-    if(Math.hypot(x-px,y-py)>40){
-      drawParticleStreak(ctx,x,y,l.caseX+p.px*l.scale,l.caseY+p.py*l.scale,p.heat,p.size);
-    }else drawParticleStreak(ctx, x, y, px, py, p.heat, p.size);
+    drawParticleStreak(ctx, x, y, px, py, p.heat, p.size);
   }
 
   // Rear-venting PSUs have their own exhaust path, outside the main chamber's

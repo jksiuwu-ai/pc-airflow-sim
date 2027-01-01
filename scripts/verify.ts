@@ -3695,6 +3695,24 @@ section('31. Calibration benchmarks vs published references (delta-over-ambient)
   check('high-static-pressure fan retains more flow through panel impedance than a low-SP fan', retentionOf('arctic_p12_max') > retentionOf('corsair_af120_elite'), `P12 Max=${retentionOf('arctic_p12_max').toFixed(3)} vs AF120 Elite=${retentionOf('corsair_af120_elite').toFixed(3)}`);
 }
 
+{
+  const {AutoDensity,FrameClock}=await import('../src/engine/animation');
+  const auto=new AutoDensity();
+  let count=360;
+  for(let i=0;i<10;i++)count=auto.update(count,38,16);
+  check('Density floor under load',count===180);
+  for(let i=0;i<60;i++)count=auto.update(count,60,4);
+  check('Density ceiling with spare time',count===500);
+  for(const hz of [30,60,90,120,144,360]){
+    for(const cap of [30,60,120]){
+      const clock=new FrameClock(cap);
+      let frames=0;
+      for(let i=0;i<hz*5;i++)if(clock.due(i*1000/hz))frames++;
+      check('Frame pacing '+hz+' Hz / '+cap,frames===5*Math.min(hz,cap));
+    }
+  }
+}
+
 section('32. Local CFD coupling and paired temperature references');
 await import('./localHeat');
 
