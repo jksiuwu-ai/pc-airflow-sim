@@ -22,3 +22,13 @@ Readings stay in component memory unless exported or shared. The optional email 
 ## Checks
 
 Run `npm run build` and `npm run verify`. Run `npx tsx scripts/optimizerCheck.ts` for CFD, inventory, share links, radiator and glass checks. With a local preview running, set `E2E_URL` to the preview home and `E2E_CHROME` to the Chrome executable, then run `node scripts/optimizerBrowser.mjs`. Set `AO_OUT` to an existing directory to capture screenshots and a comparison card.
+
+## Rear exhaust and tower direction
+
+Air coolers search both supported directions unless locked. The current tower direction remains part of the share hash. Read the direction marker before applying a recommendation as physically reversing the fans is a manual step.
+
+Case exhaust totals include the estimated PCIe outlet. The GPU heat panel separates internal watts from direct rear watts. The upward amount is a subset of internal heat. Recirculated watts are part of the returning warm stream, which includes the temperature rise of case air entering the card. They are not an extra source of electrical power.
+
+The solver uses a nominal exhaust temperature lift to estimate volume flow. At the default 300 mm clearance there is no wall penalty. Below 200 mm the scenario progressively restricts the jet and increases coupling to rear intakes. Pressure, rear fan alignment, intake share and outlet flow are model estimates. The wall is not a resolved 3D obstacle. The tower penalty and GPU exhaust presets have no independent hardware validation. The PCIe-to-CPU number estimates the zonal and direct intake contribution with the other paths held fixed. It is not the full CPU temperature change if the fan is reversed.
+
+Run `npx tsx scripts/rearCheck.ts` for the Antec C5 comparison, route and clearance scenarios, share round trips, energy split, flow and tower lock checks.

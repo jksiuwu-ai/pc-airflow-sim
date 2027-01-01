@@ -244,6 +244,7 @@ export const ko: Record<string, string> = {
   'diag.gpu_throttle': 'GPU가 열 한계 {tjmax}°C에 도달 — 이 모델에서는 스로틀링이 예상됩니다.',
   'diag.gpu_near_limit': 'GPU가 {temp}°C — 열 한계 {tjmax}°C에 가까워지고 있습니다.',
   'diag.ram_hot': '추정 RAM 온도가 {temp}°C({limit}°C 초과) — CPU 구역의 뜨거운 공기나 왼쪽 → 오른쪽 타워 배기가 DIMM을 가열합니다. CPU 구역 공기흐름을 개선하거나 RAM 팬을 추가하세요.',
+  'diag.rear_competition': '후면 배기와 타워 흡기가 경쟁합니다. 타워를 후면 방향으로 바꿔보세요.',
   'diag.tower_fresh_rear': '왼쪽 → 오른쪽 쿨러가 후면에서 찬 공기를 직접 끌어옵니다 — CPU 흡기가 실내 온도에 가깝습니다.',
   'diag.aio_intake_fresh': '{zone} 흡기 라디에이터가 외부 공기를 직접 마십니다 — CPU 흡기가 실내 온도에 가깝습니다.',
   'diag.glass_top_mode': '강화유리 상단 모드 활성: 상단 팬 슬롯이 비활성화되어 나머지 슬롯에 의존합니다.',

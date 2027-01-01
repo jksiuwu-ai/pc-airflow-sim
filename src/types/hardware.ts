@@ -51,6 +51,7 @@ export interface RadiatorMount {
 }
 
 export interface FanSlot {
+  override?:FanModel|null;
   id: string;
   zone: FanZone;
   label: string;
@@ -64,6 +65,7 @@ export interface FanSlot {
 }
 
 export interface PcCase {
+  converted?:FanZone[];
   id: string;
   name: string;
   brand: string;
@@ -270,6 +272,14 @@ export interface FanSetting {
 }
 
 export interface SimConfig {
+  zoneFans?: Partial<Record<FanZone,string>>;
+  towerPct?:number;
+  gpuPct?:number;
+  pumpPct?:number;
+  cpuW?:number;
+  gpuW?:number;
+  gpuRoute?: import('../engine/rear').Route;
+  rearGapMm?: number;
   caseId: string;
   cpuId: string;
   gpuId: string;
@@ -365,6 +375,14 @@ export interface LocalFlow {
 }
 
 export interface ThermalResult {
+  physics:{
+    requestedCpu:number; requestedGpu:number; pressure:number; residual:number; gap:number;
+    vrm:number; ram:number; ssd:number; coolant:number|null; radiatorOut:number;
+    tower:number; gpuSpeed:number; pump:number; systemHeat:number; heatError:number;
+  };
+  bracket: ReturnType<typeof import('../engine/rear').rearOutlet> & {
+    outletC:number; returnedW:number; impactC:number; competition:number; feed:number;
+  };
   local_heat?: LocalFlow & { cpu_c: number; gpu_c: number; plume_c: number };
   fans: FanCalc[];
   // Airflow & pressure

@@ -26,10 +26,10 @@ export const stories = [
 ['360 mm 라디에이터는 어디에 달까?','상단 배기를 흡기로 바꾼 다음 전면으로 옮기고 기존 전면 팬을 상단 배기로 둡니다. 처음 두 구성만 방향 차이를 보여 줍니다.','상단 흡기는 외기로 라디에이터를 식히지만 CPU 열을 GPU로 보냅니다. 전면 구성은 배기 경로도 달라 두 온도를 함께 봐야 합니다.','라디에이터 속도만 낮춰 보세요. 설치 전 실제 두께와 그래픽 카드 여유 공간을 확인하세요.']
 ],
 [
-['What if every fan blows in?', 'Six fans stay in place. Start with six intakes, turn the rear into an exhaust, then reverse the last bottom fan as well.', 'With no powered exhaust, the model lets air escape through passive openings. That assumption matters here. The small GPU difference in the first pair is weak evidence for buying an extra exhaust.', 'Look at the third row. Pulling air out below the GPU competes with the adjacent intake. Try moving that outlet to the roof.'],
-['全部風扇都入風會點？','固定六把風扇，先全部入風，再將後扇改排風，最後連最尾一把底扇都改做排風。','全部入風時模型假設空氣可以經被動開口排出。頭兩組 GPU 溫差好細，單靠呢個結果難以判斷值唔值得另買排風扇。','留意第三組，顯示卡下面嘅排風會同旁邊入風爭氣流。試將呢個排風位移去頂部。'],
-['全ファンを吸気にしたら？','6基を吸気にし、背面、次に底面の端の1基も排気に変えます。','全吸気では自然に開口部から空気が抜けると仮定します。最初の2例のGPU温度差だけで排気ファンの購入を決めるのは早計です。','3例目はGPU下の排気が隣の吸気と競合します。排気を天面に移してみましょう。'],
-['모든 팬을 흡기로 두면?','6개를 모두 흡기로 놓고 후면 팬, 이어서 끝쪽 하단 팬도 배기로 전환합니다.','전부 흡기일 때는 틈으로 공기가 빠진다고 가정합니다. 처음 두 구성의 GPU 온도 차이만으로 배기 팬 구매를 결정하기 어렵습니다.','세 번째 구성은 GPU 아래 배기가 옆 흡기와 경쟁합니다. 해당 배기를 상단으로 옮겨 보세요.']
+['What if every fan blows in?', 'Six fans stay in place. Start with six intakes, turn the rear into an exhaust, then reverse the last bottom fan as well.', 'The GPU still vents through its PCIe bracket. With no case exhaust fan, surplus air escapes through passive openings.', 'Look at the third row. Pulling air out below the GPU competes with the adjacent intake. Try moving that outlet to the roof.'],
+['全部風扇都入風會點？','固定六把風扇，先全部入風，再將後扇改排風，最後連最尾一把底扇都改做排風。','機箱風扇全部入風時，GPU 仍經 PCIe 擋板排熱，多餘空氣由被動開口排走。','留意第三組，顯示卡下面嘅排風會同旁邊入風爭氣流。試將呢個排風位移去頂部。'],
+['全ファンを吸気にしたら？','6基を吸気にし、背面、次に底面の端の1基も排気に変えます。','全吸気でもGPUはPCIeから排気し、余分な空気は開口部から抜けます。','3例目はGPU下の排気が隣の吸気と競合します。排気を天面に移してみましょう。'],
+['모든 팬을 흡기로 두면?','6개를 모두 흡기로 놓고 후면 팬, 이어서 끝쪽 하단 팬도 배기로 전환합니다.','모두 흡기여도 GPU는 PCIe로 배기하며 나머지는 틈으로 빠집니다.','세 번째 구성은 GPU 아래 배기가 옆 흡기와 경쟁합니다. 해당 배기를 상단으로 옮겨 보세요.']
 ],
 [
 ['Is one bottom fan enough?', 'Leave the side intakes and rear exhaust alone. Compare an empty floor, one central intake and a full row under the GPU.', 'The centre fan accounts for more than half the total GPU drop. The extra pair still helps, but each one contributes less on average. The model assumes an unobstructed floor.', 'Move the single fan to each end. Keep its speed fixed to test placement before spending on a pair.'],
@@ -50,10 +50,10 @@ export const stories = [
 ['RTX 5090 부하별 냉각','팬 6개와 전원 공급 장치를 고정하고 대기, 게임, 스트레스 상태의 CPU와 GPU 전력과 온도를 비교합니다.','스트레스 상태에서 두 열원이 모두 뜨거워집니다. 게임 대비 CPU 온도가 더 크게 올라 GPU 온도만으로 CPU 여유를 판단하기 어렵습니다.','스트레스 구성에서 쿨러만 교체하세요. 전력은 특정 게임을 예측한 수치가 아닌 고정값입니다.']
 ],
 [
-['The easy mistake when reversing a tower','Reverse the tower while the rear fan still exhausts. Then turn that rear fan into an intake. Watch the CPU and GPU separately.', 'In the middle layout the tower draws from the rear while the rear fan pulls air away. The CPU estimate improves even as the GPU warms. The last layout feeds the tower directly, but relies on passive outlets.', 'Do not choose by CPU temperature alone. Try a roof exhaust and inspect pressure and clearance.'],
-['反轉塔散時最易忽略嘅風扇','保持後扇排風，反轉塔散，再將後扇改入風。分開睇 CPU 同 GPU。','中間嗰組塔散由後方吸氣，後扇同時向外抽。CPU 估算跌咗，GPU 反而升溫。最後一組後扇直接供氣畀塔散，但要靠被動開口排氣。','唔好只睇 CPU 溫度。試加頂排，同時檢查氣壓同安裝空間。'],
-['タワーの反転で見落とす背面ファン','背面排気のままタワーを反転し、次に背面も吸気にします。CPUとGPUを別々に追います。','中央の例では背面の空気をタワーと排気ファンが取り合います。CPUは下がってもGPUは上昇します。最後は直接吸気できますが自然排気に頼ります。','CPU温度だけで選ばず、天面排気を追加して圧力と干渉を確認しましょう。'],
-['타워 방향을 바꿀 때 놓치기 쉬운 후면 팬','후면 배기를 유지하고 타워를 뒤집은 뒤 후면도 흡기로 바꿉니다. CPU와 GPU를 따로 봅니다.','가운데 구성은 타워와 후면 배기가 공기를 나눠 씁니다. CPU가 내려가도 GPU는 올라갑니다. 마지막 구성은 타워에 직접 흡기하지만 자연 배기에 의존합니다.','CPU 온도만 보지 말고 상단 배기를 추가해 압력과 간섭을 확인하세요.']
+['The easy mistake when reversing a tower','Reverse the tower while the rear fan still exhausts. Then turn that rear fan into an intake. Watch the CPU and GPU separately.', 'In B, the rear exhaust and tower compete for air. In C, the rear intake supplies the tower but can pull hot PCIe exhaust back in.', 'Do not choose by CPU temperature alone. Try a roof exhaust and inspect pressure and clearance.'],
+['反轉塔散時最易忽略嘅風扇','保持後扇排風，反轉塔散，再將後扇改入風。分開睇 CPU 同 GPU。','B 組後扇同塔散爭奪進氣。C 組後扇直接供氣畀塔散，但亦可能吸返 PCIe 擋板排出嘅熱風。','唔好只睇 CPU 溫度。試加頂排，同時檢查氣壓同安裝空間。'],
+['タワーの反転で見落とす背面ファン','背面排気のままタワーを反転し、次に背面も吸気にします。CPUとGPUを別々に追います。','Bでは背面排気と空冷が吸気を奪い合い、Cでは背面吸気がPCIeの熱風を吸い戻す場合があります。','CPU温度だけで選ばず、天面排気を追加して圧力と干渉を確認しましょう。'],
+['타워 방향을 바꿀 때 놓치기 쉬운 후면 팬','후면 배기를 유지하고 타워를 뒤집은 뒤 후면도 흡기로 바꿉니다. CPU와 GPU를 따로 봅니다.','B는 후면 배기와 타워가 흡기를 경쟁합니다. C는 후면 흡기가 PCIe 열기를 다시 끌어올 수 있습니다.','CPU 온도만 보지 말고 상단 배기를 추가해 압력과 간섭을 확인하세요.']
 ],
 [
 ['Why does room temperature matter?', 'Change only the room setting in five-degree steps. Subtract ambient temperature from each GPU reading to compare the cooler on equal terms.', 'The rise above ambient stays constant in this example. The model adds room temperature to a calculated heat rise at fixed power and fan settings. Real fan curves and power limits can change that relationship.', 'Repeat with a hotter CPU. Once a reading reaches its temperature limit, check the warning instead of extrapolating the straight line.'],

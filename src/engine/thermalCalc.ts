@@ -19,6 +19,8 @@ import type {
   LocalFlow,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption, pickDefaultMountZone } from './compatibility';
+import { operatingPoint,resolveFan,speed } from './operatingPoint';
+import { rearOutlet } from './rear';
 import { psuVentsIntoCase } from './geometry';
 
 /**
@@ -190,28 +192,34 @@ interface ShortCircuitGroup {
 }
 
 export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalResult {
+  const {cpu,gpu,config:c}=input;
+  const requestedCpu=c.cpuW??cpu.power_w[c.load], requestedGpu=c.gpuW??gpu.power_w[c.load];
+  let cpuW=requestedCpu,gpuW=requestedGpu;
+  let t=solve(input,local,cpuW,gpuW);
+  const initial=t;
+  // Fixed-load steady state with bounded power feedback. Re-solve the PSU,
+  // exhaust and zones after every power adjustment, not just the readout.
+  for(let n=0;n<12;n++){
+    const dc=t.cpu_temp_raw_c-cpu.thermal_spec.tj_max_c;
+    const dg=t.gpu_temp_raw_c-gpu.thermal_spec.tj_max_c;
+    if((cpuW===requestedCpu?dc<=0:Math.abs(dc)<0.02)&&(gpuW===requestedGpu?dg<=0:Math.abs(dg)<0.02))break;
+    const adjust=(w:number,target:number,d:number,temp:number)=>
+      clamp(w*(1-0.82*d/Math.max(1,temp-c.ambientC)),0,target);
+    cpuW=adjust(cpuW,requestedCpu,dc,t.cpu_temp_raw_c);
+    gpuW=adjust(gpuW,requestedGpu,dg,t.gpu_temp_raw_c);
+    t=solve(input,local,cpuW,gpuW);
+  }
+  t.physics.requestedCpu=requestedCpu;t.physics.requestedGpu=requestedGpu;
+  t.cpu_temp_raw_c=initial.cpu_temp_raw_c;t.gpu_temp_raw_c=initial.gpu_temp_raw_c;
+  return t;
+}
+
+function solve(input:ThermalInput,local:LocalFlow|undefined,powerCpu:number,powerGpu:number):ThermalResult {
   const { pcCase, cpu, gpu, cooler, config, fanModel } = input;
-  /**
-   * Rated CFM for a free (non-radiator) case fan slot:
-   * a selected fan model replaces the slot's rated CFM only when the frame size matches (120 / 140 mm);
-   * 160 / 170 mm slots and the "case-default" option (fanModel null) keep the case slot's own rating.
-   */
-  const slotRatedCfm = (slot: PcCase['fan_slots'][number]): number =>
-    fanModel && fanModel.size_mm === slot.size_mm ? fanModel.airflow_cfm : slot.max_cfm;
-
-  // Static-pressure-aware restriction: a fan that can hold pressure loses less flow to the
-  // same panel/radiator impedance. Reference ≈2.2 mmH2O (typical 120mm PWM case fan);
-  // slot-default fans publish no SP curve, so they keep the neutral factor 1.
-  const spFactorFor = (slot: PcCase['fan_slots'][number]): number => {
-    const sp = fanModel && fanModel.size_mm === slot.size_mm ? fanModel.static_pressure_mmh2o : undefined;
-    return sp ? clamp(2.2 / sp, 0.6, 1.5) : 1;
-  };
-  // Fraction of free-air flow surviving a restriction. Impedance bites a little harder at
-  // low RPM (laminar losses dominate), which keeps the 100% calibration point unchanged.
-  const flowFactor = (impedance: number, rpmFrac: number, spFactor: number): number =>
-    clamp(1 - impedance * spFactor * (1 + 0.4 * (1 - clamp(rpmFrac, 0, 1))), 0.05, 1);
-
-  // -------------------------------------------------------------------------
+  const tower=speed(config.towerPct??80);
+  const pump=config.pumpPct===0?0:Math.max(.25,(config.pumpPct??100)/100);
+  const gpuSpeed=config.gpuPct===undefined?(powerGpu<=35&&config.ambientC<32?0:clamp(.32+.48*powerGpu/gpu.power_w.stress,.32,1)):speed(config.gpuPct);
+  const outlet=rearOutlet(pcCase,gpu,config,powerGpu,gpuSpeed);
   // 1. Resolve AIO binding (glass-top mode may disable the top position)
   // -------------------------------------------------------------------------
   let boundOption: MountOption | null = null;
@@ -256,7 +264,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
       const rpm = clamp(config.aioRpmPct, 0, 100);
       const state: FanState = config.aioFanMode;
       const maxCfm = aioTotalCfm / boundCount;
-      const cfm = maxCfm * (rpm / 100) * flowFactor(slot.panel_impedance, rpm / 100, 1) * (1 - aioFinImpedance);
+      const cfm = 0; // Filled by the shared pressure solve below.
       return {
         slot,
         state,
@@ -274,8 +282,8 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     const state: FanState = setting ? setting.state : slot.default_state;
     const storedRpm = setting ? setting.rpm_pct : slot.default_rpm_pct;
     const rpm = state === 'none' ? 0 : clamp(storedRpm, 0, 100);
-    const ratedCfm = slotRatedCfm(slot);
-    const cfm = state === 'none' ? 0 : ratedCfm * (rpm / 100) * flowFactor(slot.panel_impedance, rpm / 100, spFactorFor(slot));
+    const ratedCfm = resolveFan(slot,fanModel)?.airflow_cfm??slot.max_cfm;
+    const cfm = 0;
     return {
       slot,
       state,
@@ -289,6 +297,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     };
   });
 
+  const op=operatingPoint(fans,outlet.cfm,fanModel);
   let totalIntake = 0;
   let totalExhaust = 0;
   let radiatorCfm = 0;
@@ -307,6 +316,9 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // -------------------------------------------------------------------------
   // 3. Pressure state
   // -------------------------------------------------------------------------
+
+  const fanExhaust=totalExhaust;
+  totalExhaust+=outlet.cfm;
   const pressureDelta = totalIntake - totalExhaust;
   let pressure: PressureState = 'none';
   let pressurePct = 0;
@@ -362,18 +374,26 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
 
   // 4b. Rear intake blowing against a right → left tower exhaust.
   let rearIntakeCfm = 0;
-  let rearIntakeRpmShare = 0;
   let pRear = 0;
   if (airR2L) {
     const rearIntakes = active.filter((f) => f.slot.zone === 'rear' && f.state === 'intake');
     for (const f of rearIntakes) {
       rearIntakeCfm += f.effective_cfm;
-      rearIntakeRpmShare += f.rpm_pct / 100;
       pRear += 0.12 * (f.rpm_pct / 100);
     }
     pRear = Math.min(0.24, pRear);
   }
 
+  // Estimate coupling from the rear fan axis to the tower's intake/exhaust.
+  const rearFans=active.filter(f=>f.slot.zone==='rear');
+  const alignment=(f:FanCalc)=>1/(1+Math.pow((f.slot.pos.y-pcCase.layout.cpu_socket_xy.y)*pcCase.dimensions_mm.height/f.slot.size_mm,2));
+  const rearFlow=(direction:'intake'|'exhaust')=>rearFans.reduce((sum,f)=>sum+(f.state===direction?f.effective_cfm*alignment(f):0),0);
+  // Tower fans in series share flow and add static pressure.
+  const series=cooler.type==='air'?Math.max(1,cooler.cooling_spec.fan_count):1;
+  const towerFlow=Math.max(1,cooler.cooling_spec.max_cfm_total/series*tower*Math.sqrt(series/(series+0.6)));
+  const competition=tower>0&&airL2R?Math.min(1,rearFlow('exhaust')/towerFlow):0;
+  const feed=tower>0&&airL2R?Math.min(0.75,rearFlow('intake')/towerFlow):0;
+  const extraction=tower>0&&airR2L?Math.min(1,rearFlow('exhaust')/towerFlow):0;
   // 4c. Left → right tower exhaust blowing against side (or horizontal front) intake fans.
   let sideIntakeCfm = 0;
   let pSide = 0;
@@ -399,8 +419,8 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     pTop = totalIntake > 0 ? Math.min(0.18, 0.18 * (topStealCfm / totalIntake)) : 0;
   }
 
-  const derate = clamp(1 - pShort - pRear - pSide - pTop, 0.3, 1);
-  const effectiveExchange = ((totalIntake + totalExhaust) / 2) * derate;
+  const derate = clamp(1 - pShort - pRear - pSide - pTop - 0.12*competition, 0.3, 1);
+  const effectiveExchange = ((totalIntake + fanExhaust) * derate + outlet.cfm) / 2;
 
   // -------------------------------------------------------------------------
   // 4e. Dust ingress estimate (0–100): unfiltered air pulled in through gaps
@@ -432,8 +452,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // -------------------------------------------------------------------------
   // 6. Zonal heat balance (bottom → gpu → cpu → top)
   // -------------------------------------------------------------------------
-  const powerCpu = cpu.power_w[config.load];
-  const powerGpu = gpu.power_w[config.load];
+
   const ambient = config.ambientC;
 
   // Keep total waste heat separate from the portion that reaches the main chamber.
@@ -443,7 +462,9 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   const psu = input.psu ?? null;
   const psuWattageW = psu ? psu.wattage_w : 0;
   const psuEff = psu ? clamp(psu.efficiency_pct, 50, 100) / 100 : 1;
-  const psuDcLoadW = psu ? powerCpu + powerGpu + PSU_BASE_LOAD_W : 0;
+  // Partition the existing board allowance, without counting it twice.
+  const vrm=PSU_BASE_LOAD_W*.5, ram=PSU_BASE_LOAD_W*.3, ssd=PSU_BASE_LOAD_W*.2;
+  const psuDcLoadW = psu ? powerCpu + powerGpu + vrm+ram+ssd : 0;
   const psuInputW = psu ? psuDcLoadW / psuEff : 0;
   const psuHeatW = psu ? Math.max(0, psuInputW - psuDcLoadW) : 0;
   const psuCaseHeatW = psuVentsIntoCase(pcCase.layout.psu_mount) ? psuHeatW : 0;
@@ -464,6 +485,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     else zOut[z] += flow;
   }
 
+  zOut[Z_GPU]+=outlet.cfm;
   // Laminar/turbulent mixing between adjacent zones (CFM); grows with airflow.
   const mixingK = 20 + 0.11 * effectiveExchange;
 
@@ -471,15 +493,21 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   const boundFanSlots = boundSet.size > 0 ? pcCase.fan_slots.filter((s) => boundSet.has(s.id)) : [];
   const radiatorZoneIdx = boundFanSlots.length > 0 ? fanSlotZone(boundFanSlots[0].zone, boundFanSlots[0].pos.y) : Z_TOP;
 
-  const gpuAirHeat = powerGpu * (1 - gpu.thermal_spec.rear_bracket_exhaust_ratio);
-  const gpuFtFrac = clamp(gpu.thermal_spec.flow_through_ratio, 0.1, 0.8);
+  const gpuAirHeat = outlet.internalW;
+  const gpuFtFrac = outlet.up;
   const boundFans = fans.filter((f) => f.is_radiator);
   const boundFansCfm = boundFans.reduce((sum, f) => sum + f.effective_cfm, 0);
 
+  const airCapacity=AIR_HEAT_CAPACITY_W_PER_CFM_K*radiatorCfm;
+  // Passive convection competes with forced transfer as the fan stalls.
+  const forced=airCapacity/(airCapacity+4);
+  const radiatorOut=aioExhaust?powerCpu*forced:0;
   const buildZoneHeat = (includeGpuPlume: boolean, includeCpuToAir: boolean): number[] => {
     const q = [0, 0, 0, 0];
     // Front-mounted units modeled here vent upwards into the main chamber.
     q[Z_TOP] += psuCaseHeatW;
+    q[Z_CPU]+=vrm+ram;
+    q[Z_GPU]+=ssd;
     // GPU: flow-through share rises into the CPU zone above the card; the rest heats the GPU zone.
     if (includeGpuPlume) q[Z_CPU] += gpuAirHeat * gpuFtFrac;
     q[Z_GPU] += gpuAirHeat * (1 - gpuFtFrac);
@@ -497,7 +525,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
             q[Z_CPU] += powerCpu;
           }
         }
-        // Exhaust radiator carries CPU heat straight out of the case → no zone heat.
+        if(aioExhaust)q[radiatorZoneIdx]+=powerCpu-radiatorOut;
       } else {
         // Unbound AIO (pump block only): its heat stays inside the CPU zone.
         q[Z_CPU] += powerCpu;
@@ -518,10 +546,22 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   const activeIntakes = fans.filter((f) => !f.disabled && f.state === 'intake' && f.effective_cfm > 0.01);
   const activeExhausts = fans.filter((f) => !f.disabled && f.state === 'exhaust' && f.effective_cfm > 0.01);
   const recircPairs: Array<{ e: FanCalc; i: FanCalc; w: number }> = [];
+  // A virtual exhaust participates in the external mixing solver only.
+  // Its mass has already left Z_GPU, and the bracket heat is absent from gpuAirHeat.
+  const pciId='GPU PCIe';
+  if(outlet.cfm>0.01 && activeIntakes.length){
+    const ref=activeIntakes[0];
+    const e:FanCalc={...ref,state:'exhaust',is_radiator:false,effective_cfm:outlet.cfm,
+      slot:{...ref.slot,id:pciId,zone:'rear',pos:{x:0,y:outlet.y}}};
+    activeExhausts.push(e);
+  }
   if (activeIntakes.length > 0 && activeExhausts.length > 0) {
     for (const e of activeExhausts) {
       for (const i of activeIntakes) {
-        const w = exhaustRecircWeight(e.slot, i.slot, aspect, pcCase.dimensions_mm.height);
+        const dy=(outlet.y-i.slot.pos.y)*pcCase.dimensions_mm.height;
+        const w = e.slot.id===pciId
+          ? i.slot.zone==='rear' ? (0.32+0.45*outlet.restriction)*Math.exp(-Math.abs(dy)/(dy>=0?190:85)) : 0
+          : exhaustRecircWeight(e.slot, i.slot, aspect, pcCase.dimensions_mm.height);
         if (w > 0.001) recircPairs.push({ e, i, w });
       }
     }
@@ -546,10 +586,10 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     const exhaustRise = new Map<string, number>();
     for (const e of activeExhausts) {
       const ze = fanSlotZone(e.slot.zone, e.slot.pos.y);
-      let rise = tauNow[ze];
+      let rise = e.slot.id===pciId ? tauNow[Z_GPU]+outlet.rearW/(outlet.cfm*AIR_HEAT_CAPACITY_W_PER_CFM_K) : tauNow[ze];
       if (e.is_radiator && aioExhaust && radiatorCfm > 0.01) {
         // An exhaust radiator adds the CPU heat it removes to the air leaving the case.
-        rise += powerCpu / (AIR_HEAT_CAPACITY_W_PER_CFM_K * radiatorCfm);
+        rise += radiatorOut / airCapacity;
       }
       exhaustRise.set(e.slot.id, Math.max(0, rise));
     }
@@ -560,13 +600,17 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
       list.push(p);
       byIntake.set(p.i.slot.id, list);
     }
+    // Bound each exhaust's summed contributions to its available volume.
+    const demand=new Map<FanCalc,number>();
+    for(const {e,i,w} of recircPairs)demand.set(e,(demand.get(e)??0)+w*Math.min(e.effective_cfm,i.effective_cfm));
+    const portion=(e:FanCalc,i:FanCalc,w:number)=>w*Math.min(e.effective_cfm,i.effective_cfm)*Math.min(1,e.effective_cfm/(demand.get(e)??Infinity));
     for (const i of activeIntakes) {
       const list = byIntake.get(i.slot.id);
       if (!list || list.length === 0) continue;
       let qSum = 0;
       let qRiseSum = 0;
       for (const { e, w } of list) {
-        const q = w * Math.min(e.effective_cfm, i.effective_cfm);
+        const q = portion(e,i,w);
         qSum += q;
         qRiseSum += q * (exhaustRise.get(e.slot.id) ?? 0);
       }
@@ -585,7 +629,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
           intake_slot_id: i.slot.id,
           weight: w,
           exhaust_rise_c: eRise,
-          intake_rise_c: Math.min(RECIRC_MAX_RISE_C, share * eRise),
+          intake_rise_c: rise * portion(e,i,w)*eRise/qRiseSum,
         });
       }
     }
@@ -686,14 +730,29 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     boundIntakeRecirc = cfmSum > 0.01 ? riseSum / cfmSum : 0;
   }
 
+  const returned=[0,0,0,0];
+  let intakeRise=0, pciRise=0;
+  for(const i of activeIntakes){
+    const pci=exhaustRecirc.pairs.find(p=>p.exhaust_slot_id===pciId&&p.intake_slot_id===i.slot.id)?.intake_rise_c??0;
+    returned[fanSlotZone(i.slot.zone,i.slot.pos.y)]+=pci*i.effective_cfm*derate;
+    if(i.slot.zone==='rear'){
+      const weight=i.effective_cfm*alignment(i)/Math.max(0.01,rearFlow('intake'));
+      intakeRise+=weight*(exhaustRecirc.riseByIntake.get(i.slot.id)??0);
+      pciRise+=weight*pci;
+    }
+  }
+  const returnedW=returned.reduce((a,b)=>a+b,0)*AIR_HEAT_CAPACITY_W_PER_CFM_K;
+  const towerMix=1-feed+0.3*competition-0.08*extraction;
+  const zoneDelta=returnedW>0?solveZones([0,0,0,0],returned):[0,0,0,0];
+  const impactC=(isAir?towerMix*zoneDelta[Z_CPU]+feed*pciRise:aioIntake?0.005*zoneDelta.reduce((a,b)=>a+b,0):boundOption?zoneDelta[radiatorZoneIdx]:0.5*zoneDelta[Z_CPU])*retentionGain;
   // ---- Intake temperature rises (above ambient) from the solved zones ----
   let rawCpuIntake: number;
   if (isAir) {
     if (airR2L) {
-      rawCpuIntake = tau[Z_CPU];
+      rawCpuIntake = towerMix*tau[Z_CPU];
     } else {
       // Left → right draws from the rear edge of the CPU zone. A rear intake feeds it fresh air directly.
-      rawCpuIntake = (rearIntakeRpmShare > 0.01 ? 0.25 : 0.38) * tau[Z_CPU];
+      rawCpuIntake = towerMix*tau[Z_CPU]+feed*intakeRise;
     }
   } else if (aioIntake) {
     // External air pulled through the radiator → CPU intake ≈ ambient (+ any recirculated exhaust).
@@ -709,7 +768,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
 
   // Same formula for the decomposition runs (GPU flow-through effect, CPU-dump effect)
   let rawCpuNoPlume: number;
-  if (isAir) rawCpuNoPlume = (airR2L ? 1 : rearIntakeRpmShare > 0.01 ? 0.25 : 0.38) * tauNoPlume[Z_CPU];
+  if (isAir) rawCpuNoPlume = towerMix*tauNoPlume[Z_CPU]+feed*intakeRise;
   else if (aioIntake) rawCpuNoPlume = 0.02 * ((tauNoPlume[0] + tauNoPlume[1] + tauNoPlume[2] + tauNoPlume[3]) / 4) + boundIntakeRecirc;
   else if (!boundOption) rawCpuNoPlume = 0.5 * tauNoPlume[Z_CPU];
   else rawCpuNoPlume = tauNoPlume[radiatorZoneIdx];
@@ -722,6 +781,12 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // of the existing bulk leakage penalty. See the paired panel test.
   const excess = (probe?: LocalFlow['cpu']) => probe
     ? Math.min(4, 0.45 * (1 + negRatio) * meanZoneRise * clamp(probe.stagnant + probe.returning, 0, 1)) : 0;
+  // Front-fed towers and cards lose directed supply when restricted intakes
+  // are replaced by leakage. Calibrate only the GPU response, not CPU.
+  const frontLoss=active.reduce((n,f)=>n+(f.slot.zone==='front'&&f.state==='intake'?
+    f.effective_cfm*f.panel_impedance:0),0)/Math.max(1,totalIntake);
+  const supplyLoss=Math.min(10,negRatio*frontLoss*gpuAirHeat/
+    (AIR_HEAT_CAPACITY_W_PER_CFM_K*Math.max(40,totalExhaust)));
   const cpuPocket = isAir || (boundOption && !aioIntake) ? excess(local?.cpu) : 0;
   const gpuPocket = excess(local?.gpu);
   const zonePlume = Math.max(0, rawCpuIntake - rawCpuNoPlume) * retentionGain;
@@ -738,20 +803,22 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // intake directly; only the part the zonal solve missed is added on top.
   const RAD_DUMP_FRACTION: Record<RadiatorZone, number> = { top: 0.3, front: 0.55, side: 0.45, bottom: 0.5 };
   const tauDumpToGpu = aioIntake ? Math.max(0, tau[Z_GPU] - tauNoCpu[Z_GPU]) : 0;
-  const explicitDumpToGpu = aioIntake && aioZone && radiatorCfm > 0.01
-    ? (powerCpu / (AIR_HEAT_CAPACITY_W_PER_CFM_K * radiatorCfm)) * RAD_DUMP_FRACTION[aioZone]
+  const explicitDumpToGpu = aioIntake && aioZone
+    ? powerCpu*forced/(airCapacity+4)*RAD_DUMP_FRACTION[aioZone]
     : 0;
   const dumpExtraToGpu = Math.max(0, explicitDumpToGpu - tauDumpToGpu);
   const cpuDumpToGpu = aioIntake ? (tauDumpToGpu + dumpExtraToGpu) * retentionGain : 0;
 
   // Negative pressure recirculation through gaps
-  const dTNegRecirc = Math.min(3, negRatio * 4);
-  const cpuNegFactor = isAir ? (airR2L ? 0.75 : 0.35) : aioIntake ? 0 : 0.75;
+  // Unmeasured makeup air enters at room temperature. Only counted exhaust
+  // streams contribute to external recirculation, never pressure imbalance alone.
+  const dTNegRecirc = 0;
+
 
   // Closed-loop retention gain 1/(1−ρ) on the zone-derived intake rises
   const retentionExtra = Math.max(rawCpuIntake, rawGpuIntake) * (retentionGain - 1);
-  const dTCpuIntake = rawCpuIntake * retentionGain + cpuNegFactor * dTNegRecirc + cpuPocket + plumeExtra;
-  const dTGpuIntake = rawGpuIntake * retentionGain + dTNegRecirc + dumpExtraToGpu * retentionGain + gpuPocket;
+  const dTCpuIntake = rawCpuIntake * retentionGain + (airR2L?supplyLoss:0) + cpuPocket + plumeExtra;
+  const dTGpuIntake = rawGpuIntake * retentionGain + dumpExtraToGpu * retentionGain + gpuPocket + .72*supplyLoss;
 
   // ---- Estimated RAM temperature -------------------------------------------
   // The DIMMs sit right of the CPU socket in the CPU zone. They breathe the local
@@ -760,8 +827,8 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // when case exchange is weak.
   const ramAirRise = (0.82 * tau[Z_CPU] + 0.18 * tau[Z_TOP]) * retentionGain;
   let ramExhaustHeat = 0;
-  if (isAir && airL2R) {
-    const coolerCfm = Math.max(20, cooler.cooling_spec.max_cfm_total * 0.8);
+  if (isAir && airL2R && tower>0) {
+    const coolerCfm = Math.max(20, towerFlow);
     ramExhaustHeat = Math.min(7, (powerCpu / (AIR_HEAT_CAPACITY_W_PER_CFM_K * coolerCfm)) * 1.6);
   }
   const ramSelfByLoad: Record<typeof config.load, number> = { idle: 1.5, gaming: 3.5, stress: 5.5 };
@@ -775,13 +842,15 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   // ---- Final predicted temperatures ---------------------------------------
   // Airflow-dependent cooler resistance: the published resistance is the 100%-speed
   // reference; lower radiator airflow raises it with diminishing returns (exponent < 1).
-  const aioRpmFrac = clamp(config.aioRpmPct / 100, 0.04, 1);
-  const coolerResistanceEff = isAio && boundOption !== null
-    ? cooler.cooling_spec.thermal_resistance_c_per_w * clamp(Math.pow(1 / aioRpmFrac, 0.25), 1, 2.2)
-    : cooler.cooling_spec.thermal_resistance_c_per_w;
-  // GPU cooler resistance stays at its reference value: the card's own fan curve
-  // compensates for case-exchange changes, which the zonal intake term already captures.
-  const gpuResistanceEff = gpu.thermal_spec.cooler_resistance_c_per_w;
+  const rated=cooler.cooling_spec.thermal_resistance_c_per_w;
+  const radSpeed=clamp(radiatorCfm/Math.max(1,cooler.cooling_spec.max_cfm_total*(1-aioFinImpedance)*.85),0,1);
+  const liquidR=rated*.56*Math.pow(1/(.065+.935*radSpeed),.57);
+  const coldPlateR=rated*.44/Math.sqrt(Math.max(.025,pump))+(pump===0?.65:0);
+  const coolant=isAio&&boundOption?ambient+dTCpuIntake+powerCpu*liquidR:null;
+  const coolerResistanceEff=isAio?boundOption?liquidR+coldPlateR:1.1:
+    rated*Math.pow(.8/(.08+.9*tower),.51);
+  const gpuResistanceEff=gpu.thermal_spec.cooler_resistance_c_per_w*
+    Math.pow(.78/(.09+.91*gpuSpeed),.58);
   const cpuRaw =
     ambient +
     dTCpuIntake +
@@ -792,10 +861,10 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     dTGpuIntake +
     gpu.thermal_spec.base_temp_offset_c +
     powerGpu * gpuResistanceEff;
-  const cpuTemp = Math.min(cpu.thermal_spec.tj_max_c, cpuRaw);
-  const gpuTemp = Math.min(gpu.thermal_spec.tj_max_c, gpuRaw);
-  const cpuThrottled = cpuRaw >= cpu.thermal_spec.tj_max_c;
-  const gpuThrottled = gpuRaw >= gpu.thermal_spec.tj_max_c;
+  const cpuThrottled = powerCpu<(config.cpuW??cpu.power_w[config.load]) || cpuRaw>=cpu.thermal_spec.tj_max_c;
+  const gpuThrottled = powerGpu<(config.gpuW??gpu.power_w[config.load]) || gpuRaw>=gpu.thermal_spec.tj_max_c;
+  const cpuTemp = Math.min(cpu.thermal_spec.tj_max_c,cpuRaw);
+  const gpuTemp = Math.min(gpu.thermal_spec.tj_max_c,gpuRaw);
   const caseAvgTemp = ambient + dTBulk;
 
   // -------------------------------------------------------------------------
@@ -815,7 +884,7 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     push('diag.no_fans', 'danger');
   } else {
     if (totalIntake < 0.5) push('diag.no_intake', 'danger', { exhaust: round0(totalExhaust) });
-    if (totalExhaust < 0.5 && totalIntake >= 0.5) push('diag.no_exhaust', 'warn', { intake: round0(totalIntake) });
+    if (fanExhaust < 0.5 && totalIntake >= 0.5) push('diag.no_exhaust', 'warn', { intake: round0(totalIntake) });
   }
 
   for (const g of shortGroups) {
@@ -872,8 +941,8 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
     push('diag.airflow_low', 'warn', { cfm: round0(effectiveExchange) });
   }
 
-  if (powerCpu > cooler.cooling_spec.max_tdp_w + 0.5) {
-    push('diag.cooler_tdp_exceeded', 'warn', { pcpu: powerCpu, tdp: cooler.cooling_spec.max_tdp_w });
+  if ((config.cpuW??cpu.power_w[config.load]) > cooler.cooling_spec.max_tdp_w + 0.5) {
+    push('diag.cooler_tdp_exceeded', 'warn', { pcpu: config.cpuW??cpu.power_w[config.load], tdp: cooler.cooling_spec.max_tdp_w });
   }
 
   if (psu && psuWattageW > 0 && psuDcLoadW > psuWattageW + 0.5) {
@@ -897,7 +966,8 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
   }
 
   // Positive / informational findings
-  if (airL2R) push('diag.tower_fresh_rear', 'ok');
+  if (competition>0) push('diag.rear_competition','warn');
+  if (feed>0 && intakeRise<0.5 && !competition) push('diag.tower_fresh_rear', 'ok');
   if (aioIntake && aioZone) push('diag.aio_intake_fresh', 'ok', { zone: aioZone });
   if (config.topGlass && pcCase.layout.supports_top_glass_mode) push('diag.glass_top_mode', 'ok');
 
@@ -909,6 +979,12 @@ export function computeThermal(input: ThermalInput, local?: LocalFlow): ThermalR
 
   return {
     fans,
+    physics:{requestedCpu:powerCpu,requestedGpu:powerGpu,pressure:op.pressure,residual:op.residual,gap:op.gap,
+      vrm,ram,ssd,coolant,radiatorOut,tower,gpuSpeed,pump,
+      systemHeat:baseZoneHeat.reduce((a,b)=>a+b,0),
+      heatError:baseZoneHeat.reduce((a,b)=>a+b,0)+radiatorOut+outlet.rearW-(powerCpu+powerGpu+vrm+ram+ssd+psuCaseHeatW)},
+    bracket:{...outlet,competition,feed,returnedW,impactC,
+      outletC:ambient+tau[Z_GPU]+(outlet.cfm>0?outlet.rearW/(outlet.cfm*AIR_HEAT_CAPACITY_W_PER_CFM_K):0)},
     total_intake_cfm: totalIntake,
     total_exhaust_cfm: totalExhaust,
     pressure,

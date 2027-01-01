@@ -333,10 +333,10 @@ export default function App() {
     setConfig((c) => changeCase(c, hardwareData, caseId));
   };
   const handleCpuChange = (cpuId: string): void => {
-    setConfig((c) => sanitizeConfig({ ...c, cpuId }, hardwareData));
+    setConfig((c) => sanitizeConfig({ ...c, cpuId,cpuW:undefined }, hardwareData));
   };
   const handleGpuChange = (gpuId: string): void => {
-    setConfig((c) => sanitizeConfig({ ...c, gpuId }, hardwareData));
+    setConfig((c) => sanitizeConfig({ ...c, gpuId,gpuW:undefined }, hardwareData));
   };
   const handleCoolerChange = (coolerId: string): void => {
     setConfig((c) => changeCooler(c, hardwareData, coolerId));
@@ -368,7 +368,7 @@ export default function App() {
     setConfig((c) => ({ ...c, ambientC }));
   };
   const handleLoadChange = (load: LoadMode): void => {
-    setConfig((c) => ({ ...c, load }));
+    setConfig((c) => ({ ...c, load,cpuW:undefined,gpuW:undefined }));
   };
 
   // ---- Fan handlers ---------------------------------------------------------
@@ -524,6 +524,7 @@ export default function App() {
       onAirDirectionChange={handleAirDirectionChange}
       onAioZoneChange={handleAioZoneChange}
       onAioFanModeChange={handleAioFanModeChange}
+      onRearChange={p=>setConfig(c=>sanitizeConfig({...c,...p},hardwareData))}
       onAmbientChange={handleAmbientChange}
       onLoadChange={handleLoadChange}
     />

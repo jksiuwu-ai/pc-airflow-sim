@@ -1,3 +1,5 @@
+import { Balance } from './Operating';
+import { RearHeat } from './Rear';
 import { LocalHeat } from './LocalHeat';
 import type { JSX } from 'react';
 import type {
@@ -267,6 +269,8 @@ function ResultPanel(props: ResultPanelProps) {
           <span className="text-slate-400">{t('load.' + config.load)} · {totalPower} W</span>
         </div>
 
+        <Balance locale={locale} t={thermal}/>
+        <RearHeat locale={locale} t={thermal}/>
         <LocalHeat locale={locale} heat={thermal.local_heat} />
       </SidebarSection>
 

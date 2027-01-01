@@ -272,8 +272,30 @@ export function buildCfdMask(
   // -------------------------------------------------------------------------
   // 4) GPU: porous, heat-releasing block (air rises through it = flow-through)
   // -------------------------------------------------------------------------
-  const powerGpu = gpu.power_w[config.load] ?? 0;
-  const gpuAirHeat = powerGpu * (1 - gpu.thermal_spec.rear_bracket_exhaust_ratio);
+  const outlet=thermal.bracket;
+  const gpuAirHeat=outlet.internalW;
+  // The bracket is an outlet, not a second in-case heat source. Deposit only
+  // the exported watts in the exterior halo, keeping the rest on the GPU.
+  if(outlet.cfm>0.01){
+    const half=Math.max(cellH*0.51,Math.min(0.06,gpu.dimensions_mm.thickness_mm*0.35/Hmm));
+    openVent('left',outlet.y,half);
+    const jet=Math.min(0.085,0.018+0.002*outlet.cfm);
+    const outside:number[]=[];
+    for(let j=jT;j<=jB;j++){
+      if(Math.abs(cellY(j)-outlet.y)>half)continue;
+      for(let i=Math.max(1,wallL-2);i<=iL+1;i++){
+        const idx=j*cols+i;
+        if(open[idx]||solid[idx])continue;
+        const turn=i<wallL?outlet.restriction*0.7+0.1:0;
+        addFanForce(idx,-jet*(1-turn),jet*turn,CFD_FAN_K);
+        if(i===wallL-1)outside.push(idx);
+      }
+    }
+    if(outside.length){
+      for(const idx of outside)heat[idx]+=outlet.rearW*heatPerWatt/outside.length;
+      totalHeatInput+=outlet.rearW;
+    }
+  }
   const gRect = geo.gpu.rect;
   {
     const rg = rangeOfRect(gRect);
@@ -299,6 +321,11 @@ export function buildCfdMask(
       const px = cellX(i);
       dragX[idx] += px < rearZoneX ? CFD_GPU_REAR_DRAG : CFD_GPU_DRAG_X;
       dragY[idx] += CFD_GPU_DRAG_Y;
+      const drive=thermal.physics.gpuSpeed;
+      if(drive>0){
+        const through=0.05*drive*outlet.up;
+        addFanForce(idx,geo.gpu.vertical?-through:0,geo.gpu.vertical?0:through,CFD_FAN_K*.6);
+      }
     }
   }
 
@@ -326,7 +353,7 @@ export function buildCfdMask(
       totalHeatInput += powerCpu;
     }
     const dir = config.airDirection === 'right_to_left' ? -1 : 1;
-    const uCool = Math.min(0.085, Math.max(0.04, 0.032 + 0.03 * (cooler.cooling_spec.max_cfm_total / 180)));
+    const uCool = Math.min(.085,thermal.physics.tower*(.04+.03*cooler.cooling_spec.max_cfm_total/180));
     // Fan jet over the tower (slightly extended along the blowing direction)
     const jetRect: Rect = {
       x: r.x - (dir < 0 ? 0.015 : 0),
@@ -335,7 +362,7 @@ export function buildCfdMask(
       h: r.h * 0.84,
     };
     eachFluidCellInRange(rangeOfRect(jetRect), (idx) => {
-      addFanForce(idx, dir * uCool, 0, CFD_COOLER_FAN_K);
+      if(uCool>0)addFanForce(idx, dir * uCool, 0, CFD_COOLER_FAN_K);
     });
   } else if (cooler.type === 'aio') {
     if (thermal.aio_bound && geo.radiator) {
@@ -396,6 +423,20 @@ export function buildCfdMask(
   }
 
   // -------------------------------------------------------------------------
+  // Distribute the platform allowance across nearby fluid cells. Isolated
+  // GPU tracer runs explicitly set these three source powers to zero.
+  const {vrm,ram,ssd}=thermal.physics;
+  const cpuX=pcCase.layout.cpu_socket_xy.x*aspect, cpuY=pcCase.layout.cpu_socket_xy.y;
+  for(const [x,y,w] of [[cpuX-.14,cpuY-.12,vrm],[cpuX+.19,cpuY,ram],[cpuX,gRect.y-.04,ssd]]){
+    if(!w)continue;
+    const cells:number[]=[];
+    eachFluidCellInRange(rangeOfRect({x:x-.065,y:y-.05,w:.13,h:.1}),idx=>{
+      if(inInterior(idx%cols,Math.floor(idx/cols)))cells.push(idx);
+    });
+    if(!cells.length)continue;
+    for(const idx of cells)heat[idx]+=w*heatPerWatt/cells.length;
+    totalHeatInput+=w;
+  }
   // 6) Only an outlet in the main chamber injects heat into this CFD slice.
   // -------------------------------------------------------------------------
   if (geo.psu.heatRegion && thermal.psu_case_heat_w > 0) {

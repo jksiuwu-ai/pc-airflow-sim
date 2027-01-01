@@ -151,6 +151,19 @@ export function adviseFanConfigs(input: ThermalInput, currentThermal: ThermalRes
     });
   }
 
+  // Pair the tower and rear fans as a single change when neither edit alone wins.
+  if(cooler.type==='air') for(const dir of cooler.airflow_options.directions){
+    const to=dir==='right_to_left'?'exhaust':'intake';
+    const rear=currentThermal.fans.filter(f=>!f.disabled&&f.slot.zone==='rear'&&f.state!=='none'&&f.state!==to);
+    if(dir===config.airDirection||!rear.length)continue;
+    const changes:AdviceChange[]=[{type:'airDirection',from:config.airDirection,to:dir}];
+    for(const f of rear)changes.push({type:'state',slotId:f.slot.id,from:f.state,to});
+    add('rear:'+dir,changes,c=>{
+      c.airDirection=dir;
+      for(const f of rear)c.fans[f.slot.id]={state:to,rpm_pct:f.rpm_pct};
+    });
+  }
+
   // B2. AIO fan mode / RPM / alternative mount positions
   if (cooler.type === 'aio' && currentThermal.aio_bound && config.aioZone) {
     const otherMode: AioFanMode = config.aioFanMode === 'exhaust' ? 'intake' : 'exhaust';
@@ -292,28 +305,28 @@ export function adviseFanConfigs(input: ThermalInput, currentThermal: ThermalRes
     });
   }
 
-  // B6. Boost every active fan by +20 % RPM
-  {
+  // Compare a moderate speed increase before suggesting full speed.
+  for(const boost of [20,10]) {
     const changes: AdviceChange[] = [];
     for (const s of pcCase.fan_slots) {
       const f = calcById.get(s.id);
       if (!f || f.disabled || f.is_radiator) continue;
       const cur = fanSetting(s.id);
       if (cur.state === 'none') continue;
-      const to = Math.min(100, cur.rpm_pct + 20);
+      const to = Math.min(100, cur.rpm_pct + boost);
       if (to > cur.rpm_pct) changes.push({ type: 'rpm', slotId: s.id, from: cur.rpm_pct, to });
     }
     if (changes.length > 0) {
-      add('rpm:boost20', changes, (c) => {
+      add('rpm:boost'+boost, changes, (c) => {
         for (const s of pcCase.fan_slots) {
           const f = calcById.get(s.id);
           if (!f || f.disabled || f.is_radiator) continue;
           const cur = c.fans[s.id];
           if (!cur || cur.state === 'none') continue;
-          c.fans[s.id] = { state: cur.state, rpm_pct: Math.min(100, cur.rpm_pct + 20) };
+          c.fans[s.id] = { state: cur.state, rpm_pct: Math.min(100, cur.rpm_pct + boost) };
         }
         if (cooler.type === 'aio' && currentThermal.aio_bound) {
-          c.aioRpmPct = Math.min(100, c.aioRpmPct + 20);
+          c.aioRpmPct = Math.min(100, c.aioRpmPct + boost);
         }
       });
     }

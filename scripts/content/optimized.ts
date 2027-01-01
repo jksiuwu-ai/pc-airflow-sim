@@ -19,7 +19,7 @@ export function optimized(l:Locale,data:HardwareData,config:SimConfig){
    const r=picks[g];
    if(!r)return '';
    const slots=(inward:boolean)=>active(r.t).filter(f=>(f.state==='intake')===inward).map(f=>esc(f.slot.id)+' '+f.rpm_pct+'%').join(' · ')||'—';
-   return `<a class="card" data-optimized="${g}" href="${homePath(l)}#${esc(encodeShareHash(r.config))}"><strong>${w[g]} ↗</strong><p>CPU ${r.t.cpu_temp_c.toFixed(1)}°C · GPU ${r.t.gpu_temp_c.toFixed(1)}°C · ${w.avg} ${mean(r.t).toFixed(1)}°C</p><p>${tr('Intake','入風','吸気','흡기')} · ${slots(true)}<br>${tr('Exhaust','排風','排気','배기')} · ${slots(false)}</p></a>`;
+   return `<a class="card" data-optimized="${g}" href="${homePath(l)}#${esc(encodeShareHash(r.config))}"><strong>${w[g]} ↗</strong><p>CPU ${r.config.airDirection==="right_to_left"?"←":"→"} ${r.t.cpu_temp_c.toFixed(1)}°C · GPU ${r.t.gpu_temp_c.toFixed(1)}°C · ${w.avg} ${mean(r.t).toFixed(1)}°C</p><p>${tr('Intake','入風','吸気','흡기')} · ${slots(true)}<br>${tr('Exhaust','排風','排気','배기')} · ${slots(false)}</p></a>`;
  }).join('');
  if(!cards)throw Error('No valid optimized layout for '+config.caseId);
  return `<h3 class="sec">${esc(build.pcCase.name)} · ${w.title}</h3>

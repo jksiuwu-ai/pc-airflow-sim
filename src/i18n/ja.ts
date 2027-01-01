@@ -244,6 +244,7 @@ export const ja: Record<string, string> = {
   'diag.gpu_throttle': 'GPU が熱上限 {tjmax}°C に到達 — このモデルではスロットリングが予想されます。',
   'diag.gpu_near_limit': 'GPU は {temp}°C — 熱上限 {tjmax}°C に近づいています。',
   'diag.ram_hot': '推定 RAM 温度は {temp}°C（{limit}°C 超）— CPU ゾーンの熱気や左→右タワー排気が DIMM を加熱しています。CPU ゾーンのエアフロー改善か RAM ファンを追加してください。',
+  'diag.rear_competition': '背面排気と空冷の吸気が競合します。背面向きに変更してください。',
   'diag.tower_fresh_rear': '左→右クーラーはリアから直接冷たい空気を取り込みます — CPU 吸気は室温に近い状態です。',
   'diag.aio_intake_fresh': '{zone} 吸気ラジエーターは外気を直接取り込みます — CPU 吸気は室温に近い状態です。',
   'diag.glass_top_mode': 'ガラストップモード有効：トップファンスロットは無効で、残りのスロットに依存します。',

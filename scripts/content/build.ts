@@ -1,3 +1,5 @@
+import {benchmarkReport} from '../benchmarks';
+import {hardwareData} from '../../src/data';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -16,6 +18,7 @@ const outDir = resolve(process.cwd(), 'dist');
 const t0 = performance.now();
 const site = generateSite({ siteUrl: SITE_URL });
 writeSite(site, outDir);
+writeFileSync(resolve(outDir,'benchmarks.json'),JSON.stringify(benchmarkReport(hardwareData),null,2));
 // React replaces this prerender with the same section below the interactive canvas.
 for (const locale of LOCALES) {
   const path = resolve(outDir, LOCALE_HOME[locale].slice(1), 'index.html');

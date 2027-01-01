@@ -5,54 +5,13 @@ import { computeThermal } from '../src/engine/thermalCalc';
 import { adviseFanConfigs, refineAdvice } from '../src/engine/advisor';
 import { refineThermal } from '../src/engine/cfd/localHeat';
 
-function tower(caseId: string) {
-  const preset = changeCooler(changeCase(createDefaultConfig(data), data, caseId), data, 'noctua_nh_d15');
-  const config = sanitizeConfig({ ...preset, gpuId: 'rtx_3080', load: 'gaming' }, data);
-  assert.equal(config.caseId, caseId);
-  return structuredClone({ ...resolveBuild(data, config), config });
-}
-
-// Calibration fixtures, NOT independent validation. No direct inlet probes were published.
-// https://www.comptoir-hardware.com/articles/cartes-graphiques/42399-test-nvidia-geforce-rtx-3080.html?start=20
-// Cosmos II, NH-D15 SE, loaded 3080 FE vs 2080 Ti FE: CPU +2 C.
-// North XL geometry, fixed RPM, CFM, CPU, previous GPU power and through-flow
-// are proxies. Vary just the card power and directed fraction to isolate the effect.
-const newer = tower('fractal_design_north_xl');
-for (const slot of newer.pcCase.fan_slots) {
-  const id = slot.id;
-  newer.config.fans[id] = {
-    state: id === 'front_2' ? 'intake' : ['top_1', 'top_2', 'rear_1'].includes(id) ? 'exhaust' : 'none',
-    rpm_pct: 70,
-  };
-  if (slot.zone === 'top') Object.assign(slot, { size_mm: 140, max_cfm: 84 });
-  if (id === 'front_2') Object.assign(slot, { size_mm: 200, max_cfm: 145 });
-}
-const older = structuredClone(newer);
-older.gpu.power_w.gaming = 260;
-older.gpu.thermal_spec.flow_through_ratio = 0.1;
-const a = refineThermal(newer);
-const b = refineThermal(older);
-const cpuDelta = a.cpu_temp_c - b.cpu_temp_c;
+import { fixtures } from './benchmarks';
+const {tower,a,b,newer,mesh,open,closed,cpuDelta,gpuDelta,solid}=fixtures(data);
 assert.ok(Math.abs(cpuDelta - 2) < 0.25);
 assert.ok(a.local_heat!.plume_c > b.local_heat!.plume_c);
 assert.equal(a.dT_bulk_c, computeThermal(newer).dT_bulk_c);
 assert.deepEqual(refineThermal(newer), a);
 
-// https://gamersnexus.net/hwreviews/3624-corsair-4000d-airflow-case-review-vs-solid-panel
-// Two stock fans, GPU delta +4 C, CPU +9 C. Fit ONLY GPU response.
-// Different heat sources and estimated solid-panel impedance; report CPU residual.
-const mesh = tower('corsair_4000d_airflow');
-for (const slot of mesh.pcCase.fan_slots) {
-  mesh.config.fans[slot.id] = {
-    state: slot.id === 'front_2' ? 'intake' : slot.zone === 'rear' ? 'exhaust' : 'none',
-    rpm_pct: 100,
-  };
-}
-const solid = structuredClone(mesh);
-for (const slot of solid.pcCase.fan_slots) if (slot.zone === 'front') slot.panel_impedance = 0.65;
-const open = refineThermal(mesh);
-const closed = refineThermal(solid);
-const gpuDelta = closed.gpu_temp_c - open.gpu_temp_c;
 assert.ok(Math.abs(gpuDelta - 4) < 0.35);
 assert.ok(open.local_heat!.pocket >= 0 && open.local_heat!.gpu.returning > 0 && open.local_heat!.gpu.stagnant > 0);
 const noReturn = structuredClone(open.local_heat!);

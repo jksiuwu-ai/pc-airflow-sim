@@ -1,3 +1,4 @@
+import {benchmarkReport} from '../benchmarks';
 import { type HardwareData } from '../../src/data';
 import { resolveBuild } from '../../src/engine/build';
 import type { Locale, PcCase, ThermalResult } from '../../src/types/hardware';
@@ -95,22 +96,23 @@ export function labPages(l: Locale,data:HardwareData,siteUrl:string) {
     return `<a class="card" href="${path}"><span class="pill pill-cyan">${String(i+1).padStart(2,'0')}</span><h2>${esc(title)}</h2><p>${esc(desc)}</p></a>`;
   }).join('');
   add(root,name,t('Ten cooling questions, thirty configurations. Open any run and change one setting at a time.','十條散熱問題，三十組配置。打開任何一組，每次只改一個設定，自己比較結果。','冷却に関する10の問いと30の構成。各構成を開き、設定を1つずつ変えて比較できます。','냉각 질문 10개와 구성 30개입니다. 구성을 열고 한 번에 설정 하나만 바꿔 보세요.'),`<p><a href="${home}methodology/">${method(l)} →</a></p><div class="cards">${cards}</div>`);
-  add(home+'methodology/',method(l),t('We built this tool to compare fan layouts before buying parts. It predicts steady temperatures under a fixed load. Actual PC measurements can differ.','我哋開發呢個工具，方便大家買零件前比較風道。模型估算固定負載下嘅穩定溫度，實機量度可能有差異。','購入前にファン配置を比較するためのツールです。一定負荷での定常温度を推定するため実測とは差があります。','구매 전에 팬 배치를 비교하는 도구입니다. 일정 부하의 정상 상태를 추정하므로 실측과 다를 수 있습니다.'),methodBody(l));
+  add(home+'methodology/',method(l),t('We built this tool to compare fan layouts before buying parts. It predicts steady temperatures under a fixed load. Actual PC measurements can differ.','我哋開發呢個工具，方便大家買零件前比較風道。模型估算固定負載下嘅穩定溫度，實機量度可能有差異。','購入前にファン配置を比較するためのツールです。一定負荷での定常温度を推定するため実測とは差があります。','구매 전에 팬 배치를 비교하는 도구입니다. 일정 부하의 정상 상태를 추정하므로 실측과 다를 수 있습니다.'),methodBody(l,data));
   return pages;
 }
 
-function methodBody(l: Locale) {
+function methodBody(l:Locale,data:HardwareData) {
   const t=labels(l),home=homePath(l);
   return `<div class="prose">
   <h2>${t('From watts to degrees','由功耗推算溫度','電力から温度へ','전력에서 온도까지')}</h2>
   <p>${t('The load preset sets CPU and GPU power. Panel resistance reduces each fan’s rated flow. Four connected zones share heat from the floor to the roof. We estimate chip temperature from local intake temperature, a chip offset and power times thermal resistance. Readings stop at the chip limit.','負載設定決定 CPU 同 GPU 功耗。面板阻力會降低風扇標稱風量。機箱由底到頂分四區交換熱量，晶片溫度由局部入風溫度、晶片溫差修正同功耗乘熱阻相加推算，讀數以晶片溫度上限為限。','負荷設定でCPUとGPUの電力を決め、パネル抵抗で風量を補正します。上下4領域で熱を交換し、吸気温度に補正値と電力×熱抵抗を加え、チップの上限で表示を止めます。','부하에 따라 CPU와 GPU 전력을 정하고 패널 저항으로 풍량을 보정합니다. 위아래 네 구역의 열 교환을 계산해 흡기 온도에 보정값과 전력×열저항을 더하고 칩 상한에서 표시를 제한합니다.')}</p>
+  <h2>GPU · PCIe</h2>
+  <p>${t('A share of GPU power exits through the rear bracket. The model estimates this flow from an assumed temperature rise, then routes some of the exhaust to nearby rear intakes. Below 200 mm, a wall progressively restricts the jet. These are scenarios without measured outlet flow. The 2D slice approximates vertical cards.','GPU 部分熱量經 PCIe 擋板排出。模型用假設溫升估算風量，再計算附近後扇吸回嘅熱風。機尾離牆少於 200 mm 時逐步增加阻力。呢啲係情境假設，未經出口風量實測，垂直顯示卡亦只作二維近似。','GPUの排熱の一部はPCIe背面から出ます。仮定した温度差から風量と再吸気を推定し、壁まで200 mm未満で抵抗を増やします。実測ではなく、縦置きも2次元近似です。','GPU 열 일부가 PCIe 후면으로 배출됩니다. 가정한 온도 차로 풍량과 재흡기를 추정하고 벽 간격 200 mm 미만에서 저항을 높입니다. 실측값이 아니며 수직 카드는 2차원 근사입니다.')}</p>
   <h2>${t('What the particles show','氣流粒子點睇','粒子の意味','입자가 보여 주는 것')}</h2>
   <p>${t('The animation shows a two-dimensional airflow field. Lab numbers use a separate 48-row, 400-step flow calculation. Four samples near the inlets flag slow hot air and opposing streams. GPU-only heat tracing estimates how much hot air reaches the CPU. The correction is capped at 4°C per inlet.','動畫顯示二維氣流。實驗另用 48 行網格計算 400 步，喺入風口附近取樣四次，估算滯留熱風同逆流。另追蹤 GPU 熱流到達 CPU 嘅程度，每個入風口最多額外修正 4°C。','動画は二次元の気流です。実験では別に48行・400ステップで計算し、吸気口付近で4回、滞留熱と逆流を調べます。GPU排熱も別に追跡し、吸気補正は最大4°Cです。','애니메이션은 2차원 기류입니다. 실험은 48행에서 400단계를 별도로 계산하고 흡기 주변을 네 번 표본 추출해 열 정체와 역류를 추정합니다. GPU 열을 따로 추적하며 흡기 보정은 최대 4°C입니다.')}</p>
   <h2>${t('Calibration and a known miss','校準同已知偏差','調整と既知の誤差','보정과 알려진 오차')}</h2>
-  <p>${t('The two comparisons use substitute hardware and estimated panel resistance. We fitted the first two results. The third exposes a large CPU error. These examples do not establish an accuracy guarantee.','兩組比較用替代硬件同估算面板阻力。頭兩行用作擬合，第三行顯示 CPU 升溫明顯低估。呢啲例子唔代表其他配置嘅準確度。','代替部品と推定抵抗を使用しました。最初の2行は調整用で、3行目はCPU上昇を過小評価しています。精度の保証はありません。','대체 부품과 추정 저항을 사용했습니다. 처음 두 행은 보정용이며 세 번째는 CPU 상승 폭을 과소평가합니다. 정확도를 보장하지 않습니다.')}</p>
-  ${tableHtml([t('Change','改動','変更','변경'),t('Published','公開實測','実測','실측'),t('Model','模型','モデル','모델')],[
-    {cells:['<a href="https://www.comptoir-hardware.com/articles/cartes-graphiques/42399-test-nvidia-geforce-rtx-3080.html?start=20">2080 Ti FE → 3080 FE</a> · CPU','+2°C','+2.00°C']},
-    ...['GPU','CPU'].map((s,i)=>({cells:['<a href="https://gamersnexus.net/hwreviews/3624-corsair-4000d-airflow-case-review-vs-solid-panel">4000D Airflow → 4000D</a> · '+s,i?'+9°C':'+4°C',i?'+1.91°C':'+4.00°C']}))])}
+  <p>${t('Fan pressure curves use rated endpoints and estimated losses. The model reduces power at thermal limits. Tests use substitute hardware. Rows 1–2 were fitted, row 3 checks the same panel, and rows 4–5 use a separate case held out from fitting.','風壓曲線由額定端點同估算阻力推算。到達溫度上限會降低功耗。測試使用替代硬件。頭兩行用作校準，第三行檢查同一面板，最後兩行用另一款未參與校準嘅機箱驗證。','風圧曲線は定格値から推定し、温度上限で電力を下げます。代替機材で最初の2行は調整、3行目は同じパネル、最後の2行は調整外のケースです。','정격값으로 풍압 곡선을 추정하고 온도 한계에서 전력을 낮춥니다. 대체 부품으로 첫 두 행은 보정, 세 번째는 같은 패널, 마지막 두 행은 별도 검증입니다.')}</p>
+  ${tableHtml([t('Change','改動','変更','변경'),t('Published','公開實測','実測','실측'),t('Model','模型','モデル','모델'),t('Error','誤差','誤差','오차')],benchmarkReport(data).rows.map(r=>({cells:['<a href="'+r.source+'">'+r.label+'</a> · '+r.sensor.toUpperCase(),...[r.published,r.model,r.error].map(n=>(n>0?'+':'')+n+'°C')]})))}
+  <a href="/benchmarks.json" download>${t('Download comparisons','下載測試條件同結果','比較データ','비교 데이터')} (JSON)</a>
   <p>${t('Compare like loads at the same room temperature. Small gaps can disappear with a different fan curve, panel or cable route. Dust is a relative index. We do not measure noise or time to warm up.','比較時固定室溫同負載。風扇曲線、面板、走線都可能抵消細微溫差。入塵只係相對指數，模型冇量度噪音同升溫時間。','室温と負荷を揃えてください。ファン制御や配線で小差は消えます。ほこりは相対値で騒音や昇温時間は測定しません。','실내 온도와 부하를 맞추세요. 팬 제어나 배선이 작은 차이를 없앨 수 있습니다. 먼지는 상대 지수이며 소음과 가열 시간은 측정하지 않습니다.')}</p>
   <a href="${home}lab/model-check/">${t('Repeat the room temperature test','重做室溫實驗','室温テストを再現','실내 온도 실험 재현')} →</a></div>`;
 }

@@ -1620,6 +1620,20 @@ function ventAnchor(l: CanvasLayout, vis: FanVisual): VentAnchor {
  * simulated value.
  */
 function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, nowMs: number): void {
+  const outlet=scene.thermal.bracket;
+  const edge={x:l.caseX,y:l.caseY+outlet.y*l.scale,nx:-1,ny:0};
+  if(outlet.cfm>0.01){
+    ctx.save();
+    ctx.translate(edge.x,edge.y);
+    const len=Math.min(CANVAS_PAD-3,16+outlet.cfm*0.55);
+    const grad=ctx.createLinearGradient(-len,0,24,0);
+    grad.addColorStop(0,'#ff645000');grad.addColorStop(0.5,'#ff643fba');grad.addColorStop(1,'#ff9d5800');
+    ctx.fillStyle=grad;ctx.fillRect(-len,-7,len+24,14);
+    ctx.strokeStyle='#ffac78';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(-len+2,0);ctx.lineTo(-len+8,-5);
+    ctx.moveTo(-len+2,0);ctx.lineTo(-len+8,5);ctx.stroke();
+    ctx.restore();
+  }
   const pairs = scene.thermal.exhaust_recirc_pairs.filter((p) => p.intake_rise_c >= 0.15).slice(0, 3);
   if (pairs.length === 0) return;
   const dashShift = -((nowMs / 26) % 12);
@@ -1628,13 +1642,14 @@ function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout,
   for (const pair of pairs) {
     const ex = scene.geo.fans.find((f) => f.id === pair.exhaust_slot_id);
     const im = scene.geo.fans.find((f) => f.id === pair.intake_slot_id);
-    if (!ex || !im) continue;
-    const a = ventAnchor(l, ex);
+    if ((!ex && pair.exhaust_slot_id!=='GPU PCIe') || !im) continue;
+    const a = ex?ventAnchor(l,ex):edge;
+    const zone=ex?.zone??'rear';
     const b = ventAnchor(l, im);
     const strength = Math.min(1, Math.max(0.25, pair.intake_rise_c / 2.2));
     const color = pair.intake_rise_c >= 2.5 ? '#f87171' : '#fb923c';
-    const alpha = 0.45 + 0.47 * strength;
-    const lineWidth = 1.5 + 1.3 * strength;
+    const alpha = 0.84 + 0.15 * strength;
+    const lineWidth = 2.1 + 1.1 * strength;
     let apex = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     let labelAboveCase = false;
 
@@ -1647,7 +1662,7 @@ function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout,
     ctx.shadowBlur = 8;
     ctx.globalAlpha = alpha;
 
-    if (ex.zone === im.zone) {
+    if (zone === im.zone) {
       // Same-panel loop: cubic Bezier bulging outward from the panel edge.
       const dx = b.x - a.x;
       const dy = b.y - a.y;
@@ -1667,11 +1682,11 @@ function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout,
         x: 0.125 * a.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * b.x,
         y: 0.125 * a.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * b.y,
       };
-      labelAboveCase = ex.zone === 'top';
+      labelAboveCase = zone === 'top';
     } else {
       // Corner loop: route around the shared outside corner of the two panels with a rounded bend.
-      const rightSide = ex.zone === 'front' || im.zone === 'front';
-      const topSide = ex.zone === 'top' || im.zone === 'top';
+      const rightSide = zone === 'front' || im.zone === 'front';
+      const topSide = zone === 'top' || im.zone === 'top';
       const corner = {
         x: l.caseX + (rightSide ? l.caseW : 0) + (rightSide ? margin : -margin),
         y: l.caseY + (topSide ? 0 : l.caseH) + (topSide ? -margin : margin),

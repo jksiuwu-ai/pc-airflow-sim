@@ -1,3 +1,4 @@
+import { layouts,zones } from './operatingPoint';
 import type { HardwareData } from '../data';
 import type {
   AirCooler,
@@ -52,7 +53,7 @@ export const DEFAULT_BUILD = {
 /** Resolve IDs to hardware objects, falling back to the default build if missing. */
 export function resolveBuild(data: HardwareData, config: SimConfig): ResolvedBuild {
   return {
-    pcCase: data.cases.find((c) => c.id === config.caseId) ?? data.cases.find((c) => c.id === DEFAULT_BUILD.caseId) ?? data.cases[0],
+    pcCase: layouts(data.cases.find((c) => c.id === config.caseId) ?? data.cases.find((c) => c.id === DEFAULT_BUILD.caseId) ?? data.cases[0],config,data.fans),
     cpu: data.cpus.find((c) => c.id === config.cpuId) ?? data.cpus.find((c) => c.id === DEFAULT_BUILD.cpuId) ?? data.cpus[0],
     gpu: data.gpus.find((g) => g.id === config.gpuId) ?? data.gpus.find((g) => g.id === DEFAULT_BUILD.gpuId) ?? data.gpus[0],
     cooler: data.coolers.find((c) => c.id === config.coolerId) ?? data.coolers.find((c) => c.id === DEFAULT_BUILD.coolerId) ?? data.coolers[0],
@@ -67,6 +68,22 @@ export function resolveBuild(data: HardwareData, config: SimConfig): ResolvedBui
  */
 export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined, data: HardwareData): SimConfig {
   const raw: Partial<SimConfig> = candidate && typeof candidate === 'object' ? candidate : {};
+  const zoneFans:NonNullable<SimConfig['zoneFans']>={};
+  for(const z of zones){
+    const id=raw.zoneFans?.[z];
+    if(id==='stock'||data.fans.some(m=>m.id===id))zoneFans[z]=id;
+  }
+  const controls:Partial<SimConfig>={};
+  for(const k of ['towerPct','gpuPct','pumpPct','cpuW','gpuW'] as const){
+    const v=raw[k];
+    if(typeof v==='number'&&Number.isFinite(v))controls[k]=clamp(Math.round(v),k.endsWith('W')?1:0,k==='cpuW'?600:k==='gpuW'?1200:100);
+  }
+  const rear = {
+    ...controls,...(Object.keys(zoneFans).length?{zoneFans}:{}),
+    ...(raw.gpuRoute && ['open','through','dual','blower'].includes(raw.gpuRoute)?{gpuRoute:raw.gpuRoute}:{}),
+    ...(typeof raw.rearGapMm==='number' && Number.isFinite(raw.rearGapMm) && raw.rearGapMm!==300?
+      {rearGapMm:clamp(Math.round(raw.rearGapMm),20,600)}:{}),
+  };
 
   const pcCase = data.cases.find((c) => c.id === raw.caseId) ?? data.cases.find((c) => c.id === DEFAULT_BUILD.caseId) ?? data.cases[0];
   const cpu = data.cpus.find((c) => c.id === raw.cpuId) ?? data.cpus.find((c) => c.id === DEFAULT_BUILD.cpuId) ?? data.cpus[0];
@@ -113,6 +130,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       ? (raw.airDirection as SimConfig['airDirection'])
       : cooler.airflow_options.default_direction;
     return {
+      ...rear,
       caseId: pcCase.id,
       cpuId: cpu.id,
       gpuId: gpu.id,
@@ -145,6 +163,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       : AIO_DEFAULT_RPM_PCT;
 
   return {
+    ...rear,
     caseId: pcCase.id,
     cpuId: cpu.id,
     gpuId: gpu.id,
@@ -195,7 +214,7 @@ export function changeCase(config: SimConfig, data: HardwareData, caseId: string
   }
   return sanitizeConfig(
     {
-      ...config,
+      ...config,zoneFans:undefined,
       caseId,
       topGlass,
       aioZone,

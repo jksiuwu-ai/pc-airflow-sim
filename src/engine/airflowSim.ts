@@ -199,9 +199,9 @@ export function buildFlowField(input: SimModelInput): FlowField {
   const powerGpu = gpu.power_w[config.load] ?? 0;
   const powerCpu = thermal.power_cpu_w;
   const powerNormGpu = clamp(powerGpu / 575, 0, 1.15);
-  const ftrNorm = clamp(gpu.thermal_spec.flow_through_ratio / 0.6, 0.2, 1.1);
+  const ftrNorm = clamp(thermal.bracket.up / 0.6, 0.2, 1.1);
   const flowPow = clamp(powerNormGpu * ftrNorm, 0, 1.2);
-  const rearPow = clamp(powerNormGpu * (gpu.thermal_spec.rear_bracket_exhaust_ratio / 0.15), 0, 1.2);
+  const rearPow = clamp(thermal.bracket.rearW / (575 * 0.15), 0, 1.2);
 
   // ---- 1. Fan jets ---------------------------------------------------------
   for (const fc of thermal.fans) {
@@ -648,7 +648,7 @@ export class AirflowSimulation {
 
     const powerNormGpu = clamp((input.gpu.power_w[input.config.load] ?? 0) / 575, 0, 1.15);
     this.gpuHeat = clamp(0.35 + powerNormGpu * 0.6, 0.3, 0.95);
-    this.gpuFlowPow = powerNormGpu * clamp(input.gpu.thermal_spec.flow_through_ratio / 0.6, 0.2, 1.1);
+    this.gpuFlowPow = powerNormGpu * clamp(input.thermal.bracket.up / 0.6, 0.2, 1.1);
     this.gpuVertical = input.geo.gpu.vertical;
     this.gpuRect = input.geo.gpu.rect;
     this.coolerHeat = clamp(0.2 + (input.thermal.power_cpu_w / 125) * 0.55, 0.2, 0.9);

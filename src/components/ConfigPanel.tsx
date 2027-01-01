@@ -1,3 +1,5 @@
+import { Operating } from './Operating';
+import { RearControls } from './Rear';
 import type { JSX, ReactNode } from 'react';
 import type {
   AirflowDirection,
@@ -29,6 +31,7 @@ export interface ConfigPanelProps {
   onAirDirectionChange: (dir: AirflowDirection) => void;
   onAioZoneChange: (zone: RadiatorZone) => void;
   onAioFanModeChange: (mode: AioFanMode) => void;
+  onRearChange:(patch:Partial<SimConfig>)=>void;
   onAmbientChange: (value: number) => void;
   onLoadChange: (load: LoadMode) => void;
 }
@@ -79,7 +82,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
     onAirDirectionChange,
     onAioZoneChange,
     onAioFanModeChange,
-    onAmbientChange,
+    onRearChange, onAmbientChange,
     onLoadChange,
   } = props;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
@@ -234,6 +237,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
                 <button
                   key={mode}
                   type="button"
+                  data-aio-mode={mode}
                   onClick={() => onAioFanModeChange(mode)}
                   aria-pressed={config.aioFanMode === mode}
                   className={`seg-btn ${config.aioFanMode === mode ? (mode === 'exhaust' ? 'seg-btn-active-orange' : 'seg-btn-active-cyan') : ''}`}
@@ -277,6 +281,8 @@ export default function ConfigPanel(props: ConfigPanelProps) {
       </SidebarSection>
 
       <SidebarSection section="environment" sections={sections} title={t('config.environment')} summary={environmentSummary}>
+      <Operating locale={locale} config={config} pcCase={pcCase} change={onRearChange} />
+      <RearControls locale={locale} config={config} change={onRearChange} />
       {/* --- Ambient temperature --- */}
       <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
         <div className="flex items-center justify-between">
@@ -322,7 +328,7 @@ export default function ConfigPanel(props: ConfigPanelProps) {
         <div className="field-label">{t('load.title')}</div>
         <div className="grid grid-cols-3 gap-1.5">
           {LOAD_MODES.map((mode) => {
-            const watts = cpu.power_w[mode] + gpu.power_w[mode];
+            const watts = config.load===mode ? (config.cpuW??cpu.power_w[mode])+(config.gpuW??gpu.power_w[mode]) : cpu.power_w[mode]+gpu.power_w[mode];
             const active = config.load === mode;
             return (
               <button

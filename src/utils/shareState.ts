@@ -25,6 +25,10 @@ export function encodeShareHash(config: SimConfig): string {
   params.set('cooler', config.coolerId);
   if (config.fanModelId) params.set('fan', config.fanModelId);
   if (config.psuId && config.psuId !== DEFAULT_BUILD.psuId) params.set('psu', config.psuId);
+  for(const k of ['towerPct','gpuPct','pumpPct','cpuW','gpuW'] as const)if(config[k]!==undefined)params.set(k,String(config[k]));
+  for(const [z,id] of Object.entries(config.zoneFans??{}))params.set('fan_'+z,id);
+  if(config.gpuRoute && config.gpuRoute!=='auto') params.set('route',config.gpuRoute);
+  if(config.rearGapMm!==undefined && config.rearGapMm!==300) params.set('gap',String(config.rearGapMm));
   params.set('amb', String(config.ambientC));
   params.set('load', config.load);
   params.set('glass', config.topGlass ? '1' : '0');
@@ -75,6 +79,10 @@ export function decodeShareHash(hash: string, data: HardwareData): SimConfig | n
       coolerId: params.get('cooler') ?? base.coolerId,
       fanModelId: params.get('fan'),
       psuId: params.get('psu') ?? base.psuId,
+      zoneFans:Object.fromEntries(['front','side','top','bottom','rear'].filter(z=>params.has('fan_'+z)).map(z=>[z,params.get('fan_'+z)])),
+      ...Object.fromEntries(['towerPct','gpuPct','pumpPct','cpuW','gpuW'].filter(k=>params.has(k)).map(k=>[k,num(k)])),
+      gpuRoute:(params.get('route')??'auto') as SimConfig['gpuRoute'],
+      rearGapMm:params.has('gap')?num('gap')??300:300,
       ambientC: num('amb') ?? base.ambientC,
       load: loadParam && VALID_LOADS.includes(loadParam) ? loadParam : base.load,
       topGlass: params.get('glass') === '1',
