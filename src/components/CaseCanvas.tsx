@@ -595,6 +595,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           <button
             type="button"
             className={`tool-btn ${showVectors ? 'tool-btn-active' : ''}`}
+            data-flow-vectors
             aria-pressed={showVectors}
             onClick={() => setShowVectors((v) => !v)}
           >

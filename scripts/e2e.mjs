@@ -100,7 +100,7 @@ async function canvasPoint(sx, sy, aspect) {
     (x, y, asp) => {
       const c = document.querySelector('canvas');
       const r = c.getBoundingClientRect();
-      const pad = 22;
+      const pad = Math.max(22,Math.ceil(c.clientWidth*.12/(asp+.24)));
       const caseW = r.width - pad * 2;
       const scale = caseW / asp;
       const caseH = caseW / asp;
@@ -1444,7 +1444,7 @@ const scanCfdHalo = () =>
     const dpr = rect.width > 0 ? c.width / rect.width : 1;
     const cssW = c.width / dpr;
     const cssH = c.height / dpr;
-    const pad = 22;
+    const pad = Math.max(22,Math.ceil(c.clientWidth*.12/(447.5/446.4+.24)));
     const caseH = (cssW - pad * 2) / (447.5 / 446.4);
     const caseY = cssH - pad - caseH;
     const y0 = Math.round(54 * dpr);
@@ -1474,7 +1474,20 @@ check(
   haloOn.warm > 50 && haloOn.bright > 1200,
   JSON.stringify(haloOn),
 );
-// Turning the heatmap off removes the exterior plume overlay (only a few warm particle streaks remain).
+// Count actual heat texture draws independently of the live exterior tracers.
+await cfdPage.evaluate(()=>{
+ const c=document.querySelector('canvas');
+ const ctx=c.getContext('2d');
+ const draw=ctx.drawImage.bind(ctx);
+ const clear=ctx.clearRect.bind(ctx);
+ window.layers={heat:0,frames:0};
+ ctx.drawImage=(img,...args)=>{
+   if(img instanceof HTMLCanvasElement)window.layers.heat++;
+   return draw(img,...args);
+ };
+ ctx.clearRect=(...args)=>{window.layers.frames++;return clear(...args)};
+});
+await cfdPage.waitForFunction(()=>window.layers.heat>1);
 await cfdPage.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find((x) => /熱力圖|Heatmap/.test((x.textContent || '').trim()));
   b?.click();
@@ -1482,8 +1495,12 @@ await cfdPage.evaluate(() => {
 await sleep(700);
 const haloOff = await scanCfdHalo();
 check(
-  'toggling the heatmap off removes the exterior CFD plume overlay (warm/bright halo pixels collapse; a few warm tracer particles may remain)',
-  haloOff.warm < 260 && haloOff.bright < 900,
+  'heatmap stops drawing its texture while the exterior tracers keep rendering',
+  await cfdPage.evaluate(async()=>{
+    const {heat,frames}=window.layers;
+    for(let i=0;i<8;i++)await new Promise(requestAnimationFrame);
+    return window.layers.frames>frames && window.layers.heat===heat;
+  }) && haloOff.bright>0,
   JSON.stringify(haloOff),
 );
 await cfdPage.evaluate(() => {
@@ -2891,6 +2908,8 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
   await sleep(150);
 
   // Visual overlay: legend pill in the toolbar + dashed orange loops drawn in the gap above the case.
+  await recircPage.$eval('[data-flow-vectors]',b=>b.click());
+  await sleep(300);
   const scanOverlay = () =>
     recircPage.evaluate(() => {
       const pill = document.querySelector('[data-canvas-recirc]');
@@ -2901,7 +2920,7 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
       const dpr = rect.width > 0 ? c.width / rect.width : 1;
       const cssW = c.width / dpr;
       const cssH = c.height / dpr;
-      const pad = 22;
+      const pad = Math.max(22,Math.ceil(c.clientWidth*.12/(447.5/446.4+.24)));
       const caseH = (cssW - pad * 2) / (447.5 / 446.4);
       const caseY = cssH - pad - caseH;
       const y0 = Math.round(54 * dpr);
@@ -2930,7 +2949,7 @@ console.log('\n=== 17. Exhaust recirculation: hot exhaust pulled back in by a ne
     (sx, sy, asp) => {
       const c = document.querySelector('canvas');
       const r = c.getBoundingClientRect();
-      const pad = 22;
+      const pad = Math.max(22,Math.ceil(c.clientWidth*.12/(asp+.24)));
       const caseW = r.width - pad * 2;
       const scale = caseW / asp;
       const caseY = r.height - pad - caseW / asp;

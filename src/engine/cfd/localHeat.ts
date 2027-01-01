@@ -47,7 +47,7 @@ export function sampleLocalHeat(input: ThermalInput, base: ThermalResult) {
   const card = upstream(geo.gpu.rect, geo.gpu.vertical ? -1 : 0, geo.gpu.vertical ? 0 : -1);
   // Isolate GPU heating with identical fan forcing, including the tower jet.
   const tracer = cpu && !geo.gpu.vertical && base.power_gpu_w > 0
-    ? new CpuLbmSolver(buildCfdMask(geo, { ...base, physics:{...base.physics,vrm:0,ram:0,ssd:0}, power_cpu_w: 0, psu_case_heat_w: 0 },
+    ? new CpuLbmSolver(buildCfdMask(geo, { ...base, physics:{...base.physics,vrm:0,ram:0,ssd:0}, power_cpu_w: 0, psu_heat_w: 0, psu_case_heat_w: 0 },
         pcCase, cooler, gpu, config, { rows: mask.rows })) : null;
   const { bounds, cols, rows, aspect } = mask;
   const a = empty(), b = empty();

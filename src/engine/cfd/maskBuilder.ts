@@ -145,6 +145,14 @@ export function buildCfdMask(
     open[j * cols + cols - 1] = 1;
   }
 
+  // Only place a real no-slip wall when the selected gap fits in the
+  // exterior grid. Leave a fluid channel for the PCIe and rear PSU outlets.
+  const gapCells=Math.max(2,Math.round(thermal.bracket.gap/Hmm/cellW));
+  const barrier=wallL-gapCells;
+  if(barrier>=1){
+    for(let j=1;j<rows-1;j++)solid[j*cols+barrier]=1;
+  }
+
   // Closed 1-cell case wall ring (vents are opened in step 2).
   for (let i = wallL; i <= wallR; i++) {
     solid[wallT * cols + i] = 1;
@@ -263,7 +271,7 @@ export function buildCfdMask(
         const wIdx = wall + outward * depth;
         if (wIdx <= 0 || wIdx >= limit) break;
         const idx = horizontal ? wIdx * cols + k : k * cols + wIdx;
-        if (solid[idx]) continue;
+        if (solid[idx]) break;
         addFanForce(idx, tx, ty, depth === 0 ? CFD_FAN_K : CFD_FAN_K * CFD_VENT_JET_K_SCALE);
       }
     }
@@ -279,11 +287,11 @@ export function buildCfdMask(
   if(outlet.cfm>0.01){
     const half=Math.max(cellH*0.51,Math.min(0.06,gpu.dimensions_mm.thickness_mm*0.35/Hmm));
     openVent('left',outlet.y,half);
-    const jet=Math.min(0.085,0.018+0.002*outlet.cfm);
+    const jet=Math.min(0.085,Math.min(1,outlet.cfm/3)*.018+0.002*outlet.cfm);
     const outside:number[]=[];
     for(let j=jT;j<=jB;j++){
       if(Math.abs(cellY(j)-outlet.y)>half)continue;
-      for(let i=Math.max(1,wallL-2);i<=iL+1;i++){
+      for(let i=Math.max(1,barrier+1,wallL-2);i<=iL+1;i++){
         const idx=j*cols+i;
         if(open[idx]||solid[idx])continue;
         const turn=i<wallL?outlet.restriction*0.7+0.1:0;
@@ -437,7 +445,25 @@ export function buildCfdMask(
     for(const idx of cells)heat[idx]+=w*heatPerWatt/cells.length;
     totalHeatInput+=w;
   }
-  // 6) Only an outlet in the main chamber injects heat into this CFD slice.
+  // Rear PSUs are projected from a separate chamber. Start their jet
+  // outside the wall, never punch a second opening through the motherboard.
+  if(!geo.psu.heatRegion && thermal.psu_heat_w>0){
+    const cells:number[]=[];
+    for(let j=jT;j<=jB;j++){
+      if(Math.abs(cellY(j)-geo.psu.exhaust.y)>Math.max(.51*cellH,.32*geo.psu.rect.h))continue;
+      for(let i=wallL-1;i>=Math.max(1,barrier+1,wallL-3);i--){
+        const idx=j*cols+i;
+        if(solid[idx])break;
+        addFanForce(idx,-Math.min(.05,thermal.psu_heat_w*.00045),0,CFD_FAN_K);
+        if(i===wallL-1)cells.push(idx);
+      }
+    }
+    if(cells.length){
+      for(const idx of cells)heat[idx]+=thermal.psu_heat_w*heatPerWatt/cells.length;
+      totalHeatInput+=thermal.psu_heat_w;
+    }
+  }
+  // Front PSU outlets discharge into the main chamber.
   // -------------------------------------------------------------------------
   if (geo.psu.heatRegion && thermal.psu_case_heat_w > 0) {
     const cells: number[] = [];

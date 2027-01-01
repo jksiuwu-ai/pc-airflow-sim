@@ -46,7 +46,7 @@ export function fieldBounds(field: FlowField): CfdBounds {
 }
 
 export const FLOW_ROWS = 44;
-export const PARTICLE_COUNT = 250;
+export const PARTICLE_COUNT = 360;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -184,7 +184,7 @@ function addExhaustSuction(
 }
 
 export function buildFlowField(input: SimModelInput): FlowField {
-  const { geo, thermal, cooler, gpu, config } = input;
+  const { geo, thermal, cooler, config } = input;
   const aspect = geo.aspect;
   const rows = FLOW_ROWS;
   const cols = Math.max(8, Math.round(rows * aspect));
@@ -196,11 +196,11 @@ export function buildFlowField(input: SimModelInput): FlowField {
   const cellH = 1 / rows;
 
   const visualById = new Map<string, FanVisual>(geo.fans.map((f) => [f.id, f]));
-  const powerGpu = gpu.power_w[config.load] ?? 0;
+  const powerGpu = thermal.power_gpu_w;
   const powerCpu = thermal.power_cpu_w;
   const powerNormGpu = clamp(powerGpu / 575, 0, 1.15);
   const ftrNorm = clamp(thermal.bracket.up / 0.6, 0.2, 1.1);
-  const flowPow = clamp(powerNormGpu * ftrNorm, 0, 1.2);
+  const flowPow = clamp(powerNormGpu * ftrNorm * Math.min(1,thermal.physics.gpuSpeed/.6), 0, 1.2);
   const rearPow = clamp(thermal.bracket.rearW / (575 * 0.15), 0, 1.2);
 
   // ---- 1. Fan jets ---------------------------------------------------------
@@ -230,7 +230,7 @@ export function buildFlowField(input: SimModelInput): FlowField {
     const dir = config.airDirection === 'right_to_left' ? -1 : 1;
     const cyC = r.y + r.h / 2;
     const centerX = r.x + r.w / 2;
-    const strength = 0.52 + 0.38 * (cooler.cooling_spec.max_cfm_total / 180);
+    const strength = (0.52 + 0.38 * (cooler.cooling_spec.max_cfm_total / 180))*thermal.physics.tower/.8;
     const span = r.h * 0.42;
     const len = r.w * 0.55 + 0.36;
     const intakeX = centerX + dir * r.w * 0.62;
@@ -301,7 +301,7 @@ export function buildFlowField(input: SimModelInput): FlowField {
           px > gRect.x && px < gRect.x + gRect.w && py > gRect.y && py < gRect.y + gRect.h;
         if (inside) {
           vy[idx] -= 0.25 * flowPow;
-          vx[idx] += 0.08 * flowPow;
+          vx[idx] -= 0.08 * flowPow;
         }
         if (py < gRect.y) {
           const dxp = px - (gRect.x + gRect.w * 0.5);
@@ -578,11 +578,166 @@ export interface Particle {
   age: number;
   life: number;
   size: number;
+  source?:string;
+  trail?:{x:number;y:number;age:number};
   seed: number;
   alive: boolean;
 }
 
+// Seeds are visual samples, never extra mass, heat or momentum. Stratify across
+// openings and the chamber so fast, narrow outlets do not vanish between frames.
+interface TracerRegion extends Rect {
+  id:string;
+  weight:number;
+  life:number;
+  warmth:number;
+}
+
+function tracerRegions({geo,thermal:t,gpu,config}:SimModelInput,field:FlowField) {
+  const regions:TracerRegion[]=[];
+  const add=(id:string,x:number,y:number,w:number,h:number,weight:number,life:number,warmth=0)=>{
+    if(weight>0) regions.push({id,x,y,w,h,weight,life,warmth});
+  };
+  const cell=(fieldBounds(field).yMax-fieldBounds(field).yMin)/field.rows;
+  const a=geo.aspect;
+  const rearSpace=Math.min(.1,t.bracket.gap/geo.heightMm);
+  const fans=t.fans.filter(f=>!f.disabled&&f.state!=='none'&&f.effective_cfm>.01);
+  const sum=fans.reduce((s,f)=>s+f.effective_cfm,0);
+  for(const f of fans){
+    const s=f.slot,z=s.zone;
+    const horizontal=z==='top'||z==='bottom';
+    const width=.79*s.size_mm/geo.heightMm;
+    const intake=f.state==='intake';
+    const offset=intake?-(z==='rear'?Math.min(.034,rearSpace*.5):.036):.016;
+    const x=horizontal?s.pos.x*a-width/2:z==='rear'?offset:a-offset;
+    const y=horizontal?(z==='top'?offset:1-offset):s.pos.y-width/2;
+    add(s.id,x,y,horizontal?width:0,horizontal?0:width,
+      (intake?42:25)*(f.effective_cfm/sum)+.65,intake?3.8:1.15);
+  }
+  // Sample both the interior and exterior. These points can reveal passive
+  // flow through unpowered vents, including flow opposite to a nearby fan.
+  add('air',.012,.012,a-.024,.976,16,3.4);
+  add('rear-air',-rearSpace*.9,0,rearSpace*.8,1,3,2);
+  add('top-air',0,-.095,a,.085,2,2);
+  add('bottom-air',0,1.01,a,.085,2,2);
+  add('front-air',a+.01,0,.085,1,2,2);
+  const br=t.bracket;
+  if(br.cfm>.01){
+    const half=Math.max(cell*.51,Math.min(.06,gpu.dimensions_mm.thickness_mm*.35/geo.heightMm));
+    const warmth=clamp((br.outletC-config.ambientC)/32,0,1);
+    add('pcie',cell*.55,br.y-half*.76,0,half*1.52,Math.min(9,1.6+.46*br.cfm),.76,warmth);
+  }
+  const g=geo.gpu.rect;
+  const drive=t.physics.gpuSpeed;
+  if(drive>0){
+    const split=clamp(br.up,0,1);
+    if(!geo.gpu.vertical){
+      add('gpu-through',g.x+g.w*.5,g.y+.25*g.h,g.w*.44,0,drive*split*12,1.95);
+      add('gpu-core',g.x+g.w*.1,g.y+g.h*.82,g.w*.75,0,drive*(1-split)*9,1.8);
+    }else add('gpu-vertical',g.x+g.w*.9,g.y,0,g.h,drive*7,1.8);
+  }
+  if(geo.cooler.kind==='air'){
+    const r=geo.cooler.rect;
+    add('tower',r.x+r.w*(config.airDirection==='right_to_left'?.88:.12),r.y+.1*r.h,0,r.h*.8,7*t.physics.tower,1.95);
+  }
+  const psu=geo.psu;
+  if(psu.heatRegion){
+    const r=psu.heatRegion;
+    add('psu',r.x,r.y,r.w,r.h,Math.min(4,t.psu_case_heat_w/18),2);
+  }else add('psu-out',-1.45*cell,psu.exhaust.y-.025,0,.05,Math.min(5,t.psu_heat_w/16),.8);
+  return regions;
+}
+
+// Conservative segment test including diagonal corner contacts. A thin panel
+// cannot be skipped even if the renderer misses frames.
+export function fluidSegment(f:FlowField,x:number,y:number,x1:number,y1:number){
+  if(!f.solid)return true;
+  const b=fieldBounds(f);
+  const sx=f.cols/(b.xMax-b.xMin),sy=f.rows/(b.yMax-b.yMin);
+  const steps=Math.max(1,Math.ceil(2*Math.max(Math.abs(x1-x)*sx,Math.abs(y1-y)*sy)));
+  let i=Math.floor((x-b.xMin)*sx),j=Math.floor((y-b.yMin)*sy);
+  for(let n=1;n<=steps;n++){
+    const u=Math.floor((x-b.xMin+(x1-x)*n/steps)*sx);
+    const v=Math.floor((y-b.yMin+(y1-y)*n/steps)*sy);
+    if(u<1||u>=f.cols-1||v<1||v>=f.rows-1||f.solid[v*f.cols+u])return false;
+    if(i!==u&&j!==v&&(f.solid[v*f.cols+i]||f.solid[j*f.cols+u]))return false;
+    i=u;j=v;
+  }
+  return true;
+}
+
 export class AirflowSimulation {
+  private regions:TracerRegion[]=[];
+  private assignments:TracerRegion[]=[];
+
+  private assignTracers(field:FlowField){
+    this.regions=tracerRegions(this.model!,field);
+    const sum=this.regions.reduce((n,r)=>n+r.weight,0);
+    this.assignments=this.particles.map((p,i)=>{
+      p.alive=false;
+      let w=(i+.5)*sum/this.particles.length;
+      for(const region of this.regions){
+        w-=region.weight;
+        if(w<=0)return region;
+      }
+      return this.regions[0];
+    });
+  }
+
+  private trace(field:FlowField,dt:number){
+    // Colour only. Apply the same exterior contrast as the heatmap, and
+    // compress the interior range so diluted plumes remain distinguishable.
+    const colour=(x:number,y:number)=>{
+      const v=sampleHeat(field,x,y);
+      return x<0||x>field.aspect||y<0||y>1 ? Math.min(1,Math.pow(v,.45)*1.9) : Math.sqrt(v);
+    };
+    const b=fieldBounds(field);
+    const cell=Math.min((b.xMax-b.xMin)/field.cols,(b.yMax-b.yMin)/field.rows);
+    for(let i=0;i<this.particles.length;i++){
+      const p=this.particles[i],region=this.assignments[i];
+      if(!p.alive||p.age+dt>=p.life||isSolidAt(field,p.x,p.y)){
+        p.alive=false;
+        for(let n=0;n<16;n++){
+          const r=n<8?region:this.regions.find(s=>s.id==='air')!;
+          const x=r.x+Math.random()*r.w,y=r.y+Math.random()*r.h;
+          if(!fluidSegment(field,x,y,x,y))continue;
+          p.source=r.id;
+          p.trail=undefined;
+          p.x=p.px=x;p.y=p.py=y;p.age=0;
+          p.heat=Math.max(colour(x,y),r.warmth);
+          p.size=(r.id==='pcie'?1.85:1.22)+Math.random()*1.12;
+          p.life=r.life*(.65+.7*Math.random());
+          p.alive=true;
+          break;
+        }
+        if(!p.alive)continue;
+      }
+      p.age+=dt;
+      const trail=p.trail;
+      if(!trail||p.age-trail.age>.055)p.trail={x:p.x,y:p.y,age:p.age};
+      p.px=p.x;p.py=p.y;
+      // Second-order midpoint integration. No artificial velocity, jitter or
+      // inertia in CFD mode. The grid already supplies turbulence and heat.
+      let left=dt;
+      while(left>1e-7){
+        const [ux,uy]=sampleFlow(field,p.x,p.y);
+        const h=Math.min(left,.65*cell/Math.max(.001,Math.abs(ux),Math.abs(uy)));
+        const mx=p.x+ux*h*.5,my=p.y+uy*h*.5;
+        if(!fluidSegment(field,p.x,p.y,mx,my)){p.life=0;break}
+        const [vx,vy]=sampleFlow(field,mx,my);
+        const x=p.x+vx*h,y=p.y+vy*h;
+        if(!fluidSegment(field,p.x,p.y,x,y)){p.life=0;break}
+        p.x=x;p.y=y;p.vx=vx;p.vy=vy;
+        p.heat+=(colour(x,y)-p.heat)*(1-Math.exp(-h*7));
+        left-=h;
+      }
+      // Also protect the straight line used to draw a curved substep path.
+      if(!fluidSegment(field,p.px,p.py,p.x,p.y)){p.px=p.x;p.py=p.y}
+      if(p.trail&&!fluidSegment(field,p.trail.x,p.trail.y,p.x,p.y))p.trail=undefined;
+    }
+  }
+
+
   field: FlowField | null = null;
   readonly particles: Particle[] = [];
   private model: SimModelInput | null = null;
@@ -627,6 +782,7 @@ export class AirflowSimulation {
   /** Feed an externally computed field (2D CFD solver). Pass null to go back to the built-in field. */
   setExternalField(field: FlowField | null): void {
     if (field) {
+      if(this.model&&field.solid&&(!this.externalField||!this.field?.solid||this.field.rows!==field.rows||this.field.cols!==field.cols))this.assignTracers(field);
       this.field = field;
       this.externalField = true;
     } else if (this.baseField) {
@@ -646,9 +802,9 @@ export class AirflowSimulation {
     this.baseHeat = clamp((input.config.ambientC - 15) / 20, 0, 1) * 0.26;
     this.buildSources(input);
 
-    const powerNormGpu = clamp((input.gpu.power_w[input.config.load] ?? 0) / 575, 0, 1.15);
+    const powerNormGpu = clamp((input.thermal.power_gpu_w) / 575, 0, 1.15);
     this.gpuHeat = clamp(0.35 + powerNormGpu * 0.6, 0.3, 0.95);
-    this.gpuFlowPow = powerNormGpu * clamp(input.thermal.bracket.up / 0.6, 0.2, 1.1);
+    this.gpuFlowPow = powerNormGpu * Math.min(1,input.thermal.physics.gpuSpeed/.6) * clamp(input.thermal.bracket.up / 0.6, 0.2, 1.1);
     this.gpuVertical = input.geo.gpu.vertical;
     this.gpuRect = input.geo.gpu.rect;
     this.coolerHeat = clamp(0.2 + (input.thermal.power_cpu_w / 125) * 0.55, 0.2, 0.9);
@@ -659,7 +815,8 @@ export class AirflowSimulation {
     const nextKey = `${this.spawns.map((s) => `${s.kind}:${s.sourceId}`).join(',')}|${this.exhausts.map((e) => `${e.x.toFixed(3)}:${e.y.toFixed(3)}`).join(',')}`;
     const sourcesChanged = this.sourceKey !== '' && this.sourceKey !== nextKey;
     this.sourceKey = nextKey;
-    if (aspectChanged || sourcesChanged) {
+    if (aspectChanged || sourcesChanged || this.assignments.length) {
+      this.assignments=[];
       for (const p of this.particles) p.alive = false;
     }
   }
@@ -825,6 +982,8 @@ export class AirflowSimulation {
     const speed = src.baseSpeed * (0.75 + Math.random() * 0.5);
     p.vx = src.dx * speed + perpX * (Math.random() - 0.5) * 0.12;
     p.vy = src.dy * speed + perpY * (Math.random() - 0.5) * 0.12;
+    p.trail=undefined;
+    p.source=src.sourceId;
     p.heat = src.kind === 'psu'
       ? 0.44 + Math.min(0.35, (this.model?.thermal.psu_case_heat_w ?? 0) / 170)
       : this.baseHeat * (0.7 + Math.random() * 0.5);
@@ -875,13 +1034,18 @@ export class AirflowSimulation {
     const step = Math.min(Math.max(dt, 0), 0.05);
     if (step <= 0) return;
     this.time += step;
+    if(this.externalField&&field.solid){
+      if(!this.assignments.length)this.assignTracers(field);
+      this.trace(field,step);
+      return;
+    }
     const b = fieldBounds(field);
     const margin = 0.004;
     const gRect = this.gpuRect;
     // CFD mode: tracers may leave the case through vents and drift in the exterior halo, so they are
     // only recycled when they hit a solid, leave the whole domain, or reach the end of their life.
     // The heuristic field keeps exhaust-face capture (no exterior domain).
-    const cfdField = this.externalField && !!field.solid;
+
 
     for (const p of this.particles) {
       if (!p.alive) {
@@ -919,7 +1083,7 @@ export class AirflowSimulation {
           if (gdx === 0 && gdy === 0) {
             insideHeat += this.gpuHeat;
             if (!this.gpuVertical) p.vy -= 0.5 * this.gpuFlowPow * step;
-            else p.vx += 0.08 * this.gpuFlowPow * step;
+            else p.vx -= 0.08 * this.gpuFlowPow * step;
           } else {
             const gd = Math.hypot(gdx, gdy);
             if (gd < 0.075) nearHeat += this.gpuHeat * 0.62 * Math.exp(-gd / 0.03);
@@ -946,28 +1110,13 @@ export class AirflowSimulation {
       p.x += p.vx * step;
       p.y += p.vy * step;
 
-      if (!cfdField && this.isCaptured(p.x, p.y)) {
+      if (this.isCaptured(p.x, p.y)) {
         this.respawn(p);
         continue;
       }
 
-      if (cfdField) {
-        // CFD mode: tracers are absorbed by solid obstacles (case walls, blocks) and recycled when
-        // they leave the CFD domain (outer reservoir ring). Vents let them cross the case wall.
-        if (
-          p.x < b.xMin + margin ||
-          p.x > b.xMax - margin ||
-          p.y < b.yMin + margin ||
-          p.y > b.yMax - margin ||
-          isSolidAt(field, p.x, p.y)
-        ) {
-          this.respawn(p);
-          continue;
-        }
-      }
-
       // Walls (heuristic field only; CFD fields handle solids above)
-      if (!cfdField && (p.x < b.xMin + margin || p.x > b.xMax - margin || p.y < b.yMin + margin || p.y > b.yMax - margin)) {
+      if ((p.x < b.xMin + margin || p.x > b.xMax - margin || p.y < b.yMin + margin || p.y > b.yMax - margin)) {
         if (this.isNearExhaust(p.x, p.y)) {
           this.respawn(p);
           continue;

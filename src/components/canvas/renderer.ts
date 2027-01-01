@@ -38,13 +38,15 @@ export const CANVAS_TOP_BAND = 92;
 
 export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout {
   const width = Math.max(120, cssW);
-  const caseW = width - CANVAS_PAD * 2;
+  const pad=Math.max(CANVAS_PAD,Math.ceil(width*.12/(aspect+.24)));
+  const caseW = width - pad * 2;
   const caseH = caseW / aspect;
+  const top=Math.max(CANVAS_TOP_BAND,54+pad);
   return {
     cssW: width,
-    cssH: caseH + CANVAS_TOP_BAND + CANVAS_PAD,
-    caseX: CANVAS_PAD,
-    caseY: CANVAS_TOP_BAND,
+    cssH: caseH + top + pad,
+    caseX: pad,
+    caseY: top,
     caseW,
     caseH,
     scale: caseH,
@@ -1244,14 +1246,16 @@ function drawParticles(ctx: CanvasRenderingContext2D, l: CanvasLayout, sim: Airf
     if (!p.alive) continue;
     const x = l.caseX + p.x * l.scale;
     const y = l.caseY + p.y * l.scale;
-    const px = l.caseX + p.px * l.scale;
-    const py = l.caseY + p.py * l.scale;
-    drawParticleStreak(ctx, x, y, px, py, p.heat, p.size);
+    const px = l.caseX + (p.trail?.x??p.px) * l.scale;
+    const py = l.caseY + (p.trail?.y??p.py) * l.scale;
+    if(Math.hypot(x-px,y-py)>40){
+      drawParticleStreak(ctx,x,y,l.caseX+p.px*l.scale,l.caseY+p.py*l.scale,p.heat,p.size);
+    }else drawParticleStreak(ctx, x, y, px, py, p.heat, p.size);
   }
 
   // Rear-venting PSUs have their own exhaust path, outside the main chamber's
   // simulated slice. Start at the projected grille and fade into the rear margin.
-  if (!scene.geo.psu.heatRegion && scene.thermal.psu_heat_w > 0) {
+  if (!sim.field?.solid && !scene.geo.psu.heatRegion && scene.thermal.psu_heat_w > 0) {
     const { exhaust, rect } = scene.geo.psu;
     const strength = Math.min(1, scene.thermal.psu_heat_w / 80);
     const startX = l.caseX + exhaust.x * l.scale;
@@ -1622,7 +1626,7 @@ function ventAnchor(l: CanvasLayout, vis: FanVisual): VentAnchor {
 function drawExhaustRecircArrows(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene, nowMs: number): void {
   const outlet=scene.thermal.bracket;
   const edge={x:l.caseX,y:l.caseY+outlet.y*l.scale,nx:-1,ny:0};
-  if(outlet.cfm>0.01){
+  if(scene.showVectors && outlet.cfm>0.01){
     ctx.save();
     ctx.translate(edge.x,edge.y);
     const len=Math.min(CANVAS_PAD-3,16+outlet.cfm*0.55);
@@ -1905,6 +1909,13 @@ export function drawScene(
   }
   drawFanHighlights(ctx, l, geo, scene.selectedFanId, hovered);
   drawRadiatorDragHints(ctx, l, scene);
-  drawExhaustRecircArrows(ctx, l, scene, nowMs);
+  if(scene.showVectors)drawExhaustRecircArrows(ctx, l, scene, nowMs);
+  const wall=l.caseX-scene.thermal.bracket.gap/scene.geo.heightMm*l.scale;
+  if(wall>=1){
+    ctx.save();
+    ctx.fillStyle='#889ab280';
+    ctx.fillRect(wall-1,l.caseY-l.caseX,2,l.caseH+2*l.caseX);
+    ctx.restore();
+  }
   drawBadges(ctx, l, scene);
 }

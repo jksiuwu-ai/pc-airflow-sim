@@ -1244,8 +1244,8 @@ section('21. 2D CFD: LBM solver, mask builder, natural convection & particle tra
   check('GPU bracket side is more open than the fin stack (rear drag < center dragX)', mask.dragX[rearGk] < mask.dragX[gk], `${mask.dragX[rearGk].toFixed(3)} < ${mask.dragX[gk].toFixed(3)}`);
   let countedHeatCells = 0;
   for (let k = 0; k < mask.heat.length; k++) if (mask.heat[k] > 0) countedHeatCells++;
-  const expectedW=defScene.thermal.power_cpu_w+defScene.thermal.power_gpu_w+40+defScene.thermal.psu_case_heat_w;
-  check('heat accounting: mask.heatCells matches scan and totalHeatInput includes only PSU heat entering the main chamber', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
+  const expectedW=defScene.thermal.power_cpu_w+defScene.thermal.power_gpu_w+40+defScene.thermal.psu_heat_w;
+  check('heat accounting: mask.heatCells matches scan and totalHeatInput accounts for PSU discharge exactly once', countedHeatCells === mask.heatCells && Math.abs(mask.totalHeatInput - expectedW) < 1e-6, `${mask.heatCells} cells · ${mask.totalHeatInput.toFixed(1)} W`);
 
   const fanVis = (id: string) => geo.fans.find((f) => f.id === id)!;
   const topVis = fanVis('top_2');
@@ -2522,7 +2522,7 @@ section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hr
     return { l, hud: tempHudLayout(l, 130, 130, 19) };
   });
   check(
-    'CPU/GPU temperature HUD sits ABOVE the case (top band, y = CANVAS_HUD_TOP) with ≥ 30 px gap below it for external recirculation arrows; margins (CANVAS_PAD = 22) leave room for the loops at desktop & mobile widths',
+    'CPU/GPU temperature HUD sits ABOVE the case (top band, y = CANVAS_HUD_TOP) with ≥ 30 px gap below it for external recirculation arrows; adaptive exterior margins leave room for the loops at desktop & mobile widths',
     hudLayouts.every(
       ({ l, hud }) =>
         Math.abs(hud.cx - (l.caseX + l.caseW / 2)) < 1e-9 &&
@@ -2535,7 +2535,7 @@ section('24. Content engine: 120 hardware pages × 4 languages, guides, hubs, hr
         hud.y + hud.h <= l.caseY - 30 &&
         hud.cy < l.caseY &&
         CANVAS_PAD >= 20 &&
-        l.cssH === l.caseY + l.caseH + CANVAS_PAD,
+        l.caseX >= .12*l.caseH && l.cssH === l.caseY + l.caseH + l.caseX,
     ),
     hudLayouts.map(({ l, hud }) => `hud ${Math.round(hud.y)}–${Math.round(hud.y + hud.h)} / case top ${Math.round(l.caseY)}`).join(' · '),
   );
@@ -3482,19 +3482,20 @@ section('30. Power supplies (20 models), PSU waste-heat model, selector pill & P
       if (delta === 0) continue;
       const x = xMin + ((idx % mask.cols + 0.5) / mask.cols) * (xMax - xMin);
       const y = yMin + ((Math.floor(idx / mask.cols) + 0.5) / mask.rows) * (yMax - yMin);
-      if (!region || delta < 0 || mask.solid[idx] || x < region.x || x > region.x + region.w || y < region.y || y > region.y + region.h) return false;
+      if(delta<0||mask.solid[idx])return false;
+      if(region?(x<region.x||x>region.x+region.w||y<region.y||y>region.y+region.h):x>=0)return false;
       addedHeat += delta;
     }
     const heatPerWatt = CFD_HEAT_PER_WATT * (mask.rows / (yMax - yMin) / CFD_HEAT_REF_ROWS) ** 2;
     const field = buildFlowField({ geo, thermal, pcCase, cooler, gpu, config });
     const fallbackBaseline = buildFlowField({ geo, thermal: noPsuHeat, pcCase, cooler, gpu, config });
-    if (!region) return addedHeat === 0 && field.heat.every((heat, i) => heat === fallbackBaseline.heat[i]);
+    if (!region) return Math.abs(addedHeat/heatPerWatt-thermal.psu_heat_w)<1e-3 && field.heat.every((heat, i) => heat === fallbackBaseline.heat[i]);
     const cx = region.x + region.w / 2;
     const cy = region.y + region.h / 2;
     return Math.abs(addedHeat / heatPerWatt - thermal.psu_case_heat_w) < 1e-3 &&
       sampleHeat(field, cx, cy) > sampleHeat(fallbackBaseline, cx, cy);
   });
-  check('Only an internal PSU outlet adds heat to the 2D CFD and fallback fields', psuHeatVisualized);
+  check('PSU heat enters its actual outlet region, rear jets stay outside', psuHeatVisualized);
   const psuLayouts = new Map(data.cases.map((pcCase) => [
     pcCase.id,
     buildGeometry(pcCase, frontBuild.cooler, frontBuild.gpu, null, false).psu,
