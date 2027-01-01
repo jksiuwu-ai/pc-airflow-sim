@@ -8,6 +8,7 @@ import type {
   SimConfig,
   ThermalResult,
 } from '../types/hardware';
+import {changesFanLayout} from './operatingPoint';
 import { evaluateRadiatorMounts } from './compatibility';
 import { computeThermal, type ThermalInput } from './thermalCalc';
 
@@ -177,7 +178,7 @@ export function adviseFanConfigs(input: ThermalInput, currentThermal: ThermalRes
     }
     const options = evaluateRadiatorMounts(pcCase, cooler, config.topGlass);
     for (const opt of options) {
-      if (!opt.available || opt.zone === config.aioZone) continue;
+      if (!opt.available || opt.zone === config.aioZone || pcCase.converted?.includes(opt.zone) || changesFanLayout(pcCase,config,input.fanModel)) continue;
       const toZone = opt.zone;
       add(`aio:zone:${toZone}`, [{ type: 'aioZone', from: config.aioZone, to: toZone }], (c) => {
         c.aioZone = toZone;

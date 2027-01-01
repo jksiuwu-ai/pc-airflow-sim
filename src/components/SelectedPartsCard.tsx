@@ -1,3 +1,5 @@
+import {resolveFan} from '../engine/operatingPoint';
+import type {FanCalc} from '../types/hardware';
 import type { JSX } from 'react';
 import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase, Psu } from '../types/hardware';
 import { fans as allFans } from '../data';
@@ -11,6 +13,7 @@ export interface SelectedPartsCardProps {
   gpu: Gpu;
   cooler: Cooler;
   /** Selected case fan model; null = case-default profile (a matching recommended fan is shown instead). */
+  slots?:FanCalc[];
   fan: FanModel | null;
   /** Selected power supply. */
   psu: Psu;
@@ -35,16 +38,24 @@ export function recommendedFanForCase(pcCase: PcCase): FanModel | undefined {
  * stay easy to find on both desktop and mobile. Amazon Associates links — see
  * src/config/hardwareOffers.ts; hidden entirely when no tracking ID is configured.
  */
-export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, psu, locale }: SelectedPartsCardProps): JSX.Element | null {
+export default function SelectedPartsCard({ slots,pcCase, cpu, gpu, cooler, fan, psu, locale }: SelectedPartsCardProps): JSX.Element | null {
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
-  const shownFan = fan ?? recommendedFanForCase(pcCase);
+  const shownFan = slots?recommendedFanForCase(pcCase):fan??recommendedFanForCase(pcCase);
   const parts: Array<{ category: 'case' | 'cooler' | 'cpu' | 'gpu' | 'fan' | 'psu'; id: string; name: string }> = [
     { category: 'case', id: pcCase.id, name: pcCase.name },
     { category: 'cooler', id: cooler.id, name: cooler.name },
     { category: 'cpu', id: cpu.id, name: cpu.name },
     { category: 'gpu', id: gpu.id, name: gpu.name },
   ];
-  if (shownFan) parts.push({ category: 'fan', id: shownFan.id, name: shownFan.name });
+  const counts=new Map<string,{model:FanModel;count:number}>();
+  for(const fc of slots??[]){
+    if(fc.disabled||fc.state==='none')continue;
+    const model=resolveFan(fc.slot,fan,fc.is_radiator);
+    if(!model)continue;
+    counts.set(model.id,{model,count:(counts.get(model.id)?.count??0)+1});
+  }
+  for(const {model} of counts.values())parts.push({category:'fan',id:model.id,name:model.name});
+  if(!counts.size&&shownFan&&(!slots||slots.some(s=>!s.is_radiator&&!s.disabled&&s.state!=='none')))parts.push({category:'fan',id:shownFan.id,name:shownFan.name});
   parts.push({ category: 'psu', id: psu.id, name: psu.name });
   const selectedOffers = buildSelectedBuildOffers(parts);
   if (selectedOffers.length === 0) return null;
@@ -62,7 +73,7 @@ export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, psu, 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {selectedOffers.map((offer) => (
           <a
-            key={offer.category}
+            key={offer.category+offer.hardwareId}
             href={offer.url}
             target="_blank"
             rel="sponsored nofollow noopener noreferrer"
@@ -75,6 +86,8 @@ export default function SelectedPartsCard({ pcCase, cpu, gpu, cooler, fan, psu, 
           >
             <span className="grid w-[56px] shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-1 text-center text-[9.5px] font-semibold uppercase leading-none tracking-wide text-slate-400">
               {t(`buy.cat.${offer.category}`)}
+              {offer.category==='fan'&&(counts.has(offer.hardwareId)?' ×'+counts.get(offer.hardwareId)!.count:
+                ({en:' · Pick','zh-HK':' · 推薦',ja:' · 推奨',ko:' · 추천'})[locale])}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[12px] font-semibold text-slate-200 group-hover:text-cyan-50" title={offer.name}>

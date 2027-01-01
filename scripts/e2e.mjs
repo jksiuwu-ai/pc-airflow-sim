@@ -200,9 +200,9 @@ check('initial URL hash populated with default build', initialHash.includes('cas
 check('zh-HK home is served at /zh-HK/', (await page.evaluate(() => location.pathname)) === '/zh-HK/');
 let text = await bodyText();
 check('zh-HK UI detected (title)', text.includes('PC 機箱風道與溫度模擬器'));
-check('default telemetry shows CPU 56°C / GPU 62°C / 26°C air', text.includes('56°C') && text.includes('62°C') && text.includes('26°C'));
+check('default telemetry shows CPU 55.7°C / GPU 62.1°C / 26°C air', text.includes('55.7°C') && text.includes('62.1°C') && text.includes('26°C'));
 const hudDefault = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
-check('canvas top HUD exposes CPU 56°C / GPU 62°C on the default build', hudDefault === 'CPU 56°C · GPU 62°C', hudDefault);
+check('canvas top HUD exposes CPU 55.7°C / GPU 62.1°C on the default build', hudDefault === 'CPU 55.7°C · GPU 62.1°C', hudDefault);
 const sidebarDefaults = await page.evaluate(() => {
   const b = (id) => document.querySelector(`[data-sidebar-section="${id}"]`);
   const ids = ['cooling', 'environment', 'temperatures', 'airflow', 'power', 'diagnostics', 'advice'];
@@ -228,7 +228,7 @@ check(
     sidebarDefaults.states.diagnostics === 'false' &&
     sidebarDefaults.states.advice === 'false' &&
     sidebarDefaults.columns === true &&
-    sidebarDefaults.tempText.includes('CPU 56°C') &&
+    sidebarDefaults.tempText.includes('CPU 55.7°C') &&
     /48 W/.test(sidebarDefaults.powerText) &&
     sidebarDefaults.diagHasAlertAttr,
   JSON.stringify(sidebarDefaults),
@@ -244,7 +244,7 @@ await clickButtonByText('滿載', false);
 const hudStress = await page.evaluate(() => document.querySelector('canvas')?.getAttribute('data-temps') || '');
 check(
   'top HUD temperatures update live when the load changes to stress',
-  /^CPU \d+°C · GPU \d+°C$/.test(hudStress) && hudStress !== hudDefault && (await getHashParam('load')) === 'stress',
+  /^CPU \d+\.\d°C · GPU \d+\.\d°C$/.test(hudStress) && hudStress !== hudDefault && (await getHashParam('load')) === 'stress',
   hudStress,
 );
 await clickButtonByText('打機', false);
@@ -1176,7 +1176,7 @@ if (blob1) {
   const w = buf.readUInt32BE(16);
   const h = buf.readUInt32BE(20);
   const sig = buf.subarray(0, 8).toString('hex');
-  check('exported PNG signature valid & 1600×1000', sig === '89504e470d0a1a0a' && w === 1600 && h === 1000, `${w}×${h}, sig=${sig}`);
+  check('exported PNG signature valid & 1600 px with fan roster', sig === '89504e470d0a1a0a' && w === 1600 && h>1044 && (h-1044)%30===0, `${w}×${h}, sig=${sig}`);
   check(
     'download anchor click uses meaningful filename',
     blob1.names.includes('pc-airflow-diagnostic-lian_li_o11_vision_compact.png'),
@@ -2682,7 +2682,7 @@ check(
     enHome.headerTitle.includes('PC Airflow & Thermal Simulator') &&
     enHome.caseId === 'lian_li_o11_vision_compact' &&
     enHome.canvas &&
-    enHome.temps === 'CPU 56°C · GPU 62°C' &&
+    enHome.temps === 'CPU 55.7°C · GPU 62.1°C' &&
     enHome.introBtnVisible &&
     enHome.introBtnText === 'Overview' &&
     enHome.popupInDom &&
@@ -2785,7 +2785,7 @@ check(
     zhHome.canonical === `${siteOrigin}/zh-HK/` &&
     zhHome.pathname === '/zh-HK/' &&
     zhHome.canvas &&
-    zhHome.temps === 'CPU 56°C · GPU 62°C' &&
+    zhHome.temps === 'CPU 55.7°C · GPU 62.1°C' &&
     zhHome.introBtnText === '介紹' &&
     zhHome.popupHidden &&
     !zhHome.introInsideMain &&

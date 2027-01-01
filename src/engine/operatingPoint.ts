@@ -2,13 +2,18 @@ import type {FanCalc,FanModel,FanSlot,PcCase,SimConfig,FanZone} from '../types/h
 
 export const zones:FanZone[]=['front','side','top','bottom','rear'];
 export function layouts(pc:PcCase,c:SimConfig,models:FanModel[]):PcCase {
-  if(!c.fanModelId&&!c.zoneFans)return pc;
+  if(!c.fanModelId&&!c.zoneFans&&!c.slotFans)return pc;
   const converted=new Set<FanZone>();
   const slots=pc.fan_slots.flatMap(s=>{
     const override=c.zoneFans?.[s.zone];
     const model=models.find(m=>m.id===(override??c.fanModelId));
-    const slot={...s,override:override!==undefined?model??null:undefined};
-    if(pc.id!=='antec_c5_argb'||model?.size_mm!==140||!['top','side'].includes(s.zone)||s.zone===c.aioZone)return [slot];
+    const selected=c.slotFans?.[s.id];
+    const convert=pc.id==='antec_c5_argb'&&model?.size_mm===140&&['top','side'].includes(s.zone)&&s.zone!==c.aioZone;
+    const size=convert?140:s.size_mm;
+    const custom=models.find(m=>m.id===selected&&m.size_mm===size);
+    const slot={...s,override:selected==='global'?undefined:selected==='stock'?null:
+      custom??(override!==undefined?model??null:undefined)};
+    if(!convert)return [slot];
     converted.add(s.zone);
     const group=pc.fan_slots.filter(x=>x.zone===s.zone);
     const index=group.indexOf(s);
@@ -20,6 +25,13 @@ export function layouts(pc:PcCase,c:SimConfig,models:FanModel[]):PcCase {
   });
   // Keep mount definitions so switching to an AIO can restore its native slots.
   return {...pc,fan_slots:slots,converted:[...converted]};
+}
+
+// Releasing a C5 bank to 140 mm fans changes its geometry and slot count.
+// Searches evaluate a fixed geometry, so skip those moves until remounted.
+export function changesFanLayout(pc:PcCase,c:SimConfig,global?:FanModel|null){
+  return pc.id==='antec_c5_argb'&&c.aioZone&&['top','side'].includes(c.aioZone)&&
+    pc.fan_slots.some(s=>s.zone===c.aioZone&&(s.override===undefined?global:s.override)?.size_mm===140);
 }
 
 export function speed(pct:number,model?:FanModel|null){
@@ -60,6 +72,6 @@ export function operatingPoint(fans:FanCalc[],gpuCfm:number,global?:FanModel|nul
  return {pressure,residual:net(pressure),gap:gap(pressure)};
 }
 export function resolveFan(slot:FanSlot,global?:FanModel|null,radiator=false){
- const candidate=slot.override===undefined?global:slot.override;
- return !radiator&&candidate?.size_mm===slot.size_mm?candidate:null;
+ const candidate=slot.override===undefined?(radiator?null:global):slot.override;
+ return candidate?.size_mm===slot.size_mm?candidate:null;
 }

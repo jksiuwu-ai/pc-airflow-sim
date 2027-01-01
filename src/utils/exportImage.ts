@@ -9,7 +9,9 @@ import type {
   SimConfig,
   ThermalResult,
 } from '../types/hardware';
-import { formatNumber, shortName, translate } from '../i18n/translations';
+import {getFan} from '../data';
+import {resolveFan} from '../engine/operatingPoint';
+import {fanLabel, formatNumber, shortName, translate } from '../i18n/translations';
 import { INTL_LOCALE } from '../i18n/locales';
 import { SITE_HOST } from '../config/site';
 
@@ -26,7 +28,7 @@ export interface ExportCardInput {
 }
 
 const CARD_W = 1600;
-const CARD_H = 1000;
+
 const FONT = 'Inter, "Segoe UI", system-ui, "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif';
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -111,13 +113,16 @@ function severityColor(severity: Severity): string {
   return '#34d399';
 }
 
-/** Render the full diagnostic card to an offscreen canvas (1600 × 1000). */
+/** Render the full diagnostic card to an offscreen canvas (1600 px wide with a variable fan roster). */
 export function renderDiagnosticCard(input: ExportCardInput): HTMLCanvasElement {
   const { sourceCanvas, config, pcCase, cpu, gpu, cooler, thermal, compatibility, locale } = input;
   const t = (key: string, params?: Record<string, string | number>): string => translate(locale, key, params);
 
   const canvas = document.createElement('canvas');
   canvas.width = CARD_W;
+  const roster=thermal.fans.filter(f=>!f.disabled);
+  const extension=Math.ceil(roster.length/2)*30+44;
+  const CARD_H=1000+extension;
   canvas.height = CARD_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas context unavailable');
@@ -315,7 +320,7 @@ export function renderDiagnosticCard(input: ExportCardInput): HTMLCanvasElement 
 
     ctx.font = `700 42px ${FONT}`;
     ctx.fillStyle = tile.accent;
-    ctx.fillText(`${Math.round(tile.temp)}°C`, x + 13, tileY + 80);
+    ctx.fillText(`${tile.temp.toFixed(1)}°C`, x + 13, tileY + 80);
 
     ctx.font = `500 12px ${FONT}`;
     ctx.fillStyle = tile.danger ? '#f87171' : 'rgba(148,163,184,0.95)';
@@ -469,6 +474,23 @@ export function renderDiagnosticCard(input: ExportCardInput): HTMLCanvasElement 
     ctx.fillText(t('export.more', { n: items.length - shown.length }), RX + 22, Math.min(dy - 4, 915));
   }
 
+  const global=config.fanModelId?getFan(config.fanModelId):undefined;
+  ctx.textAlign='left';
+  ctx.font='700 16px '+FONT;
+  ctx.fillStyle='#67e8f9';
+  ctx.fillText(t('buy.cat.fan')+' · '+roster.length,52,960);
+  roster.forEach((f,i)=>{
+    const x=52+(i%2)*758,y=994+30*Math.floor(i/2);
+    const model=resolveFan(f.slot,global,f.is_radiator);
+    const desc=f.state==='none'?t('fanState.none'):model?.name??(f.is_radiator?cooler.name:pcCase.name);
+    ctx.fillStyle='#cbd5e1';
+    ctx.font='600 15px '+FONT;
+    ctx.fillText(fitText(ctx,fanLabel(locale,f.slot)+(f.is_radiator?' · AIO':''),126),x,y);
+    ctx.fillText(fitText(ctx,desc,322),x+130,y);
+    ctx.fillStyle=f.state==='intake'?'#67e8f9':'#fdba74';
+    if(f.state!=='none')ctx.fillText(f.slot.size_mm+' mm · '+t('fanState.'+f.state)+' · '+f.rpm_pct+'% · '+f.effective_cfm.toFixed(1)+' CFM',x+462,y,270);
+  });
+  ctx.translate(0,extension);
   // ---- Footer / watermark ----------------------------------------------------
   ctx.strokeStyle = 'rgba(148,163,184,0.16)';
   ctx.lineWidth = 1;

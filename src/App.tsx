@@ -30,7 +30,7 @@ import {
 } from './engine/build';
 import { checkCompatibility, evaluateRadiatorMounts } from './engine/compatibility';
 import { computeThermal } from './engine/thermalCalc';
-import { adviseFanConfigs } from './engine/advisor';
+import { selectSlotFan } from './engine/build';
 import { decodeShareHash, encodeShareHash } from './utils/shareState';
 import { downloadDiagnosticCard } from './utils/exportImage';
 import { translate } from './i18n/translations';
@@ -314,9 +314,9 @@ export default function App() {
   const job = useMemo(() => {
     const input = { pcCase, cpu, gpu, cooler, config, fanModel, psu };
     const thermal = computeThermal(input);
-    return { input, thermal, advice: adviseFanConfigs(input, thermal) };
+    return { input, thermal };
   }, [pcCase, cpu, gpu, cooler, config, fanModel, psu]);
-  const { thermal, advice } = useLocalHeat(job, paused);
+  const { thermal, advice, delta, pending } = useLocalHeat(job, paused);
   const compatIssues = useMemo(
     () => checkCompatibility(pcCase, cooler, gpu, mountOptions, config.aioZone),
     [pcCase, cooler, gpu, mountOptions, config.aioZone],
@@ -549,6 +549,8 @@ export default function App() {
       selectedFanId={selectedFanId}
       mountOptions={mountOptions}
       onSelectFan={setSelectedFanId}
+      delta={delta}
+      onSlotFan={(fc,value)=>setConfig(c=>selectSlotFan(c,hardwareData,fc,value))}
       onCycleFan={handleCycleFan}
       onSetFanState={handleSetFanState}
       onSetFanRpm={handleSetFanRpm}
@@ -577,6 +579,7 @@ export default function App() {
       config={config}
       thermal={thermal}
       compatIssues={compatIssues}
+      pending={pending}
       advice={advice}
       sections={sidebarSections}
       onApplySuggestion={handleApplySuggestion}
@@ -694,7 +697,7 @@ export default function App() {
         <Optimizer input={job.input} locale={locale} apply={handleApplySuggestion} />
         <Learn locale={locale} />
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
-        <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />
+        <SelectedPartsCard slots={thermal.fans} pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />
       </main>
 
       <footer className="mt-2">

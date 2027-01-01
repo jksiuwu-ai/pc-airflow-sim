@@ -221,9 +221,12 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
   const cornerMaxW = narrow ? Math.min(158, Math.max(96, dims.w * 0.44)) : Math.min(164, Math.max(110, dims.w * 0.3));
 
   const coolerRect = geo.cooler.kind === 'air' ? geo.cooler.rect : geo.cooler.pump.rect;
-  const coolerRight = px(coolerRect.x + coolerRect.w, 0).x - 6;
+  // Reserve the rear fan rim for the per-slot controls on small screens.
+  const leftLimit = Math.max(6,...geo.fans.filter(v=>v.zone==='rear').map(v=>px(v.cx+v.rx,0).x+29));
+  const rightLimit = Math.min(dims.w-6,...geo.fans.filter(v=>v.zone==='side'||v.zone==='front').map(v=>px(v.cx-v.rx,0).x-4));
+  const coolerRight = Math.max(px(coolerRect.x + coolerRect.w,0).x-6,Math.min(rightLimit,leftLimit+122));
   const coolerTop = px(0, coolerRect.y).y + 6;
-  const coolerMaxW = Math.min(160, Math.max(84, layout.caseW * (narrow ? 0.5 : 0.3)), Math.max(60, coolerRight - 6));
+  const coolerMaxW = Math.min(160, Math.max(84, layout.caseW * (narrow ? 0.5 : 0.3)), Math.max(60, coolerRight - leftLimit));
 
   const socketX = px(geo.socket.x, 0).x;
   const cpuTop = px(0, coolerRect.y + coolerRect.h).y + 8;
@@ -239,8 +242,8 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
 
   // PSU pill: bottom-right corner of the case (kept narrow enough to clear the bottom fan centres).
   const psuRight = Math.max(6, dims.w - (layout.caseX + layout.caseW) + 6);
-  const psuBottom = Math.max(6, dims.h - (layout.caseY + layout.caseH) + 6);
-  const psuMaxW = Math.max(62, Math.min(150, layout.caseW * 0.26 - (narrow ? 8 : 0)));
+  const psuBottom = Math.max(2, (layout.caseX - 22) / 2);
+  const psuMaxW = Math.max(80, Math.min(150, layout.caseW * .39));
 
   // ---- Labels, options & hints --------------------------------------------------------------
   const catLabel: Record<HwSelectorKey, string> = {

@@ -1,4 +1,5 @@
 import type {Locale,PcCase,SimConfig,ThermalResult} from '../types/hardware';
+import {fanLabel} from '../i18n/translations';
 import {hardwareData} from '../data';
 import {optimizerLabels} from '../engine/optimizerLabels';
 import {zones,resolveFan,speed} from '../engine/operatingPoint';
@@ -25,15 +26,18 @@ export function Operating({locale,pcCase,config,change}:Props){
    if(!group.length||z===config.aioZone||(config.topGlass&&z==='top'))return null;
    const options=hardwareData.fans.filter(f=>group.some(s=>s.size_mm===f.size_mm)||(pc.id==='antec_c5_argb'&&(z==='top'||z==='side')&&f.size_mm===140));
    const real=pcCase.fan_slots.filter(s=>s.zone===z);
-   const model=resolveFan(real[0],global);
-   const rpms=real.filter(s=>config.fans[s.id].state!=='none').map(s=>Math.round(speed(config.fans[s.id].rpm_pct,model)*(model?.max_rpm??0)));
+   const summary=real.filter(s=>config.fans[s.id].state!=='none').map(s=>{
+     const model=resolveFan(s,global);
+     const rpm=model?Math.round(speed(config.fans[s.id].rpm_pct,model)*model.max_rpm):null;
+     return fanLabel(locale,s)+' · '+(model?model.name+' ≈ '+rpm+' RPM':l('Stock','原裝','標準','기본'));
+   });
    return <label className="min-w-0" key={z}>{names[z]} · {real.length} × {real[0].size_mm} mm
     <select className="mt-1 block w-full min-w-0 rounded bg-slate-800 p-2" data-bank={z} value={config.zoneFans?.[z]??''} onChange={e=>change({zoneFans:{...config.zoneFans,[z]:e.target.value}})}>
      <option value="">{l('Follow main selection','跟隨全局設定','全体設定','전체 설정')}</option>
      <option value="stock">{l('Case default','機箱預設','ケース既定','케이스 기본')}</option>
      {options.map(f=><option key={f.id} value={f.id}>{f.size_mm} · {f.name}</option>)}
     </select>
-    <span className="text-slate-400">{model?.name??l('Stock','原裝','標準','기본')} {model&&rpms.length?' · ≈ '+rpms.join(' / ')+' RPM':''}</span></label>
+    {summary.map((text,i)=><span className="mt-1 block text-slate-400" key={i}>{text}</span>)}</label>
  })}
  {cooler.type==='air'?slider('towerPct',l('CPU tower','CPU 塔散','CPU 空冷','CPU 타워'),80):slider('pumpPct',l('Pump','水泵','ポンプ','펌프'),100)}
  {slider('gpuPct',l('GPU fans','GPU 風扇','GPU ファン','GPU 팬'),60)}
@@ -41,7 +45,7 @@ export function Operating({locale,pcCase,config,change}:Props){
  {(['cpuW','gpuW'] as const).map(k=><label key={k}>{k==='cpuW'?'CPU':'GPU'} W
  <input className="mt-1 w-full rounded bg-slate-800 p-2" type="number" min="1" max={k==='cpuW'?600:1200} data-watts={k} placeholder={auto} value={config[k]??''} onChange={e=>change({[k]:e.target.value?+e.target.value:undefined})}/></label>)}</div>
  <p className="text-slate-400">{l('Optional power targets reset on load change. Fan curves use estimates. Zero stops the fan or pump.','可填入目標功耗，切換負載會重設。風扇曲線為估算，0 代表停轉。','負荷変更で指定電力を解除。曲線は推定、0は停止。','부하 변경 시 전력 초기화. 팬 곡선은 추정치이며 0은 정지입니다.')}</p>
- <button className="rounded border border-slate-600 p-2" onClick={()=>change({towerPct:undefined,pumpPct:undefined,gpuPct:undefined,cpuW:undefined,gpuW:undefined,zoneFans:undefined})}>{l('Reset overrides','重設進階設定','設定を戻す','설정 초기화')}</button>
+ <button className="rounded border border-slate-600 p-2" onClick={()=>change({towerPct:undefined,pumpPct:undefined,gpuPct:undefined,cpuW:undefined,gpuW:undefined,slotFans:undefined,zoneFans:undefined})}>{l('Reset overrides','重設進階設定','設定を戻す','설정 초기화')}</button>
  </div></details></div>
 }
 export function Balance({locale,t}:{locale:Locale;t:ThermalResult}){

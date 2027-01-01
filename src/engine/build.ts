@@ -107,6 +107,14 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
   const topGlass = raw.topGlass === true && pcCase.layout.supports_top_glass_mode;
 
   // Fan map: always exactly the slots of the selected case.
+  const slotFans:Record<string,string>={};
+  for(const id of [...pcCase.fan_slots.map(s=>s.id),...Array.from({length:cooler.type==='aio'?cooler.cooling_spec.fan_count:0},(_,i)=>'rad_'+(i+1))]){
+    const value=raw.slotFans?.[id];
+    const rad=id.startsWith('rad_');
+    if(value&&((rad?value==='none':value==='stock'||value==='global')||
+      data.fans.some(m=>m.id===value&&(!rad||m.size_mm===cooler.cooling_spec.fan_size_mm))))slotFans[id]=value;
+  }
+  const individual=Object.keys(slotFans).length?{slotFans}:{};
   const rawFans: Record<string, unknown> =
     raw.fans && typeof raw.fans === 'object' ? (raw.fans as Record<string, unknown>) : {};
   const fans: Record<string, FanSetting> = {};
@@ -130,7 +138,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       ? (raw.airDirection as SimConfig['airDirection'])
       : cooler.airflow_options.default_direction;
     return {
-      ...rear,
+      ...rear,...individual,
       caseId: pcCase.id,
       cpuId: cpu.id,
       gpuId: gpu.id,
@@ -163,7 +171,7 @@ export function sanitizeConfig(candidate: Partial<SimConfig> | null | undefined,
       : AIO_DEFAULT_RPM_PCT;
 
   return {
-    ...rear,
+    ...rear,...individual,
     caseId: pcCase.id,
     cpuId: cpu.id,
     gpuId: gpu.id,
@@ -214,7 +222,7 @@ export function changeCase(config: SimConfig, data: HardwareData, caseId: string
   }
   return sanitizeConfig(
     {
-      ...config,zoneFans:undefined,
+      ...config,zoneFans:undefined,slotFans:undefined,
       caseId,
       topGlass,
       aioZone,
@@ -235,6 +243,7 @@ export function changeCooler(config: SimConfig, data: HardwareData, coolerId: st
       data,
     );
   }
+  config={...config,slotFans:Object.fromEntries(Object.entries(config.slotFans??{}).filter(([id])=>!id.startsWith('rad_')))};
   const aio: AioCooler = cooler;
   // Keep the current radiator position when it still fits cleanly; otherwise pick the best mount.
   let aioZone = config.aioZone;
@@ -270,10 +279,31 @@ export function resetFansToDefaults(config: SimConfig, data: HardwareData): SimC
   const pcCase = data.cases.find((c) => c.id === config.caseId);
   if (!pcCase) return config;
   const cooler = data.coolers.find((c) => c.id === config.coolerId);
-  const base: SimConfig = { ...config, fans: defaultFansForCase(pcCase) };
+  const base: SimConfig = { ...config, slotFans:undefined, fans: defaultFansForCase(pcCase) };
   if (cooler && cooler.type === 'aio') {
     base.aioFanMode = cooler.airflow_options.default_fan_mode;
     base.aioRpmPct = AIO_DEFAULT_RPM_PCT;
   }
   return sanitizeConfig(base, data);
+}
+
+export function selectSlotFan(config:SimConfig,data:HardwareData,fc:import('../types/hardware').FanCalc,value:string):SimConfig{
+  if(fc.disabled)return config;
+  const id=fc.slot.id;
+  const key=fc.is_radiator?'rad_'+fc.radIndex:id;
+  if(value&&!['stock','none','global'].includes(value)&&!data.fans.some(m=>m.id===value&&m.size_mm===fc.slot.size_mm))return config;
+  const slotFans={...config.slotFans};
+  if(!value)delete slotFans[key];
+  else if(value!=='none'||fc.is_radiator)slotFans[key]=value;
+  const fans={...config.fans};
+  if(!fc.is_radiator){
+    const current=fans[id];
+    if(value==='none')fans[id]={...current,state:'none'};
+    else if(current.state==='none'){
+      const state=fc.slot.default_state!=='none'?fc.slot.default_state:
+        fc.slot.zone==='top'||fc.slot.zone==='rear'?'exhaust':'intake';
+      fans[id]={state,rpm_pct:current.rpm_pct||fc.slot.default_rpm_pct||70};
+    }
+  }
+  return sanitizeConfig({...config,slotFans,fans},data);
 }

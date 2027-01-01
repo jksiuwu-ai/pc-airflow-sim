@@ -272,6 +272,8 @@ export interface FanSetting {
 }
 
 export interface SimConfig {
+  /** Physical case slot ID or rad_1..N on the moving radiator. */
+  slotFans?: Record<string,string>;
   zoneFans?: Partial<Record<FanZone,string>>;
   towerPct?:number;
   gpuPct?:number;
@@ -354,6 +356,7 @@ export interface FanCalc {
   /** Per-fan rated CFM used in the formula (fan-model airflow for same-size case slots; split radiator total for AIO slots). */
   max_cfm: number;
   is_radiator: boolean;
+  radIndex?: number;
   disabled: boolean;
   panel_impedance: number;
   fin_impedance: number;

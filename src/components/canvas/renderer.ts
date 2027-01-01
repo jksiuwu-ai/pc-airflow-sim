@@ -54,6 +54,7 @@ export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout 
 }
 
 export interface RenderScene {
+  delta?:{cpu:number;gpu:number};
   geo: Geometry;
   thermal: ThermalResult;
   pcCase: PcCase;
@@ -1458,8 +1459,10 @@ export function tempHudLayout(l: CanvasLayout, cpuEntryW: number, gpuEntryW: num
 
 function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderScene): void {
   const { thermal, cpu, gpu } = scene;
-  const cpuText = `CPU ${Math.round(thermal.cpu_temp_c)}°C`;
-  const gpuText = `GPU ${Math.round(thermal.gpu_temp_c)}°C`;
+  const cpuText = `CPU ${thermal.cpu_temp_c.toFixed(1)}°C`;
+  const gpuText = `GPU ${thermal.gpu_temp_c.toFixed(1)}°C`;
+  const formatDelta=(v=0)=>v?(v<0?' ↓':' ↑')+Math.abs(v).toFixed(1):'';
+  const cpuDelta=formatDelta(scene.delta?.cpu),gpuDelta=formatDelta(scene.delta?.gpu);
   const cpuAccent = tempAccent(thermal.cpu_temp_c, cpu.thermal_spec.tj_max_c);
   const gpuAccent = tempAccent(thermal.gpu_temp_c, gpu.thermal_spec.tj_max_c);
   const cpuDot = cpuAccent === '#e2e8f0' ? COL.intake : cpuAccent;
@@ -1475,8 +1478,8 @@ function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rend
     ctx.font = `800 ${fontPx}px ${FONT_MONO}`;
     const dotR = Math.max(2.2, fontPx * 0.16);
     const dotGap = Math.round(fontPx * 0.42);
-    entryCpu = dotR * 2 + dotGap + ctx.measureText(cpuText).width;
-    entryGpu = dotR * 2 + dotGap + ctx.measureText(gpuText).width;
+    entryCpu = dotR * 2 + dotGap + ctx.measureText(cpuText+cpuDelta).width;
+    entryGpu = dotR * 2 + dotGap + ctx.measureText(gpuText+gpuDelta).width;
     hud = tempHudLayout(l, entryCpu, entryGpu, fontPx);
     if (Math.max(entryCpu, entryGpu) + hud.padX * 2 + hud.dividerGap <= hud.cellW + 0.01) break;
   }
@@ -1511,7 +1514,7 @@ function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rend
   ctx.lineTo(Math.round(hud.cx) + 0.5, hud.y + hud.h - 7);
   ctx.stroke();
 
-  const drawEntry = (text: string, entryW: number, centerX: number, textColor: string, dotColor: string): void => {
+  const drawEntry = (text: string, change:string, entryW: number, centerX: number, textColor: string, dotColor: string): void => {
     const left = centerX - entryW / 2;
     ctx.beginPath();
     ctx.arc(left + dotR, hud.cy + 0.5, dotR, 0, Math.PI * 2);
@@ -1521,11 +1524,18 @@ function drawTempHud(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rend
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = textColor;
-    ctx.fillText(text, left + dotR * 2 + dotGap, hud.cy + 0.5);
+    const x=left+dotR*2+dotGap;
+    ctx.save();
+    ctx.translate(centerX,hud.cy+.5);
+    ctx.scale(Math.min(1,(hud.cellW-6)/entryW),1);
+    ctx.fillText(text,x-centerX,0);
+    ctx.fillStyle=change.includes('↓')?'#34d399':'#fb7185';
+    ctx.fillText(change,x-centerX+ctx.measureText(text).width,0);
+    ctx.restore();
   };
   // Each label + value is centred in its own half (left = CPU, right = GPU).
-  drawEntry(cpuText, entryCpu, hud.cx - hud.cellW / 2, cpuAccent, cpuDot);
-  drawEntry(gpuText, entryGpu, hud.cx + hud.cellW / 2, gpuAccent, gpuDot);
+  drawEntry(cpuText,cpuDelta, entryCpu, hud.cx - hud.cellW / 2, cpuAccent, cpuDot);
+  drawEntry(gpuText,gpuDelta, entryGpu, hud.cx + hud.cellW / 2, gpuAccent, gpuDot);
   ctx.restore();
 }
 

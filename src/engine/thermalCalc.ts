@@ -19,6 +19,7 @@ import type {
   LocalFlow,
 } from '../types/hardware';
 import { evaluateRadiatorMounts, getMountOption, pickDefaultMountZone } from './compatibility';
+import {getFan} from '../data';
 import { operatingPoint,resolveFan,speed } from './operatingPoint';
 import { rearOutlet } from './rear';
 import { psuVentsIntoCase } from './geometry';
@@ -262,16 +263,21 @@ function solve(input:ThermalInput,local:LocalFlow|undefined,powerCpu:number,powe
       // Radiator-bound slot: follows the AIO fan mode & RPM. Its own slot CFM is
       // replaced by a share of cooler.cooling_spec.max_cfm_total (counted once).
       const rpm = clamp(config.aioRpmPct, 0, 100);
-      const state: FanState = config.aioFanMode;
-      const maxCfm = aioTotalCfm / boundCount;
+      const index=boundSlotIds.indexOf(slot.id)+1;
+      const choice=config.slotFans?.['rad_'+index];
+      const model=choice?getFan(choice):undefined;
+      const size=cooler.cooling_spec.fan_size_mm;
+      const replacement=model?.size_mm===size?model:null;
+      const state: FanState = choice==='none'?'none':config.aioFanMode;
+      const maxCfm = replacement?.airflow_cfm??aioTotalCfm / boundCount;
       const cfm = 0; // Filled by the shared pressure solve below.
       return {
-        slot,
+        slot:{...slot,size_mm:size,override:replacement},
         state,
-        rpm_pct: rpm,
+        rpm_pct: state==='none'?0:rpm,
         effective_cfm: cfm,
         max_cfm: maxCfm,
-        is_radiator: true,
+        is_radiator: true,radIndex:index,
         disabled: false,
         panel_impedance: slot.panel_impedance,
         fin_impedance: aioFinImpedance,

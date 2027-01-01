@@ -1,5 +1,6 @@
 import type { SimConfig, ThermalResult, FanCalc } from '../types/hardware';
 import { computeThermal, type ThermalInput } from './thermalCalc';
+import {changesFanLayout,resolveFan} from './operatingPoint';
 import { checkCompatibility, evaluateRadiatorMounts } from './compatibility';
 import { refineThermal } from './cfd/localHeat';
 import { scoreThermal } from './advisor';
@@ -15,26 +16,28 @@ export const active = (t:ThermalResult) => t.fans.filter(f=>!f.disabled && f.sta
 export const mean = (t:ThermalResult) => (t.cpu_temp_c+t.gpu_temp_c)/2;
 export type Picked = {config:SimConfig; t:ThermalResult; count:number; work:number; extra:number};
 export type Search = {base:Picked; picks:Partial<Record<Goal,Picked>>; tested:number; refined:number};
-function stock(fans:FanCalc[]) {
-  const sizes = new Map<number,number>();
-  for(const f of fans) if(!f.is_radiator) sizes.set(f.slot.size_mm,(sizes.get(f.slot.size_mm)??0)+1);
+function stock(fans:FanCalc[],global:ThermalInput['fanModel']) {
+  const sizes = new Map<string,number>();
+  for(const f of fans) if(!f.is_radiator){
+    const key=resolveFan(f.slot,global)?.id??'stock:'+f.slot.size_mm;
+    sizes.set(key,(sizes.get(key)??0)+1);
+  }
   return sizes;
 }
 export function optimize(input:ThermalInput, limits:Limits, depth=4):Search {
   const {pcCase,config,cooler,gpu,cpu}=input;
   const original = refineThermal(input);
-  const inventory=stock(original.fans.filter(f=>!f.disabled && f.state!=='none'));
+  const inventory=stock(original.fans.filter(f=>!f.disabled && f.state!=='none'),input.fanModel);
   function row(c:SimConfig,t:ThermalResult):Picked {
     const fans=active(t);
     let extra=0;
-    for(const [size,n] of stock(fans)) extra+=Math.max(0,n-(inventory.get(size)??0));
+    for(const [size,n] of stock(fans,input.fanModel)) extra+=Math.max(0,n-(inventory.get(size)??0));
     return {config:c,t,count:fans.length,extra,work:fans.reduce((s,f)=>s+(f.rpm_pct/100)**3,0)};
   }
   const base=row(config,original);
   const mounts=cooler.type==='aio'?evaluateRadiatorMounts(pcCase,cooler,config.topGlass):[];
   // A moved AIO must not leave a different count of 140 mm fan slots after applying the pick.
-  const resizeOnMove=pcCase.id==='antec_c5_argb'&&config.aioZone&&['top','side'].includes(config.aioZone)&&
-    pcCase.fan_slots.some(s=>s.zone===config.aioZone&&(s.override===undefined?input.fanModel:s.override)?.size_mm===140);
+  const resizeOnMove=changesFanLayout(pcCase,config,input.fanModel);
   const zones=cooler.type==='aio'?mounts.filter(m=>m.available && !pcCase.converted?.includes(m.zone) && m.over_mm<=0 && ((limits.move&&!resizeOnMove)||m.zone===config.aioZone)).map(m=>m.zone):[null];
   const pool:Picked[]=[];
   const seen=new Set<string>();
@@ -59,7 +62,7 @@ export function optimize(input:ThermalInput, limits:Limits, depth=4):Search {
     const mount={...config,aioZone:zone};
     const state=computeThermal({...input,config:mount});
     const free=state.fans.filter(f=>!f.disabled&&!f.is_radiator).map(f=>f.slot);
-    const slots=Math.min(free.length,limits.budget-state.fans.filter(f=>!f.disabled&&f.is_radiator).length);
+    const slots=Math.min(free.length,limits.budget-state.fans.filter(f=>!f.disabled&&f.is_radiator&&f.state!=='none').length);
     if(slots<0)continue;
     const speeds=[...new Set([limits.speed,Math.min(55,limits.speed),Math.min(35,limits.speed)])];
     const modes=zone?cooler.type==='aio'?cooler.airflow_options.fan_modes:[]:[config.aioFanMode];

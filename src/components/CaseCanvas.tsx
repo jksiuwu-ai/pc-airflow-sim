@@ -16,6 +16,8 @@ import type {
   ThermalResult,
 } from '../types/hardware';
 import type { HardwareData } from '../data';
+import SlotMenus from './SlotMenus';
+import {optimizerLabels} from '../engine/optimizerLabels';
 import HardwareSelectorOverlay from './HardwareSelectorOverlay';
 import { buildGeometry, buildRadiatorTargets, hitTest, nearestRadiatorTarget } from '../engine/geometry';
 import type { HitTarget } from '../engine/geometry';
@@ -27,6 +29,8 @@ import type { RenderScene } from './canvas/renderer';
 import { fanLabel, formatNumber, translate } from '../i18n/translations';
 
 export interface CaseCanvasProps {
+  delta?:{cpu:number;gpu:number};
+  onSlotFan:(fc:ThermalResult['fans'][number],value:string)=>void;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
   data: HardwareData;
   pcCase: PcCase;
@@ -211,6 +215,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
 
   // Keep the renderer's scene description in sync with React state each render.
   sceneRef.current = {
+    delta:props.delta,
     geo,
     thermal,
     pcCase,
@@ -482,7 +487,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     <section className="panel overflow-hidden" data-paused={paused ? '1' : '0'}>
       <p data-canvas-fan-tip className="flex items-center gap-2 border-b border-cyan-300/15 bg-cyan-400/5 px-3 py-2 text-xs font-medium leading-snug text-cyan-100 sm:px-4">
         <span className="shrink-0 text-cyan-300" aria-hidden="true"><VectorIcon /></span>
-        <span>{t('canvas.fanTip')}</span>
+        <span>{t('canvas.fanTip')} {optimizerLabels(locale).l('Use ▾ to choose a fan.','撳 ▾ 揀風扇型號。','▾ でファンを選択。','▾로 팬을 선택하세요.')}</span>
       </p>
       <div className="relative" ref={canvasWrapRef} data-case-canvas-wrap>
         <canvas
@@ -499,7 +504,9 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           onContextMenu={handleContextMenu}
           aria-label={t('app.title')}
           aria-description={t('canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) })}
-          data-temps={`CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`}
+          data-thermal-stage={thermal.local_heat?'cfd':'instant'}
+          data-temp-delta={props.delta?JSON.stringify(props.delta):undefined}
+          data-temps={`CPU ${thermal.cpu_temp_c.toFixed(1)}°C · GPU ${thermal.gpu_temp_c.toFixed(1)}°C`}
           data-dragging-radiator={draggingRadiator ? '1' : undefined}
           data-drag-target={dragTargetZone ?? undefined}
         />
@@ -525,6 +532,11 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             </div>
           </div>
         )}
+        {!thermal.local_heat&&<span className="pointer-events-none absolute inset-x-0 top-[49px] text-center text-[9px] font-semibold leading-none text-cyan-200" data-instant>
+          {optimizerLabels(locale).l('Quick estimate','即時估算','速報値','즉시 추정')}
+        </span>}
+        <SlotMenus geo={geo} config={config} thermal={thermal} locale={locale} fanModel={fanModel}
+          onChoose={props.onSlotFan} />
         <HardwareSelectorOverlay
           wrapRef={canvasWrapRef}
           data={data}

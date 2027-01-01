@@ -32,6 +32,7 @@ export interface ResultPanelProps {
   config: SimConfig;
   thermal: ThermalResult;
   compatIssues: CompatibilityIssue[];
+  pending:boolean;
   advice: AdviceSuggestion[];
   sections: SidebarSections;
   onApplySuggestion: (config: SimConfig, suggestionId: string) => void;
@@ -177,7 +178,7 @@ function ResultPanel(props: ResultPanelProps) {
     thermal.ram_temp_c >= 72 ? 'text-red-300' : thermal.ram_temp_c >= 60 ? 'text-amber-300' : 'text-slate-500';
   const hasDanger = thermal.diagnostics.some((d) => d.severity === 'danger');
 
-  const tempSummary = `CPU ${Math.round(thermal.cpu_temp_c)}°C · GPU ${Math.round(thermal.gpu_temp_c)}°C`;
+  const tempSummary = `CPU ${thermal.cpu_temp_c.toFixed(1)}°C · GPU ${thermal.gpu_temp_c.toFixed(1)}°C`;
   const tempAlert = thermal.cpu_throttled || thermal.gpu_throttled ? 'danger' : undefined;
   const airflowSummary = `${t('pressure.' + thermal.pressure)} · ${formatNumber(thermal.total_intake_cfm, 0)} CFM`;
   const psuOverloaded = thermal.psu_load_pct > 100;
@@ -193,7 +194,7 @@ function ResultPanel(props: ResultPanelProps) {
       : warnCount > 0
         ? `${warnCount} × ${t('diag.legend.warn')}`
         : t('diag.legend.ok');
-  const adviceSummary = advice.length > 0 ? `TOP ${advice.length}` : 'OPTIMAL';
+  const adviceSummary = props.pending?'…':advice.length > 0 ? `TOP ${advice.length}` : 'OPTIMAL';
 
   return (
     <aside className="space-y-3">
@@ -217,7 +218,7 @@ function ResultPanel(props: ResultPanelProps) {
             <span className="absolute inset-x-0 top-0 h-0.5 bg-cyan-400/80" />
             <div className="text-[10px] font-semibold leading-tight text-slate-400">{t('temp.cpu')}</div>
             <div className={`mt-1 font-mono text-[26px] font-extrabold leading-none tabular-nums tracking-tight ${tempTextClass(thermal.cpu_temp_c, cpuLimit)}`}>
-              {Math.round(thermal.cpu_temp_c)}°C
+              {thermal.cpu_temp_c.toFixed(1)}°C
             </div>
             <div className={`mt-1.5 text-[10px] leading-tight ${thermal.cpu_throttled ? 'text-red-300' : thermal.cpu_temp_c / cpuLimit >= 0.88 ? 'text-amber-300' : 'text-slate-500'}`}>
               {thermal.cpu_throttled
@@ -230,7 +231,7 @@ function ResultPanel(props: ResultPanelProps) {
             <span className="absolute inset-x-0 top-0 h-0.5 bg-orange-400/80" />
             <div className="text-[10px] font-semibold leading-tight text-slate-400">{t('temp.gpu')}</div>
             <div className={`mt-1 font-mono text-[26px] font-extrabold leading-none tabular-nums tracking-tight ${tempTextClass(thermal.gpu_temp_c, gpuLimit)}`}>
-              {Math.round(thermal.gpu_temp_c)}°C
+              {thermal.gpu_temp_c.toFixed(1)}°C
             </div>
             <div className={`mt-1.5 text-[10px] leading-tight ${thermal.gpu_throttled ? 'text-red-300' : thermal.gpu_temp_c / gpuLimit >= 0.88 ? 'text-amber-300' : 'text-slate-500'}`}>
               {thermal.gpu_throttled
@@ -567,7 +568,7 @@ function ResultPanel(props: ResultPanelProps) {
       <SidebarSection section="advice" sections={sections} title={t('advice.title')} summary={adviceSummary}>
         <p className="text-[11px] leading-relaxed text-slate-500">{t('advice.subtitle')}</p>
 
-        {advice.length === 0 ? (
+        {props.pending?<span role="status">…</span>:advice.length === 0 ? (
           <div className="flex items-start gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.06] px-3 py-2.5 text-[12.5px] leading-relaxed text-emerald-100">
             <span className="mt-0.5 text-emerald-300"><CheckIcon /></span>
             <span>{t('advice.none')}</span>
@@ -612,14 +613,14 @@ function ResultPanel(props: ResultPanelProps) {
                   <div>
                     <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">CPU</div>
                     <div className={`mt-0.5 font-mono text-[12.5px] font-bold ${tempTextClass(s.predicted.cpu_temp_c, cpu.thermal_spec.tj_max_c)}`}>
-                      {Math.round(s.predicted.cpu_temp_c)}°C
+                      {s.predicted.cpu_temp_c.toFixed(1)}°C
                     </div>
                     <div className="mt-0.5"><DeltaTag value={s.delta_cpu} unit="°C" /></div>
                   </div>
                   <div>
                     <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">GPU</div>
                     <div className={`mt-0.5 font-mono text-[12.5px] font-bold ${tempTextClass(s.predicted.gpu_temp_c, gpu.thermal_spec.tj_max_c)}`}>
-                      {Math.round(s.predicted.gpu_temp_c)}°C
+                      {s.predicted.gpu_temp_c.toFixed(1)}°C
                     </div>
                     <div className="mt-0.5"><DeltaTag value={s.delta_gpu} unit="°C" /></div>
                   </div>
