@@ -54,6 +54,7 @@ export function computeCanvasLayout(cssW: number, aspect: number): CanvasLayout 
 }
 
 export interface RenderScene {
+  minimal?:boolean; labels?:boolean;
   delta?:{cpu:number;gpu:number};
   geo: Geometry;
   thermal: ThermalResult;
@@ -374,10 +375,10 @@ function drawPsu(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: RenderSc
   ctx.fillStyle = '#a9bfd0';
   const caption = translate(locale, projected ? 'canvas.psuRear' : 'hw.cat.psu');
   const textX = front ? textRight : textLeft;
-  ctx.fillText(`${caption} · ${psu.wattage_w} W`, textX, y + h * (front ? 0.57 : 0.32), textWidth);
+  if(!scene.minimal)ctx.fillText(`${caption} · ${psu.wattage_w} W`, textX, y + h * (front ? 0.57 : 0.32), textWidth);
   ctx.font = `700 ${Math.min(11, h * 0.44)}px ${FONT_SANS}`;
   ctx.fillStyle = '#fed7aa';
-  ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * (front ? 0.77 : 0.69), textWidth);
+  if(!scene.minimal)ctx.fillText(translate(locale, 'canvas.psuHeat', { watts: formatNumber(thermal.psu_heat_w, 1) }), textX, y + h * (front ? 0.77 : 0.69), textWidth);
   ctx.restore();
 }
 
@@ -1344,6 +1345,14 @@ function drawFanLabels(
   }
 
   ctx.save();
+  if(scene.labels===false){
+    ctx.fillStyle='#04101ed9';
+    ctx.beginPath();ctx.arc(cx,cy,10,0,Math.PI*2);ctx.fill();
+    ctx.textBaseline='middle';ctx.textAlign='center';
+    ctx.fillStyle=active?color:'#94a3b8';ctx.font='bold 14px '+FONT_SANS;
+    ctx.fillText(status[0]||'+',cx,cy);
+    ctx.restore();return;
+  }
   ctx.textBaseline = 'middle';
   if (vis.shape === 'circle') {
     // Skip labels that would sit inside the AIO pump block (compact cases) to avoid clutter.
@@ -1795,7 +1804,7 @@ function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rende
   ctx.font = `700 9px ${FONT_MONO}`;
   if (!geo.gpu.vertical && gRect.h > 34) {
     ctx.fillStyle = 'rgba(226,232,240,0.52)';
-    ctx.fillText(shortName(gpu.name, gpu.brand).toUpperCase(), gRect.x + 12, gRect.y + 11, Math.max(20, gRect.w - 24));
+    if(!scene.minimal)ctx.fillText(shortName(gpu.name, gpu.brand).toUpperCase(), gRect.x + 12, gRect.y + 11, Math.max(20, gRect.w - 24));
   }
   if (geo.cooler.kind === 'air') {
     const cr = pxRect(l, geo.cooler.rect);
@@ -1803,7 +1812,7 @@ function drawBadges(ctx: CanvasRenderingContext2D, l: CanvasLayout, scene: Rende
     ctx.font = `700 8.5px ${FONT_MONO}`;
     ctx.fillStyle = 'rgba(148,163,184,0.72)';
     const label = `${translate(locale, 'field.cooler').toUpperCase()} · ${cpuShort}`;
-    ctx.fillText(label, cr.x + 2, Math.min(l.caseY + l.caseH - 8, cr.y + cr.h + 13), cr.w + 80);
+    if(!scene.minimal)ctx.fillText(label, cr.x + 2, Math.min(l.caseY + l.caseH - 8, cr.y + cr.h + 13), cr.w + 80);
   }
   ctx.restore();
 }

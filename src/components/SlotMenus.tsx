@@ -1,3 +1,5 @@
+import {Sheet} from './Sheet';
+import {translate} from '../i18n/translations';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {fans} from '../data';
@@ -9,11 +11,15 @@ import type {ThermalResult,SimConfig,FanCalc,Locale,FanModel} from '../types/har
 import {computeCanvasLayout} from './canvas/renderer';
 
 type Props={geo:Geometry;config:SimConfig;thermal:ThermalResult;locale:Locale;fanModel:FanModel|null;
+ summary:string;desktop:boolean;onSelect:(id:string)=>void;
+ onSpeed:(id:string,n:number)=>void;onAioSpeed:(n:number)=>void;
+ onDirection:(id:string,d:'none'|'intake'|'exhaust')=>void;onAioDirection:(d:'intake'|'exhaust')=>void;
  onChoose:(fc:FanCalc,value:string)=>void};
 const keyFor=(f:FanCalc)=>f.is_radiator?'rad_'+f.radIndex:f.slot.id;
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 
-export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:Props){
+export default function SlotMenus(props:Props){
+ const {geo,thermal,locale,config,fanModel,onChoose,desktop}=props;
  const {l}=optimizerLabels(locale);
  const wrap=useRef<HTMLDivElement>(null);
  const menu=useRef<HTMLDivElement>(null);
@@ -34,19 +40,15 @@ export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:
    return value&&(value==='global'||value==='stock'||fans.some(m=>m.id===value&&m.size_mm===f.slot.size_mm))?value:'';
  };
 
- // Measure the other hardware buttons as well as the canvas. Try the right
- // edge first, then move along the rim to keep the fan centre clickable.
+ // Reserve fan centres for direction changes. Hardware controls have their own rails.
  useLayoutEffect(()=>{
    const root=wrap.current!;
-   const siblings=root.parentElement!;
+
    const place=()=>{
      const rect=root.getBoundingClientRect();
      if(!rect.width)return;
      const layout=computeCanvasLayout(root.clientWidth,geo.aspect);
-     const occupied=[...siblings.querySelectorAll<HTMLElement>('[data-hw-btn]')].map(el=>{
-       const r=el.getBoundingClientRect();
-       return {x:r.left-rect.left,y:r.top-rect.top,w:r.width,h:r.height};
-     });
+     const occupied:{x:number;y:number;w:number;h:number}[]=[];
      const centres=geo.fans.filter(v=>!v.disabled).map(v=>({v,x:layout.caseX+v.cx*layout.scale,y:layout.caseY+v.cy*layout.scale}));
      for(const {v,x,y} of centres){
        const el=trigger(v.id);
@@ -55,32 +57,37 @@ export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:
        const candidates=v.shape==='slab-y'?[[rx-10,0],[rx-7,-15],[rx-7,16],[rx+3,0],[rx-14,-23],[rx-14,23],[rx+22,0],[rx-9,-32],[rx-9,32]]:
          v.shape==='circle'?[[rx,0],[rx*.88,-ry*.52],[rx*.88,ry*.52],[rx+10,0]]:
          [[rx+9,-ry*.6],[rx+9,ry*.6],[rx+10,0],[rx+18,-ry*.65],[rx+19,ry*.65],[rx+32,0]];
-       // Some dual-rear layouts have a pump selector directly on the rim.
-       // Search nearby clear points before accepting an overlap.
-       for(let range=18;range<=68;range+=8){
-         for(const dx of [Math.max(16,rx-8),rx+9,rx+20]){
-           candidates.push([dx,range],[dx,-range]);
-         }
-       }
        candidates.push([-rx-9,0],[-rx-9,ry*.55],[-rx-9,-ry*.55]);
-       const points=candidates.map(([dx,dy])=>[clamp(x+dx,14,rect.width-14),clamp(y+dy,14,rect.height-14)]);
-       const clear=(u:number,w:number,pad:number)=>!occupied.some(r=>u+pad>r.x&&u-pad<r.x+r.w&&w+pad>r.y&&w-pad<r.y+r.h);
-       const [cx,cy]=points.find(([u,w])=>clear(u,w,14)
-        &&!centres.some(p=>Math.abs(p.x-u)<16&&Math.abs(p.y-w)<16))??points.find(([u,w])=>clear(u,w,9))??points[0];
-       el.style.left=cx+'px';el.style.top=cy+'px';
-       occupied.push({x:cx-13,y:cy-13,w:26,h:26});
+       // Keep the rotor centre free to change direction. Compact only where the
+       // neighbouring slots leave no room for the preferred touch target.
+       let placed=false;
+       for(const pad of desktop?[15,13,12]:[22,19,16,14,12]){
+         const offsets=v.shape==='slab-x'
+           ?[[0,-Math.min(ry-2,pad+12)],[0,Math.min(ry-2,pad+12)],...candidates]
+           :[[Math.max(pad+10,rx-6),0],...candidates];
+         for(let d=0;d<=48;d+=4)for(const side of [1,-1]){
+           offsets.push([side*(pad+6),d],[side*(pad+6),-d],[side*d,pad+6],[side*d,-pad-6],
+             [side*d,pad+12],[side*d,-pad-12],[side*(pad+12),d],[side*(pad+12),-d]);
+         }
+         for(const [dx,dy] of offsets){
+           const u=clamp(x+dx,pad,rect.width-pad),w=clamp(y+dy,54+pad,rect.height-pad);
+           if(occupied.some(r=>u+pad>r.x&&u-pad<r.x+r.w&&w+pad>r.y&&w-pad<r.y+r.h))continue;
+           if(centres.some(p=>Math.abs(p.x-u)<pad+6&&Math.abs(p.y-w)<pad+6))continue;
+           Object.assign(el.style,{left:u+'px',top:w+'px',width:2*pad+'px',height:2*pad+'px'});
+           occupied.push({x:u-pad,y:w-pad,w:2*pad,h:2*pad});
+           placed=true;break;
+         }
+         if(placed)break;
+       }
      }
    };
    place();
-   const mo=new MutationObserver(place);
-   mo.observe(siblings.querySelector('[data-hw-overlay]')??siblings,{childList:true,subtree:true});
    const ro=new ResizeObserver(place);
    ro.observe(root);
-   siblings.querySelectorAll('[data-hw-btn]').forEach(el=>ro.observe(el));
-   return ()=>{ro.disconnect();mo.disconnect()};
- },[geo,locale]);
+   return ()=>ro.disconnect();
+ },[geo,desktop,thermal.fans.map(f=>f.disabled?'':f.slot.id).join(',')]);
  useLayoutEffect(()=>{
-   if(!open)return;
+   if(!open||!desktop)return;
    const el=trigger(open),panel=menu.current;
    if(!el||!panel){setOpen('');return}
    const position=()=>{
@@ -108,7 +115,7 @@ export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:
      window.removeEventListener('resize',position);
      window.removeEventListener('scroll',position,true);
    };
- },[open,active?.slot.id]);
+ },[open,active?.slot.id,desktop]);
  const options:{value:string;name:string;info?:string}[]=[];
  if(active){
    const size=active.slot.size_mm;
@@ -129,8 +136,8 @@ export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:
     const id=f.slot.id;
     const special=!!selected(f)&&f.state!=='none';
     const name=label(f)+' · '+(f.state==='none'?none:modelName(f));
-    return <button key={id} data-slot-fan={id} aria-label={name} title={name} aria-haspopup="listbox" aria-expanded={open===id}
-      onClick={()=>setOpen(open===id?'':id)} type="button"
+    return <button key={id} data-slot-fan={id} aria-label={name} title={name} aria-haspopup={desktop?"listbox":"dialog"} aria-expanded={open===id}
+      onClick={()=>{props.onSelect(id);setOpen(open===id?'':id)}} type="button"
       onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setOpen(id)}}}
       className="pointer-events-auto absolute grid size-7 -translate-x-1/2 -translate-y-1/2 touch-manipulation place-items-center rounded-lg focus-visible:outline-cyan-300">
       <span className={'grid size-[18px] place-items-center rounded-md border shadow-md hover:border-cyan-300 '+(special||id===open?'border-cyan-300 bg-cyan-950 text-cyan-200':'border-slate-500/70 bg-[#07101f]/95 text-slate-200')}>
@@ -138,7 +145,41 @@ export default function SlotMenus({geo,thermal,locale,config,fanModel,onChoose}:
       </span>
     </button>
   })}
-  {active&&createPortal(<div ref={menu} data-slot-menu={open}
+  {active&&!desktop&&<Sheet open={true} summary={props.summary} title={label(active)+' · '+active.slot.size_mm+' mm'+(active.is_radiator?' · AIO':'')} close={close}>
+    <div className="slot-editor" data-slot-menu={open}>
+      <label>{l('Fan model','風扇型號','モデル','팬 모델')}
+        <select value={selected(active)} onChange={e=>onChoose(active,e.target.value)}>
+          {options.map(o=><option key={o.value} value={o.value}>{o.name}{o.info?' · '+o.info:''}</option>)}
+        </select>
+      </label>
+      <div className="mode-switch">
+        {(['intake','exhaust','none'] as const).map(state=>
+          <button key={state} aria-pressed={active.state===state}
+            onClick={()=>{
+              if(state==='none')onChoose(active,'none');
+              else if(active.is_radiator){
+                if(active.state==='none')onChoose(active,'');
+                props.onAioDirection(state);
+              }else props.onDirection(open,state);
+            }}>{translate(locale,'fanState.'+state)}</button>)}
+      </div>
+      <label>{l('Speed','轉速','回転速度','속도')} · {active.rpm_pct}%
+        <input className="slider" type="range" min={0} max={100} disabled={active.state==='none'} value={active.rpm_pct}
+          onChange={e=>active.is_radiator?props.onAioSpeed(+e.target.value):props.onSpeed(open,+e.target.value)}/>
+      </label>
+      <div className="font-mono text-sm text-cyan-200">{model&&Math.round(model.max_rpm*speed(active.rpm_pct,model))+' RPM · '}{active.effective_cfm.toFixed(1)} CFM</div>
+      {active.is_radiator?<p>{translate(locale,'fans.linked')}</p>:<button className="btn-ghost" onClick={()=>{
+        for(const other of list){
+          if(other.slot.zone!==active.slot.zone||other.is_radiator||other.slot.size_mm!==active.slot.size_mm||other===active)continue;
+          onChoose(other,selected(active));
+          props.onDirection(other.slot.id,active.state);
+          props.onSpeed(other.slot.id,active.rpm_pct);
+        }
+      }}>{l('Apply to same-size fans in zone','套用至同區同尺寸風扇','同じ位置・サイズに適用','같은 영역 및 크기에 적용')}</button>}
+      <button className="btn-primary" onClick={close}>{l('Done','完成','完了','완료')}</button>
+    </div>
+  </Sheet>}
+  {active&&desktop&&createPortal(<div ref={menu} data-slot-menu={open}
    className="fixed z-[100] flex flex-col overflow-hidden rounded-xl border border-cyan-300/30 bg-[#07101f] text-slate-100 shadow-2xl shadow-black/70"
    onKeyDown={e=>{
      if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close();return}

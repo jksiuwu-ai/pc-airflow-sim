@@ -557,14 +557,12 @@ const hwLayout = await hwPage.evaluate(() => {
 });
 const btnByKey = Object.fromEntries(hwLayout.btns.map((b) => [b.key, b]));
 check(
-  'in-canvas hardware selectors: 6 floating pills (case / CPU / cooler / GPU / fan / PSU) sit inside the canvas area over the case diagram, only GPU exhaust presets use a sidebar select while the hidden #sel-* controls remain in the DOM',
-  hwLayout.overlay &&
-    hwLayout.btns.length === 6 &&
-    ['case', 'cpu', 'cooler', 'gpu', 'fan', 'psu'].every((k) => btnByKey[k]?.visible && btnByKey[k].w > 30 && btnByKey[k].h >= 18) &&
-    Object.values(btnByKey).every(
-      (b) => b.x >= hwLayout.canvas.x - 1 && b.y >= hwLayout.canvas.y - 1 && b.x + b.w <= hwLayout.canvas.x + hwLayout.canvas.w + 1 && b.y + b.h <= hwLayout.canvas.y + hwLayout.canvas.h + 1,
-    ) &&
-    ['cpu', 'cooler', 'gpu'].every((k) => btnByKey[k].x > hwLayout.canvas.x + 60 && btnByKey[k].x + btnByKey[k].w < hwLayout.canvas.x + hwLayout.canvas.w - 60) &&
+  'Hardware selectors sit in two separate rails outside the diagram, with no overlapping targets',
+  hwLayout.overlay && hwLayout.btns.length===6 &&
+    ['case','cpu','cooler','gpu','fan','psu'].every(k=>btnByKey[k]?.visible) &&
+    hwLayout.btns.every((b,i)=>b.w>=44&&b.h>=44&&b.x>=hwLayout.canvas.x-1&&b.x+b.w<=hwLayout.canvas.x+hwLayout.canvas.w+1&&
+      (['case','fan'].includes(b.key)?b.y+b.h<=hwLayout.canvas.y+1:b.y>=hwLayout.canvas.y+hwLayout.canvas.h-1)&&
+      hwLayout.btns.slice(i+1).every(r=>b.x+b.w<=r.x||r.x+r.w<=b.x||b.y+b.h<=r.y||r.y+r.h<=b.y)) &&
     hwLayout.asideSelects === 0 &&
     hwLayout.hiddenSelects.every((s) => s.hidden === true),
   JSON.stringify(hwLayout.btns.map((b) => `${b.key}:${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}x${Math.round(b.h)}`)),
@@ -1109,7 +1107,10 @@ await sleep(300);
 const canvasEl = await page.$('canvas');
 await canvasEl.screenshot({ path: path.join(OUT, 'canvas-north-vectors-noheat.png') });
 check('toggle heatmap back on', await clickButtonByText('熱力圖', true));
-check('reset fans button', await clickButtonByText('重設為機箱預設風扇', true));
+const resetControl='.view-tools button[aria-label="重設為機箱預設風扇"]';
+check('reset fans button has accessible name',await page.$eval(resetControl,b=>!!b.offsetWidth));
+await page.click(resetControl);
+await sleep(220);
 text = await bodyText();
 check('reset toast shown & air direction kept', text.includes('已重設為此機箱的預設風扇'));
 
@@ -1376,31 +1377,48 @@ const mobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, is
 await mobile.goto(BASE, { waitUntil: 'domcontentloaded' });
 await mobile.waitForSelector('canvas');
 await sleep(1200);
-const mMetrics = await mobile.evaluate(() => ({ innerW: innerWidth, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, tabs: [...document.querySelectorAll('button[role="tab"]')].map((b) => b.textContent.trim()) }));
+const mMetrics = await mobile.evaluate(() => ({ innerW: innerWidth, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, tabs: [...document.querySelectorAll('button[data-tab]')].map((b) => b.textContent.trim()) }));
 check('mobile: no horizontal overflow', mMetrics.scrollW <= mMetrics.innerW, JSON.stringify(mMetrics));
-check('mobile: tabbed panels present (2 tabs)', mMetrics.tabs.length === 2);
+check('mobile: four bottom shortcuts present', mMetrics.tabs.length === 4);
 const canvasBox = await mobile.evaluate(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top }; });
 check('mobile: canvas fits width & is reasonably tall', canvasBox.w > 300 && canvasBox.w <= 390 && canvasBox.h > 250, JSON.stringify(canvasBox));
 await mobile.screenshot({ path: path.join(OUT, 'mobile-top.png') });
 await mobile.evaluate(() => window.scrollTo(0, document.querySelector('canvas').getBoundingClientRect().height + 40));
 await sleep(300);
 await mobile.screenshot({ path: path.join(OUT, 'mobile-controls.png') });
-// switch to results tab
-await mobile.evaluate(() => {
-  const tabs = [...document.querySelectorAll('button[role="tab"]')];
-  tabs[1].click();
-});
+await mobile.click('[data-tab=results]');
 await sleep(500);
 const mText = await mobile.evaluate(() => document.body.innerText);
 check('mobile: results tab shows telemetry', mText.includes('即時數據與診斷') && mText.includes('CPU 封裝溫度'));
-await mobile.evaluate(() => document.querySelector('button[role="tab"][aria-selected="true"]').scrollIntoView({ block: 'start' }));
+await mobile.waitForSelector('dialog[open] [data-sheet-close]');
 await sleep(350);
 await mobile.screenshot({ path: path.join(OUT, 'mobile-results.png') });
-// mobile config tab: change case
-await mobile.evaluate(() => { const tabs = [...document.querySelectorAll('button[role="tab"]')]; tabs[0].click(); });
+await mobile.click('dialog[open] [data-sheet-close]');
+await mobile.click('[data-tab=config]');
 await sleep(400);
-const mobileConfigOk = await mobile.evaluate(() => !!document.querySelector('#sel-case'));
+const mobileConfigOk = await mobile.evaluate(() => document.querySelector('dialog[open] #sel-case')?.offsetWidth>0);
 check('mobile: config tab shows hardware selects', mobileConfigOk);
+await mobile.click('dialog[open] [data-sheet-close]');
+await mobile.evaluate(()=>window.scrollTo(0,0));
+await mobile.tap('[data-display]');
+await mobile.waitForSelector('dialog[open] [data-quality]');
+check('mobile simple mode with display preferences',await mobile.evaluate(()=>
+  document.querySelector('.sim-panel').dataset.pro==='false'&&document.querySelector('[data-quality]').options.length===5));
+await mobile.tap('dialog[open] [data-sheet-close]');
+await mobile.tap('[data-slot-fan]');
+await mobile.waitForSelector('dialog[open] .slot-editor');
+check('mobile slot editor provides model, direction, speed and temperature summary',await mobile.evaluate(()=>
+  !!document.querySelector('dialog[open] .sheet-title small')&&!!document.querySelector('.slot-editor select')
+  &&!!document.querySelector('.slot-editor input[type=range]')&&document.querySelectorAll('.slot-editor .mode-switch button').length===3));
+await mobile.tap('dialog[open] [data-sheet-close]');
+await mobile.tap('[data-expand]');
+await mobile.waitForSelector('[data-focus=true]');
+check('focus view keeps diagram visible without overlay buttons',await mobile.evaluate(()=>
+  !document.querySelector('[data-hw-btn],[data-slot-fan]')&&document.querySelector('canvas').getBoundingClientRect().bottom<=innerHeight));
+await mobile.tap('[data-expand]');
+await mobile.tap('[data-tab=optimize]');
+await mobile.waitForSelector('dialog[open] [data-search]');
+check('mobile optimizer reachable from dock',await mobile.$eval('dialog[open] [data-search]',el=>el.offsetHeight>=44));
 await mobile.close();
 
 console.log('\n=== 13. 2D CFD solver badge, lifecycle & CPU worker fallback ===');
@@ -3305,7 +3323,7 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
   await sleep(300);
   await pausePage.close();
 
-  // 7) Mobile 390px: visible, centred in the header, no overflow, tap toggles pause/resume
+  // 7) Mobile 390px: visible, compact header, no overflow, tap toggles pause/resume
   const pauseMobile = await newPage({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await gotoFreshDefault(pauseMobile);
   await pauseMobile.waitForSelector('canvas');
@@ -3316,6 +3334,8 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
     const r = b.getBoundingClientRect();
     return {
       inHeader: !!b.closest('header'),
+      headerHeight:b.closest('header')?.offsetHeight,
+      hit:Math.min(r.width,r.height),
       cx: Math.round(r.left + r.width / 2),
       top: Math.round(r.top),
       vw: window.innerWidth,
@@ -3324,8 +3344,8 @@ console.log('\n=== 19. Pause / resume simulation: top-centre button, frozen canv
     };
   });
   check(
-    'mobile 390px: pause button is visible inside the header, centred horizontally near the top, with no horizontal overflow',
-    !!mInfo && mInfo.inHeader && Math.abs(mInfo.cx - mInfo.vw / 2) <= 6 && mInfo.top < 140 && mInfo.overflow === 0 && /暫停模擬|Pause simulation/.test(mInfo.text),
+    'mobile 390px: pause is a 44px target inside the single-row header, with no horizontal overflow',
+    !!mInfo && mInfo.inHeader && mInfo.hit>=44 && mInfo.headerHeight<=60 && mInfo.cx<mInfo.vw && mInfo.top < 12 && mInfo.overflow === 0 && /暫停模擬|Pause simulation/.test(mInfo.text),
     JSON.stringify(mInfo),
   );
   await pauseMobile.tap('[data-pause-toggle]');
@@ -3540,8 +3560,8 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
     const card = document.querySelector('[data-selected-parts-card]');
     const r = card?.getBoundingClientRect();
     const main = card?.closest('main');
-    const tabs = [...document.querySelectorAll('[role="tab"]')];
-    const tablist = document.querySelector('[role="tablist"]');
+    const tabs = [...document.querySelectorAll('[data-tab]')];
+    const tablist = document.querySelector('.sim-panel');
     const links = card ? [...card.querySelectorAll('a[data-buy-link]')] : [];
     const topDoc = r ? r.top + window.scrollY : 0;
     const tabBottomDoc = tablist ? tablist.getBoundingClientRect().bottom + window.scrollY : 0;
@@ -3549,7 +3569,7 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
       visible: !!card && card.offsetParent !== null && (r?.height || 0) > 200,
       lastInMain: !!card && main?.lastElementChild === card,
       belowTabs: topDoc > tabBottomDoc,
-      activeTab: (tabs.find((tb) => tb.getAttribute('aria-selected') === 'true')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      dockVisible:tabs.length===4&&tabs.every(b=>b.getBoundingClientRect().bottom<=innerHeight),
       width: Math.round(r?.width || 0),
       left: Math.round(r?.left || 0),
       right: Math.round(r?.right || 0),
@@ -3560,11 +3580,11 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
     };
   });
   check(
-    'mobile 390px: the selected-parts section sits at the very bottom of the page below the mobile tabs, visible on the default tab without switching, 6 tagged links, fits inside the viewport with no horizontal overflow',
+    'mobile 390px: the selected-parts section sits at the very bottom of the page below the simulator, visible with the mobile dock without switching, 6 tagged links, fits inside the viewport with no horizontal overflow',
     mobileCard.visible &&
       mobileCard.lastInMain &&
       mobileCard.belowTabs &&
-      mobileCard.activeTab.length > 0 &&
+      mobileCard.dockVisible &&
       mobileCard.count === 6 &&
       mobileCard.allTagged &&
       mobileCard.left >= 0 &&
@@ -3596,7 +3616,7 @@ console.log('\n=== 20. Selected-parts purchase section (Amazon Associates links,
   await lab.goto(href);
   await lab.waitForSelector('#sel-gpu');
   const restoredGPU = await lab.$eval('#sel-gpu', el => el.value);
-  await lab.$$eval('button[role="tab"]', tabs => tabs[1].click());
+  await lab.click('[data-tab=results]');
   await lab.waitForSelector('[data-local-heat]', {timeout:25000});
   check('lab B restores six fans and local CFD in the correct language',restoredGPU==='rtx_5090' && await lab.evaluate(()=>
     location.pathname==='/zh-HK/' &&

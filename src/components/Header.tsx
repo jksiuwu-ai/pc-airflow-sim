@@ -1,3 +1,5 @@
+import {Sheet,Icon,type Panel} from './Sheet';
+import {optimizerLabels} from '../engine/optimizerLabels';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Locale } from '../types/hardware';
@@ -5,6 +7,7 @@ import { translate } from '../i18n/translations';
 import { LOCALES, LOCALE_HTML_LANG, LOCALE_LABEL } from '../i18n/locales';
 
 export interface HeaderProps {
+  panel:Panel;setPanel:(v:Panel)=>void;desktop:boolean;
   locale: Locale;
   onLocaleChange: (locale: Locale) => void;
   onOpenIntro: () => void;
@@ -233,8 +236,33 @@ function LanguageMenu({
   );
 }
 
-export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting, paused, onTogglePause }: HeaderProps) {
+export default function Header({panel,setPanel,desktop, locale, onLocaleChange, onOpenIntro, onShare, onExport, exporting, paused, onTogglePause }: HeaderProps) {
   const t = (key: string): string => translate(locale, key);
+  const {l}=optimizerLabels(locale);
+  const menuLabel=l('Menu','選單','メニュー','메뉴');
+  const extras=<>
+          {/* Intro popup (about the simulator, hardware database, guides, FAQ) */}
+          <button
+            type="button"
+            onClick={()=>{setPanel(null);onOpenIntro()}}
+            className="btn-ghost"
+            title={t('intro.openTitle')}
+            aria-label={t('intro.openTitle')}
+            data-intro-open
+          >
+            <InfoIcon />
+            <span className="lg:hidden 2xl:inline">{t('intro.open')}</span>
+          </button>
+
+          {/* Language dropdown (English default + 繁體中文 / 日本語 / 한국어) */}
+          <LanguageMenu locale={locale} onLocaleChange={onLocaleChange} label={t('lang.label')} />
+
+          <button type="button" onClick={onExport} disabled={exporting} className="btn-primary" title={t('header.export')} aria-label={t('header.export')}>
+            <DownloadIcon />
+            <span className="lg:hidden 2xl:inline">{t('header.export')}</span>
+            <span className="font-mono text-[10px] opacity-70 sm:ml-0.5">PNG</span>
+          </button>
+  </>;
   return (
     <header className="z-40 border-b border-white/[0.06] bg-[#050912]/85 backdrop-blur-xl lg:sticky lg:top-0">
       <div className="relative mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-5 lg:h-16 lg:flex-nowrap lg:py-0">
@@ -243,7 +271,7 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="truncate text-[15px] font-extrabold tracking-tight text-slate-50 sm:text-lg">
-                {t('app.title')}
+                {desktop?t('app.title'):'Airflow Sim'}
               </h1>
               <span className="hidden rounded-full border border-cyan-300/25 bg-cyan-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-cyan-200 sm:inline">
                 {t('app.version')}
@@ -253,8 +281,6 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
           </div>
         </div>
 
-        {/* Pause / resume simulation: centered in the top bar on desktop, its own centered row on mobile.
-            Pauses the CFD solver, particles and canvas loop to save CPU / GPU. */}
         <div className="flex w-full justify-center lg:absolute lg:left-1/2 lg:top-1/2 lg:w-auto lg:-translate-x-1/2 lg:-translate-y-1/2">
           <button
             type="button"
@@ -262,6 +288,7 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
             className={`pause-btn ${paused ? 'pause-btn-active' : ''}`}
             title={paused ? t('pause.resumeTitle') : t('pause.pauseTitle')}
             aria-pressed={paused}
+            aria-label={paused?t('pause.resume'):t('pause.pause')}
             data-pause-toggle
             data-paused={paused ? '1' : '0'}
           >
@@ -271,31 +298,18 @@ export default function Header({ locale, onLocaleChange, onOpenIntro, onShare, o
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
-          {/* Intro popup (about the simulator, hardware database, guides, FAQ) */}
-          <button
-            type="button"
-            onClick={onOpenIntro}
-            className="btn-ghost"
-            title={t('intro.openTitle')}
-            aria-label={t('intro.openTitle')}
-            data-intro-open
-          >
-            <InfoIcon />
-            <span className="hidden 2xl:inline">{t('intro.open')}</span>
-          </button>
-
-          {/* Language dropdown (English default + 繁體中文 / 日本語 / 한국어) */}
-          <LanguageMenu locale={locale} onLocaleChange={onLocaleChange} label={t('lang.label')} />
-
           <button type="button" onClick={onShare} className="btn-ghost" title={t('header.share')} aria-label={t('header.share')}>
             <LinkIcon />
             <span className="hidden 2xl:inline">{t('header.share')}</span>
           </button>
-          <button type="button" onClick={onExport} disabled={exporting} className="btn-primary" title={t('header.export')} aria-label={t('header.export')}>
-            <DownloadIcon />
-            <span className="hidden 2xl:inline">{t('header.export')}</span>
-            <span className="font-mono text-[10px] opacity-70 sm:ml-0.5">PNG</span>
-          </button>
+          {desktop?extras:<>
+            <button className="menu-toggle" aria-label={menuLabel} onClick={()=>setPanel('more')}><Icon name="more"/></button>
+            <Sheet open={panel==='more'} title={menuLabel} close={()=>setPanel(null)}>
+              <div className="more-options">{extras}
+                <button onClick={()=>setPanel('display')}><Icon name="display"/>{l('Display','顯示設定','表示設定','화면 설정')}</button>
+              </div>
+            </Sheet>
+          </>}
         </div>
       </div>
     </header>

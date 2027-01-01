@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, JSX, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { JSX, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import type { HardwareData } from '../data';
 import type { Cooler, Cpu, FanModel, Gpu, Locale, PcCase, Psu } from '../types/hardware';
-import type { Geometry } from '../engine/geometry';
-import { computeCanvasLayout } from './canvas/renderer';
 import { formatNumber, shortName, translate } from '../i18n/translations';
 
 export type HwSelectorKey = 'case' | 'cpu' | 'cooler' | 'gpu' | 'fan' | 'psu';
@@ -12,7 +10,7 @@ export interface HardwareSelectorOverlayProps {
   /** Wrapper around the canvas used for measuring the overlay coordinate space. */
   wrapRef: RefObject<HTMLDivElement | null>;
   data: HardwareData;
-  geo: Geometry;
+  full:boolean;
   pcCase: PcCase;
   cpu: Cpu;
   gpu: Gpu;
@@ -61,21 +59,11 @@ function CheckIcon(): JSX.Element {
   );
 }
 
-/**
- * Interactive hardware selector drawn on top of the case canvas: compact dropdown pills floating
- * over the case / CPU cooler / GPU (plus the case & fan tags in the top corners). Choosing an
- * option changes the build exactly like the old sidebar selects; the hidden native <select>
- * controls stay in the DOM for accessibility tooling and programmatic use.
- *
- * Geometry uses the same computeCanvasLayout() as the canvas renderer so the pills stay attached
- * to their hardware at every viewport size. Pills are positioned to avoid the clickable canvas
- * hotspots (fan slots, radiator drag areas, air-cooler tower centre).
- */
+// Two rows around the canvas scale with its width without covering the diagram.
 export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayProps): JSX.Element | null {
   const {
     wrapRef,
     data,
-    geo,
     pcCase,
     cpu,
     gpu,
@@ -209,42 +197,8 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
     }
   };
 
-  // ---- Geometry → CSS pixel anchors (same layout as the canvas renderer) --------------------
-  const layout = useMemo(() => computeCanvasLayout(dims.w || 760, geo.aspect), [dims.w, geo.aspect]);
-  const px = (simX: number, simY: number): { x: number; y: number } => ({
-    x: layout.caseX + simX * layout.scale,
-    y: layout.caseY + simY * layout.scale,
-  });
-
-  const narrow = dims.w < 520;
-  const topBandTop = narrow ? 56 : 8;
-  const cornerMaxW = narrow ? Math.min(158, Math.max(96, dims.w * 0.44)) : Math.min(164, Math.max(110, dims.w * 0.3));
-
-  const coolerRect = geo.cooler.kind === 'air' ? geo.cooler.rect : geo.cooler.pump.rect;
-  // Reserve the rear fan rim for the per-slot controls on small screens.
-  const leftLimit = Math.max(6,...geo.fans.filter(v=>v.zone==='rear').map(v=>px(v.cx+v.rx,0).x+29));
-  const rightLimit = Math.min(dims.w-6,...geo.fans.filter(v=>v.zone==='side'||v.zone==='front').map(v=>px(v.cx-v.rx,0).x-4));
-  const coolerRight = Math.max(px(coolerRect.x + coolerRect.w,0).x-6,Math.min(rightLimit,leftLimit+122));
-  const coolerTop = px(0, coolerRect.y).y + 6;
-  const coolerMaxW = Math.min(160, Math.max(84, layout.caseW * (narrow ? 0.5 : 0.3)), Math.max(60, coolerRight - leftLimit));
-
-  const socketX = px(geo.socket.x, 0).x;
-  const cpuTop = px(0, coolerRect.y + coolerRect.h).y + 8;
-  const cpuMaxW = Math.min(
-    176,
-    Math.max(88, layout.caseW * (narrow ? 0.52 : 0.34)),
-    2 * Math.max(44, Math.min(socketX - 6, dims.w - 6 - socketX)),
-  );
-
-  const gpuLeft = px(geo.gpu.rect.x, 0).x + 12;
-  const gpuMidY = px(0, geo.gpu.rect.y + geo.gpu.rect.h / 2).y;
-  const gpuMaxW = Math.min(176, Math.max(88, layout.caseW * (narrow ? 0.52 : 0.34)), Math.max(44, dims.w - 6 - gpuLeft));
-
-  // PSU pill: bottom-right corner of the case (kept narrow enough to clear the bottom fan centres).
-  const psuRight = Math.max(6, dims.w - (layout.caseX + layout.caseW) + 6);
-  const psuBottom = Math.max(2, (layout.caseX - 22) / 2);
-  const psuMaxW = Math.max(80, Math.min(150, layout.caseW * .39));
-
+  // Dedicated top and bottom rails keep even the longest names off the fan hit areas.
+  const narrow=dims.w<520;
   // ---- Labels, options & hints --------------------------------------------------------------
   const catLabel: Record<HwSelectorKey, string> = {
     case: t('hw.cat.case'),
@@ -386,14 +340,6 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
 
   if (dims.w === 0) return null;
 
-  const triggerStyle: Record<HwSelectorKey, CSSProperties> = {
-    case: { left: 8, top: topBandTop, maxWidth: cornerMaxW },
-    fan: { right: 8, top: topBandTop, maxWidth: cornerMaxW },
-    cooler: { left: coolerRight, top: coolerTop, transform: 'translateX(-100%)', maxWidth: coolerMaxW },
-    cpu: { left: socketX, top: cpuTop, transform: 'translateX(-50%)', maxWidth: cpuMaxW },
-    gpu: { left: gpuLeft, top: gpuMidY, transform: 'translateY(-50%)', maxWidth: gpuMaxW },
-    psu: { right: psuRight, bottom: psuBottom, maxWidth: psuMaxW },
-  };
   const order: HwSelectorKey[] = ['case', 'cpu', 'cooler', 'gpu', 'fan', 'psu'];
 
   const renderOptions = (key: HwSelectorKey): JSX.Element[] => {
@@ -437,7 +383,7 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
   };
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-20" data-hw-overlay onKeyDown={onRootKeyDown}>
+    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-20 hw-rails" data-full={props.full} data-hw-overlay onKeyDown={onRootKeyDown}>
       {order.map((key) => {
         const open = openKey === key;
         const fieldLabel = catLabel[key];
@@ -462,19 +408,15 @@ export default function HardwareSelectorOverlay(props: HardwareSelectorOverlayPr
                 e.currentTarget.click();
               }
             }}
-            style={triggerStyle[key]}
+
             className={`pointer-events-auto absolute inline-flex max-w-full items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-semibold leading-none shadow-lg shadow-black/45 backdrop-blur transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-300/80 ${
               open
                 ? 'border-cyan-300/70 bg-[#0a1a2e]/95 text-cyan-50'
                 : 'border-cyan-300/25 bg-[#07101f]/85 text-slate-200 hover:border-cyan-300/60 hover:bg-[#0a1a2e]/95 hover:text-cyan-50'
             }`}
           >
-            {!narrow && (
-              <span className="shrink-0 rounded bg-cyan-400/10 px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wide text-cyan-300/90">
-                {fieldLabel}
-              </span>
-            )}
-            <span className="truncate">{values[key]}</span>
+            <span className="rail-label">{fieldLabel}</span>
+            {(props.full||key==='case'||key==='fan')&&<span className="truncate">{!narrow?fullTitles[key]:values[key]}</span>}
             <ChevronIcon />
           </button>
         );

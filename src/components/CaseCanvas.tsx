@@ -1,3 +1,4 @@
+import {Sheet,Icon,type Panel} from './Sheet';
 import { AutoDensity, FrameClock, modes, type Quality } from '../engine/animation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
@@ -30,6 +31,9 @@ import type { RenderScene } from './canvas/renderer';
 import { fanLabel, formatNumber, translate } from '../i18n/translations';
 
 export interface CaseCanvasProps {
+  panel:Panel;setPanel:(v:Panel)=>void;desktop:boolean;focus:boolean;setFocus:(v:boolean)=>void;
+  pause:()=>void;share:()=>void;
+  score?:number;
   delta?:{cpu:number;gpu:number};
   onSlotFan:(fc:ThermalResult['fans'][number],value:string)=>void;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
@@ -172,6 +176,22 @@ export default function CaseCanvas(props: CaseCanvasProps) {
 
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const {l}=optimizerLabels(locale);
+  const {panel,setPanel,desktop,focus,setFocus}=props;
+  const display=l('Display','顯示設定','表示設定','화면 설정');
+  const prefKey=desktop?'airflow.desktop':'airflow.mobile';
+  const [prefs,updatePrefs]=useState(()=>{
+    const defaults={full:desktop,labels:desktop,pro:desktop,cfd:desktop,recirc:true};
+    try{return {...defaults,...JSON.parse(localStorage.getItem(prefKey)||'{}')} as typeof defaults}
+    catch{return defaults}
+  });
+  const change=(p:Partial<typeof prefs>)=>{
+    const next={...prefs,...p};
+    updatePrefs(next);
+    try{localStorage.setItem(prefKey,JSON.stringify(next))}catch{/* private browsing */}
+  };
+  const [tip,setTip]=useState(()=>{try{return !localStorage.getItem('airflow.tip2')}catch{return true}});
+  const dismiss=()=>{setTip(false);try{localStorage.setItem('airflow.tip2','1')}catch{/* private browsing */}};
+  const summary='CPU '+thermal.cpu_temp_c.toFixed(1)+'°C   ·   GPU '+thermal.gpu_temp_c.toFixed(1)+'°C';
   const [quality,setQuality]=useState<Quality>(()=>{
     try{
       const value=localStorage.getItem('airflow.quality');
@@ -233,8 +253,31 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     [geo, mountOptions, cooler.type],
   );
 
+  // Fit the entire case, including the exterior halo, in landscape and portrait.
+  useEffect(()=>{
+    const wrap=canvasWrapRef.current;
+    const host=wrap?.parentElement;
+    if(!focus||!wrap||!host)return;
+    const controls=host.querySelector<HTMLElement>('.sim-controls')!;
+    const fit=()=>{
+      let lo=120,hi=host.clientWidth;
+      const css=getComputedStyle(host);
+      const available=host.clientHeight-controls.offsetHeight-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom)-4;
+      while(hi>lo){
+        const mid=Math.ceil((lo+hi)/2);
+        if(computeCanvasLayout(mid,geo.aspect).cssH>available)hi=mid-1;
+        else lo=mid;
+      }
+      wrap.style.width=lo+'px';
+    };
+    const observer=new ResizeObserver(fit);
+    observer.observe(host);observer.observe(controls);fit();
+    return ()=>{observer.disconnect();wrap.style.removeProperty('width')};
+  },[focus,geo.aspect]);
+
   // Keep the renderer's scene description in sync with React state each render.
   sceneRef.current = {
+    minimal:focus||!prefs.pro,labels:!focus&&prefs.labels,
     delta:props.delta,
     geo,
     thermal,
@@ -344,14 +387,14 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     const canvas = canvasRef.current;
     const scene = sceneRef.current;
     const sim = simRef.current;
-    if (canvas && scene && sim) renderCanvasFrame(canvas, scene, sim, performance.now(), null);
+    if (!canvas || !scene || !sim) return;
+    const redraw=()=>renderCanvasFrame(canvas, scene, sim, performance.now(), null);
+    redraw();
+    const observer=new ResizeObserver(redraw);
+    observer.observe(canvas);
+    return ()=>observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paused, canvasRef, geo, thermal, pcCase, cpu, gpu, cooler, psu, config, locale, selectedFanId, showHeatmap, showVectors, radiatorTargets, dragTargetZone, draggingRadiator]);
-
-  // Clicking / right-clicking a fan on the canvas opens the per-fan fine-tuning panel.
-  useEffect(() => {
-    if (selectedFanId) setFanDetailsOpen(true);
-  }, [selectedFanId]);
+  }, [paused, canvasRef, prefs, focus, geo, thermal, pcCase, cpu, gpu, cooler, psu, config, locale, selectedFanId, showHeatmap, showVectors, radiatorTargets, dragTargetZone, draggingRadiator]);
 
   const eventToCanvas = (e: { clientX: number; clientY: number }): { sx: number; sy: number; scale: number } | null => {
     const canvas = canvasRef.current;
@@ -488,6 +531,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     const fc = thermal.fans.find((f) => f.slot.id === hit.id);
     if (!fc || fc.disabled) return;
     onSelectFan(hit.id);
+    if(desktop)setFanDetailsOpen(true);
     if (fc.is_radiator) {
       // Radiator fans are linked: clicking any of them flips the whole radiator bank's direction.
       onSetAioFanMode(config.aioFanMode === 'exhaust' ? 'intake' : 'exhaust');
@@ -501,6 +545,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
     const hit = eventToHit(e);
     if (hit && hit.type === 'fan') {
       onSelectFan(hit.id);
+      if(desktop)setFanDetailsOpen(true);else setPanel("fans");
     }
   };
 
@@ -531,12 +576,14 @@ export default function CaseCanvas(props: CaseCanvasProps) {
   const recircOverlayActive = thermal.exhaust_recirc_pairs.some((p) => p.intake_rise_c >= 0.15);
 
   return (
-    <section className="panel overflow-hidden" data-paused={paused ? '1' : '0'}>
-      <p data-canvas-fan-tip className="flex items-center gap-2 border-b border-cyan-300/15 bg-cyan-400/5 px-3 py-2 text-xs font-medium leading-snug text-cyan-100 sm:px-4">
+    <section className="panel overflow-hidden sim-panel" data-pro={prefs.pro} data-paused={paused ? '1' : '0'}>
+      {tip&&!focus&&<p data-canvas-fan-tip className="flex items-center gap-2 border-b border-cyan-300/15 bg-cyan-400/5 px-3 py-2 text-xs font-medium leading-snug text-cyan-100 sm:px-4">
         <span className="shrink-0 text-cyan-300" aria-hidden="true"><VectorIcon /></span>
-        <span>{t('canvas.fanTip')} {optimizerLabels(locale).l('Use ▾ to choose a fan.','撳 ▾ 揀風扇型號。','▾ でファンを選択。','▾로 팬을 선택하세요.')}</span>
-      </p>
-      <div className="relative" ref={canvasWrapRef} data-case-canvas-wrap>
+        <span>{l('Tap a fan to switch direction. Use ▾ to edit.','撳風扇轉風向，撳 ▾ 揀型號同轉速。','ファンで風向、▾ で設定を変更。','팬을 눌러 방향 변경 · ▾ 설정')}</span>
+        <button onClick={dismiss} aria-label={l('Dismiss','知道了','閉じる','닫기')}>×</button>
+      </p>}
+      <div className="relative simulation" ref={canvasWrapRef}>
+      <div className="relative" data-case-canvas-wrap>
         <canvas
           ref={canvasRef}
           className="block w-full touch-manipulation select-none"
@@ -582,12 +629,14 @@ export default function CaseCanvas(props: CaseCanvasProps) {
         {!thermal.local_heat&&<span className="pointer-events-none absolute inset-x-0 top-[49px] text-center text-[9px] font-semibold leading-none text-cyan-200" data-instant>
           {optimizerLabels(locale).l('Quick estimate','即時估算','速報値','즉시 추정')}
         </span>}
-        <SlotMenus geo={geo} config={config} thermal={thermal} locale={locale} fanModel={fanModel}
-          onChoose={props.onSlotFan} />
-        <HardwareSelectorOverlay
+        {!focus&&<SlotMenus desktop={desktop} onDirection={onSetFanState} onSpeed={onSetFanRpm}
+          onAioSpeed={onSetAioRpm} onAioDirection={onSetAioFanMode} onSelect={onSelectFan}
+          geo={geo} config={config} thermal={thermal} locale={locale} fanModel={fanModel}
+          summary={summary} onChoose={props.onSlotFan} />}
+      </div>
+        {!focus&&<HardwareSelectorOverlay full={prefs.full}
           wrapRef={canvasWrapRef}
           data={data}
-          geo={geo}
           pcCase={pcCase}
           cpu={cpu}
           gpu={gpu}
@@ -601,12 +650,41 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           onGpuChange={onGpuChange}
           onFanModelChange={onFanModelChange}
           onPsuChange={onPsuChange}
-        />
+        />}
       </div>
 
-      <div className="space-y-3 border-t border-white/5 p-3 sm:p-4">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="sim-controls">
+        <div className="view-tools">
+          <button
+            type="button"
+            className={`tool-btn ${showHeatmap ? 'tool-btn-active' : ''}`}
+            aria-pressed={showHeatmap}
+            onClick={() => setShowHeatmap((v) => !v)}
+          >
+            <HeatIcon />
+            {desktop?t('canvas.heatmap'):l('Heat','熱力圖','温度','온도')}
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${showVectors ? 'tool-btn-active' : ''}`}
+            data-flow-vectors
+            aria-pressed={showVectors}
+            onClick={() => setShowVectors((v) => !v)}
+          >
+            <VectorIcon />
+            {desktop?t('canvas.vectors'):l('Flow','氣流','気流','기류')}
+          </button>
+
+          {!focus?<><button className="tool-btn" title={display} aria-label={display} data-display onClick={()=>setPanel('display')}><Icon name="display"/></button>
+          <button className="tool-btn" title={t('canvas.resetFans')} aria-label={t('canvas.resetFans')} onClick={onResetFans}><ResetIcon/></button></>:
+          <><button className="tool-btn" onClick={props.pause}>{t(paused?'pause.resume':'pause.pause')}</button>
+          <button className="tool-btn" onClick={props.share}>{l('Share','分享','共有','공유')}</button></>}
+          <button className="tool-btn" data-expand aria-pressed={focus} aria-label={focus?l('Exit full screen','離開全螢幕','全画面を終了','전체 화면 종료'):l('Full screen','全螢幕','全画面','전체 화면')}
+            onClick={()=>setFocus(!focus)}>{focus?'✕':<Icon name="expand"/>}</button>
+        </div>
+        <div className="sim-stats" hidden={focus}>
+          {props.score!==undefined&&<span className="tool-btn">{l('Airflow','氣流評分','気流','기류')} {props.score}/100</span>}
+          <div hidden={!prefs.cfd}>
           <span
             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] font-semibold ${
               cfdStatus.backend === 'webgpu'
@@ -642,42 +720,15 @@ export default function CaseCanvas(props: CaseCanvasProps) {
                   : t('cfd.fallback')}
             {cfdStatus.cols > 0 ? ` · ${cfdStatus.cols}×${cfdStatus.rows}` : ''}
           </span>
+          </div>
+          <div hidden={!showFps}>
           <button type="button" data-fps-toggle className={showFps?'tool-btn tool-btn-active':'tool-btn'}
             aria-pressed={showFps} onClick={()=>setShowFps(v=>!v)}
             title={l('Frames per second · particle count','每秒幀數 · 粒子數','毎秒フレーム数 · 粒子数','초당 프레임 · 입자 수')}>
             {showFps?<span className="font-mono" ref={meter}>{paused?'0 FPS':'…'}</span>:'FPS'}
           </button>
-          <label className="tool-btn">
-            {l('Particles','粒子','粒子','입자')}
-            <select data-quality className="bg-slate-950 text-slate-100" value={quality}
-              onChange={e=>setQuality(e.target.value as Quality)}>
-              <option value="auto">{l('Auto','自動','自動','자동')}</option>
-              <option value="eco">{l('Eco','省電','省電力','절전')}</option>
-              <option value="standard">{l('Standard','標準','標準','표준')}</option>
-              <option value="high">{l('High','高','高','높음')}</option>
-              <option value="ultra">{l('Ultra','極高','最高','최고')}</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className={`tool-btn ${showHeatmap ? 'tool-btn-active' : ''}`}
-            aria-pressed={showHeatmap}
-            onClick={() => setShowHeatmap((v) => !v)}
-          >
-            <HeatIcon />
-            {t('canvas.heatmap')}
-          </button>
-          <button
-            type="button"
-            className={`tool-btn ${showVectors ? 'tool-btn-active' : ''}`}
-            data-flow-vectors
-            aria-pressed={showVectors}
-            onClick={() => setShowVectors((v) => !v)}
-          >
-            <VectorIcon />
-            {t('canvas.vectors')}
-          </button>
-          {recircOverlayActive && (
+          </div>
+          {prefs.recirc&&recircOverlayActive && (
             <span
               className="inline-flex items-center gap-1.5 rounded-md border border-orange-400/35 bg-orange-400/10 px-2 py-1 font-mono text-[10px] font-semibold text-orange-200"
               title={t('canvas.recircHint')}
@@ -692,16 +743,37 @@ export default function CaseCanvas(props: CaseCanvasProps) {
               {t('canvas.recircBadge', { delta: formatNumber(thermal.exhaust_recirc_rise_c, 1) })}
             </span>
           )}
-          <span className="flex-1" />
-          <button type="button" className="tool-btn" onClick={onResetFans}>
-            <ResetIcon />
-            {t('canvas.resetFans')}
-          </button>
         </div>
-        <p className="text-[11px] leading-relaxed text-slate-500">{t('canvas.hint')}</p>
+        <Sheet open={panel==='display'} title={display} close={()=>setPanel(null)}>
+          <div className="display-options">
+            <div className="mode-switch">
+              {[false,true].map(pro=><button key={String(pro)} aria-pressed={prefs.pro===pro}
+                onClick={()=>change({pro,labels:pro,full:pro,cfd:pro})}>
+                {pro?l('Pro','專業','詳細','전문가'):l('Simple','簡潔','シンプル','간단')}</button>)}
+            </div>
+          <label className="tool-btn">
+            {l('Particles','粒子','粒子','입자')}
+            <select data-quality className="bg-slate-950 text-slate-100" value={quality}
+              onChange={e=>setQuality(e.target.value as Quality)}>
+              <option value="auto">{l('Auto','自動','自動','자동')}</option>
+              <option value="eco">{l('Eco','省電','省電力','절전')}</option>
+              <option value="standard">{l('Standard','標準','標準','표준')}</option>
+              <option value="high">{l('High','高','高','높음')}</option>
+              <option value="ultra">{l('Ultra','極高','最高','최고')}</option>
+            </select>
+          </label>
 
+            <label>FPS<input type="checkbox" checked={showFps} onChange={()=>setShowFps(!showFps)}/></label>
+            {([['full',l('Model names','完整硬件名稱','モデル名','모델명')],
+              ['labels',l('Fan speeds','風扇轉速標籤','ファン回転数','팬 속도')],
+              ['cfd',t('cfd.badge')],['recirc',l('Exhaust recirculation','熱風回吸','排気の再循環','배기 재순환')]] as const).map(([key,label])=>
+              <label key={key}>{label}<input type="checkbox" checked={prefs[key]} onChange={()=>change({[key]:!prefs[key]})}/></label>)}
+            <button onClick={()=>{setTip(true);setPanel(null)}}>{l('Show controls tutorial','重新顯示操作提示','操作ガイドを表示','조작 도움말 보기')}</button>
+            {desktop&&<p>{t('canvas.hint')}</p>}
+          </div>
+        </Sheet>
         {/* Fan speed: one master bar for every fan; per-fan fine-tuning sits behind the toggle */}
-        <div className="space-y-2.5 border-t border-white/5 pt-3">
+        <div className="speed-area" hidden={focus}>
           <div
             className="space-y-2 rounded-xl border border-cyan-300/15 bg-cyan-400/[0.035] px-3 py-2.5"
             data-fan-master
@@ -733,7 +805,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
               className="slider w-full"
               aria-label={t('fans.allTitle')}
             />
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <div className="fine-tune" hidden={!desktop}>
               <p className="min-w-0 flex-1 basis-48 text-[11px] leading-relaxed text-slate-500">{t('fans.allNote')}</p>
               <button
                 type="button"
@@ -760,9 +832,11 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             </div>
           </div>
 
-          {fanDetailsOpen && (
+          <Sheet inline={desktop} open={desktop?fanDetailsOpen:panel==='fans'} summary={summary} title={t('fans.title')}
+            close={()=>{setFanDetailsOpen(false);setPanel(null)}}>
+          {(fanDetailsOpen||panel==='fans') && (
             <div id="fan-details-panel" data-fan-details className="space-y-2.5">
-          <div className="flex items-baseline justify-between gap-3">
+          <div hidden={!desktop} className="flex items-baseline justify-between gap-3">
             <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
               {t('fans.title')}
             </h3>
@@ -818,7 +892,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
             className="rounded-xl border border-white/5 bg-black/25 px-3 py-2.5"
             data-selected-fan={selected && !selected.disabled ? selected.slot.id : undefined}
           >
-            {!selected && <p className="text-xs text-slate-500">{t('fans.selectedNone')}</p>}
+            {!selected && <p className="text-xs text-slate-500">{desktop?t('fans.selectedNone'):l('Select a fan to adjust it.','揀一把風扇調整設定。','ファンを選択してください。','팬을 선택하세요.')}</p>}
 
             {selected && selected.disabled && (
               <div className="flex items-center gap-2 text-xs text-slate-400">
@@ -939,6 +1013,7 @@ export default function CaseCanvas(props: CaseCanvasProps) {
           </div>
             </div>
           )}
+          </Sheet>
         </div>
       </div>
     </section>

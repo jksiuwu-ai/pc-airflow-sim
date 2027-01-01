@@ -1,3 +1,4 @@
+import {Sheet,Icon,type Panel} from './components/Sheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalHeat } from './useLocalHeat';
 import { Optimizer } from './components/Optimizer';
@@ -118,7 +119,9 @@ export default function App() {
   const [selectedFanId, setSelectedFanId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
-  const [mobileTab, setMobileTab] = useState<'config' | 'results'>('config');
+  const [panel,setPanel]=useState<Panel>(null);
+  const [focus,setFocus]=useState(false);
+  const {l}=optimizerLabels(locale);
   const [expandedSections, setExpandedSections] = useState(DEFAULT_SIDEBAR_SECTIONS);
   const [introOpen, setIntroOpen] = useState(false);
   // Pause / resume the live simulation (CFD solver + particles + canvas loop) to save CPU / GPU.
@@ -136,6 +139,13 @@ export default function App() {
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
 
+  useEffect(()=>setPanel(null),[isDesktop]);
+  useEffect(()=>{
+    if(!focus)return;
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setFocus(false)};
+    document.addEventListener('keydown',escape);
+    return ()=>document.removeEventListener('keydown',escape);
+  },[focus]);
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => translate(locale, key, params),
     [locale],
@@ -530,9 +540,68 @@ export default function App() {
     />
   );
 
-  const jump = <button className="ao-jump" onClick={()=>document.getElementById('optimizer')?.scrollIntoView({block:'start'})}>{optimizerLabels(locale).run} ↓</button>;
+  const mobileTab=panel;
+  const tabs={
+    config:l('Hardware','硬件','パーツ','부품'),fans:l('Fans','風扇','ファン','팬'),
+    results:l('Analysis','分析','分析','분석'),optimize:l('Optimize','最佳化','最適化','최적화')
+  };
+  const summary='CPU '+thermal.cpu_temp_c.toFixed(1)+'°C   ·   GPU '+thermal.gpu_temp_c.toFixed(1)+'°C';
+  const controls=(
+    <div hidden={panel!=="config"} data-legacy-hardware-selects>
+        <label htmlFor="sel-case">{t('field.case')}</label>
+        <select id="sel-case" value={pcCase.id} onChange={(e) => handleCaseChange(e.target.value)}>
+          {hardwareData.cases.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-cpu">{t('field.cpu')}</label>
+        <select id="sel-cpu" value={cpu.id} onChange={(e) => handleCpuChange(e.target.value)}>
+          {hardwareData.cpus.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-cooler">{t('field.cooler')}</label>
+        <select id="sel-cooler" value={cooler.id} onChange={(e) => handleCoolerChange(e.target.value)}>
+          <optgroup label={t('cooler.group.air')}>
+            {hardwareData.coolers.filter((c) => c.type === 'air').map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </optgroup>
+          <optgroup label={t('cooler.group.aio')}>
+            {hardwareData.coolers.filter((c) => c.type === 'aio').map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {c.radiator_spec.size_mm}mm / {c.radiator_spec.total_thickness_mm}mm
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <label htmlFor="sel-gpu">{t('field.gpu')}</label>
+        <select id="sel-gpu" value={gpu.id} onChange={(e) => handleGpuChange(e.target.value)}>
+          {hardwareData.gpus.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-fan">{t('field.fan')}</label>
+        <select id="sel-fan" value={fanModel?.id ?? ''} onChange={(e) => handleFanModelChange(e.target.value || null)}>
+          <option value="">{t('hw.fanDefault')}</option>
+          {hardwareData.fans.map((f) => (
+            <option key={f.id} value={f.id}>{f.name}</option>
+          ))}
+        </select>
+        <label htmlFor="sel-psu">{t('field.psu')}</label>
+        <select id="sel-psu" value={psu.id} onChange={(e) => handlePsuChange(e.target.value)}>
+          {hardwareData.psus.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+      </div>
+  );
+  const optimizer=<Optimizer input={job.input} locale={locale} apply={(c,id)=>{handleApplySuggestion(c,id);setPanel(null)}} />;
+  const jump = <button className="ao-jump" onClick={()=>isDesktop?document.getElementById('optimizer')?.scrollIntoView({block:'start'}):setPanel('optimize')}>{!isDesktop&&<Icon name="optimize"/>}{optimizerLabels(locale).run}{isDesktop?' ↓':''}</button>;
   const canvasPanel = (
     <CaseCanvas
+      panel={panel} setPanel={setPanel} desktop={isDesktop} focus={focus} setFocus={setFocus}
+      share={handleShare} pause={handleTogglePause}
       canvasRef={canvasElRef}
       data={hardwareData}
       pcCase={pcCase}
@@ -589,8 +658,9 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex min-h-screen flex-col">
-      <Header
+    <div className="studio relative flex min-h-screen flex-col" data-focus={focus}>
+      {isDesktop&&controls}
+      <Header panel={panel} setPanel={setPanel} desktop={isDesktop}
         locale={locale}
         onLocaleChange={handleLocaleChange}
         onOpenIntro={openIntro}
@@ -601,100 +671,34 @@ export default function App() {
         onTogglePause={handleTogglePause}
       />
 
-      {/* Hidden native selects mirroring the in-canvas dropdown buttons: keep the #sel-* controls
-          available for assistive tooling, automation and legacy scripts (placed outside <main> so
-          the purchase section stays the last block inside <main>, right above the footer). */}
-      <div hidden data-legacy-hardware-selects>
-        <label htmlFor="sel-case">{t('field.case')}</label>
-        <select id="sel-case" value={pcCase.id} onChange={(e) => handleCaseChange(e.target.value)}>
-          {hardwareData.cases.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        <label htmlFor="sel-cpu">{t('field.cpu')}</label>
-        <select id="sel-cpu" value={cpu.id} onChange={(e) => handleCpuChange(e.target.value)}>
-          {hardwareData.cpus.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        <label htmlFor="sel-cooler">{t('field.cooler')}</label>
-        <select id="sel-cooler" value={cooler.id} onChange={(e) => handleCoolerChange(e.target.value)}>
-          <optgroup label={t('cooler.group.air')}>
-            {hardwareData.coolers.filter((c) => c.type === 'air').map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </optgroup>
-          <optgroup label={t('cooler.group.aio')}>
-            {hardwareData.coolers.filter((c) => c.type === 'aio').map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} · {c.radiator_spec.size_mm}mm / {c.radiator_spec.total_thickness_mm}mm
-              </option>
-            ))}
-          </optgroup>
-        </select>
-        <label htmlFor="sel-gpu">{t('field.gpu')}</label>
-        <select id="sel-gpu" value={gpu.id} onChange={(e) => handleGpuChange(e.target.value)}>
-          {hardwareData.gpus.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-        </select>
-        <label htmlFor="sel-fan">{t('field.fan')}</label>
-        <select id="sel-fan" value={fanModel?.id ?? ''} onChange={(e) => handleFanModelChange(e.target.value || null)}>
-          <option value="">{t('hw.fanDefault')}</option>
-          {hardwareData.fans.map((f) => (
-            <option key={f.id} value={f.id}>{f.name}</option>
-          ))}
-        </select>
-        <label htmlFor="sel-psu">{t('field.psu')}</label>
-        <select id="sel-psu" value={psu.id} onChange={(e) => handlePsuChange(e.target.value)}>
-          {hardwareData.psus.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
-      </div>
-
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 py-4 sm:px-5 lg:py-6">
         {isDesktop ? (
           <div className="grid grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--sidebar-width)] items-start gap-4 [--sidebar-width:clamp(270px,23vw,380px)] xl:gap-5">
             <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{configPanel}</div>
-            <div className="mx-auto w-full min-w-0 max-w-[780px]">{canvasPanel}{jump}</div>
+            <div className="mx-auto w-full min-w-0 max-w-[780px]">{jump}{canvasPanel}</div>
             <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{resultPanel}</div>
           </div>
         ) : (
           <div className="mx-auto w-full max-w-[780px] space-y-3">
             {canvasPanel}{jump}
-            <div className="panel grid grid-cols-2 gap-1 p-1" role="tablist" aria-label={t('config.title')}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileTab === 'config'}
-                onClick={() => setMobileTab('config')}
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                  mobileTab === 'config' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400'
-                }`}
-              >
-                {t('mobile.tab.config')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileTab === 'results'}
-                onClick={() => setMobileTab('results')}
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                  mobileTab === 'results' ? 'bg-cyan-400/15 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]' : 'text-slate-400'
-                }`}
-              >
-                {t('mobile.tab.results')}
-                {thermal.diagnostics.some((d) => d.severity === 'danger') && (
-                  <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-red-400 align-middle" />
-                )}
-              </button>
-            </div>
-            {mobileTab === 'config' ? configPanel : resultPanel}
+            <nav className="dock" aria-label={t('config.title')}>
+              {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key=>
+                <button key={key} data-tab={key} aria-haspopup="dialog" onClick={()=>setPanel(key)}>
+                  <Icon name={key}/>{tabs[key]}
+                  {key==='results'&&thermal.diagnostics.some(d=>d.severity==='danger')&&<i/>}
+                </button>)}
+            </nav>
+            <Sheet open={panel==='config'||panel==='results'} close={()=>setPanel(null)}
+              title={panel==='config'?tabs.config:tabs.results} summary={summary}>
+              {controls}
+              {mobileTab === 'config' ? configPanel : resultPanel}
+            </Sheet>
+            <Sheet open={panel==='optimize'} close={()=>setPanel(null)} title={tabs.optimize} summary={summary}>
+              {optimizer}
+            </Sheet>
           </div>
         )}
-
-        <Optimizer input={job.input} locale={locale} apply={handleApplySuggestion} />
+        {isDesktop&&optimizer}
         <Learn locale={locale} />
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
         <SelectedPartsCard slots={thermal.fans} pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />
