@@ -1,0 +1,27 @@
+.ao{margin:24px auto;max-width:1320px;padding:clamp(14px,2vw,28px);background:linear-gradient(130deg,#102238,#0a1221 60%);border:1px solid #263e55;border-radius:20px;color:#dbeafe;font-size:14px;scroll-margin-top:90px;overflow-wrap:anywhere}
+.ao h2{font-size:clamp(19px,2vw,25px);font-weight:700}
+.ao h3{font-size:16px;font-weight:650}
+.ao small,.ao a,.ao-jump{color:#67e8f9;font-weight:600}
+.ao small{letter-spacing:.19em;font-size:10px}
+.ao-flex{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+.ao-head{justify-content:space-between}
+.ao label{font-size:13px;color:#c4d5ed;max-width:100%}
+.ao input,.ao select{accent-color:#22d3ee;max-width:100%}
+.ao input[type=number],.ao select{padding:4px 8px;background:#091526;border:1px solid #344861;border-radius:7px}
+.ao select,.ao input[type=range]{display:block;margin-top:7px;width:100%}
+.ao-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:18px;margin:20px 0}
+.ao button{padding:9px 13px;border-radius:10px;border:1px solid #334861;cursor:pointer;font-weight:600}
+.ao button:hover:not(:disabled),.ao button[aria-pressed=true]{background:#143349;color:#8ceff8;border-color:#18b7cc}
+.ao button.ao-action{background:#63e5ef;color:#062131}
+.ao button:disabled{opacity:.55;cursor:default}
+.ao p{font-size:13px;line-height:1.65;color:#aec2d9;margin:12px 0}
+.ao-results{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:14px}
+.ao-results>*{min-width:0}
+.ao .ao-row{display:grid;grid-template-columns:minmax(0,1.9fr) repeat(4,minmax(0,1fr));align-items:center;text-align:right;width:100%;padding:10px 8px;gap:3px;font-variant-numeric:tabular-nums;border-color:transparent;border-bottom-color:#263c51;border-radius:6px;font-size:clamp(11px,2.7vw,14px)}
+.ao-row>:first-child{text-align:left}
+.ao-muted{color:#93afcf}
+.ao-detail{padding:18px;background:#08111e;border-radius:14px;align-self:start}
+.ao-cal{padding-top:15px;border-top:1px solid #29435e}
+.ao-cal summary{cursor:pointer;color:#74e6ee}
+.ao-jump{display:block;text-align:center;font-size:13px;margin:10px auto;cursor:pointer}
+@media(max-width:900px){.ao-results{grid-template-columns:1fr}.ao-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ao-detail{padding:12px}}

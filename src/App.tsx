@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalHeat } from './useLocalHeat';
+import { Optimizer } from './components/Optimizer';
+import { optimizerLabels } from './engine/optimizerLabels';
 import { Learn } from './components/Learn';
 import Header from './components/Header';
 import ConfigPanel from './components/ConfigPanel';
@@ -527,6 +529,7 @@ export default function App() {
     />
   );
 
+  const jump = <button className="ao-jump" onClick={()=>document.getElementById('optimizer')?.scrollIntoView({block:'start'})}>{optimizerLabels(locale).run} ↓</button>;
   const canvasPanel = (
     <CaseCanvas
       canvasRef={canvasElRef}
@@ -650,12 +653,12 @@ export default function App() {
         {isDesktop ? (
           <div className="grid grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--sidebar-width)] items-start gap-4 [--sidebar-width:clamp(270px,23vw,380px)] xl:gap-5">
             <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{configPanel}</div>
-            <div className="mx-auto w-full min-w-0 max-w-[780px]">{canvasPanel}</div>
+            <div className="mx-auto w-full min-w-0 max-w-[780px]">{canvasPanel}{jump}</div>
             <div className="nice-scroll sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto [scrollbar-gutter:stable]">{resultPanel}</div>
           </div>
         ) : (
           <div className="mx-auto w-full max-w-[780px] space-y-3">
-            {canvasPanel}
+            {canvasPanel}{jump}
             <div className="panel grid grid-cols-2 gap-1 p-1" role="tablist" aria-label={t('config.title')}>
               <button
                 type="button"
@@ -687,6 +690,7 @@ export default function App() {
           </div>
         )}
 
+        <Optimizer input={job.input} locale={locale} apply={handleApplySuggestion} />
         <Learn locale={locale} />
         {/* Selected-parts purchase links: only at the very bottom of the page (full width, above the footer). */}
         <SelectedPartsCard pcCase={pcCase} cpu={cpu} gpu={gpu} cooler={cooler} fan={fanModel} psu={psu} locale={locale} />

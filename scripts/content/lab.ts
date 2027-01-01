@@ -5,6 +5,7 @@ import { LOCALES } from '../../src/i18n/locales';
 import { esc, homePath, tr, tableHtml, renderPage, breadcrumbJsonLd, brandName } from './html';
 import { experimentData, slugs, type Row } from './experiments';
 import { stories } from './labCopy';
+import { optimized } from './optimized';
 import { caseNote } from './caseNotes';
 
 const labels = (l:Locale) => (en:string,zh:string,ja:string,ko:string) => tr(l,en,zh,ja,ko);
@@ -60,6 +61,7 @@ export function caseLab(l:Locale,data:HardwareData,pc:PcCase) {
   <p>${t('A starts with two fans. B and C use identical slots at different loads. D fills all modelled slots. Compare A to B for gaming and C to D for stress.','A 由兩把起步，B 同 C 用同一套配置測試兩種負載，D 裝滿模型內所有槽位。遊戲比較 A 同 B，壓力測試比較 C 同 D。','Aは2基、BとCは同じ位置で負荷のみ変更、Dは全位置を使います。ゲームはAとB、高負荷はCとDを比較します。','A는 팬 두 개, B와 C는 같은 배치에 다른 부하, D는 모든 자리를 씁니다. 게임은 A와 B, 고부하는 C와 D를 비교하세요.')}</p>
   ${compare(l,data,rows)}
   <div class="panel"><strong>A → B</strong>　${diff(a,b)}<br><strong>C → D</strong>　${diff(c,d)}</div>
+  ${optimized(l,data,rows[1].cfg)}
   <p><a href="${homePath(l)}lab/${pc.id==='fractal_design_north_xl'?'radiator':pc.layout.supports_top_glass_mode?'o11-vision':'pressure'}/">${t('Related experiment','延伸實驗','関連実験','관련 실험')} →</a></p></section>`;
 }
 
